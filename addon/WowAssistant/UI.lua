@@ -85,12 +85,11 @@ local PAGES = WA.LR {
   { "talent", L"Talents", "Interface\\Icons\\Ability_Marksmanship" },
 }
 local WINDOWS = WA.LR {
-  { L"Vendor crafting", "Interface\\Icons\\INV_Misc_Coin_02", function() if WA.VC then WA.VC.Toggle() end end },
+  { L"AH → vendor", "Interface\\Icons\\INV_Misc_Coin_02", function() if WA.Vendor then WA.Vendor.Toggle() end end },
   { L"Session bar", "Interface\\Icons\\INV_Misc_PocketWatch_01", function()
     local hidden = WA.db.session and WA.db.session.hidden
     if WA.Session then WA.Session.Command(hidden and "show" or "hide") end
   end },
-  { L"AH → vendor", "Interface\\Icons\\INV_Misc_Coin_04", function() if WA.Flip then WA.Flip.Toggle() end end },
   { "Chronicle", "Interface\\Icons\\INV_Misc_Book_09", function() if WA.Chronicle then WA.Chronicle.Command("") end end },
   { L"Options", "Interface\\Icons\\INV_Misc_Gear_01", function() if WA.Options then WA.Options.Toggle() end end },
 }

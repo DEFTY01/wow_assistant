@@ -60,16 +60,20 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
   class's damage model.
 - **Enchants** that suit your role, for every class.
 
-### Vendor crafting: gold from a single sale
-Which craft brings the most gold when you sell it to a vendor?
+### AH → vendor: gold from merchants
+One window (`/wa vendor`, or the button at the auction house) with two tabs, both living on the same
+auction house prices. The **Full AH scan** button on top runs the scan and shows where it stands.
+When another addon already downloaded the auction house, Waystone reads that list too.
+Merchant sell prices come straight from the game client, so they are always exact.
+
+**Craft & sell**: which craft brings the most gold when you sell it to a merchant?
 - Set how many times you craft (1, 5, 20 or **Best batch**). The costs, the vendor income and the net
   profit follow the number, because buying more reagents pulls in dearer listings.
-- Prices come from **live auction house listings**: open the window at the auction house and it checks
+- Prices come from **live auction house listings**: open the tab at the auction house and it checks
   the reagents of the 10 best crafts of **every profession**.
-- Vendor sell prices come straight from the game client, so they are always exact.
 - Your own auctions are left out, and prices older than an hour are marked.
 
-### AH → vendor: auctions below the merchant price
+**Buy & resell**: auctions below the merchant price.
 - One full auction house scan finds every auction that sells for less than a merchant pays for it.
   Buying on the auction house has no fee, so the profit shown is exact. Gear is priced by its own
   link, random-suffix variants included.
@@ -104,7 +108,7 @@ and the tools. Each control's tooltip names its command.
 ### Also
 - **English or Hungarian**: click the EN/HU button next to the window's close button, or type
   `/wa lang en` or `/wa lang hu`.
-- Minimap button (left click: main window, right click: vendor crafting, Shift-click: session bar,
+- Minimap button (left click: main window, right click: AH → vendor, Shift-click: session bar,
   Ctrl-click: options). It is listed in the addon compartment too.
 - Search box on every page.
 - Three window styles: **Runestone** (the default), the game's gold frames, or a plain flat look
@@ -118,8 +122,8 @@ and the tools. Each control's tooltip names its command.
 | `/wa options` | Options: every setting in one window |
 | `/wa plan`, `/wa combat`, `/wa gear`, `/wa prof`, `/wa pet` | Open one page |
 | `/wa talents` | Talent calculator |
-| `/wa vendor` | Vendor crafting |
-| `/wa flip` | AH → vendor: auctions below the merchant price |
+| `/wa vendor` | AH → vendor, Craft & sell: what to craft for a merchant |
+| `/wa flip` | AH → vendor, Buy & resell: auctions below the merchant price |
 | `/wa ah` | Full auction house scan (at the auction house) |
 | `/wa log` | Combat log on or off |
 | `/wa sbar ...` | Session bar: goal, advice, zones, summary, history, lock, scale, hide, show |

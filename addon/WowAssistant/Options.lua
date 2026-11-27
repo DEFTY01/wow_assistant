@@ -300,14 +300,14 @@ local function Tools(c)
   Section(c, L"Windows and tools")
   ButtonRow(c, L"Open", {
     { L"Main window", function() Run("") end, nil, "/wa" },
-    { L"Vendor crafting", function() Run("vendor") end, L"What is worth crafting for the vendor.", "/wa vendor" },
-    { L"AH → vendor", function() Run("flip") end, L"Auctions below the merchant price.", "/wa flip" },
+    { L"Craft & sell", function() Run("vendor") end, L"AH → vendor: what is worth crafting for a merchant.", "/wa vendor" },
+    { L"Buy & resell", function() Run("flip") end, L"AH → vendor: auctions below the merchant price.", "/wa flip" },
     { L"Talents", function() Run("talents") end, L"The talent calculator.", "/wa talents" },
   })
   ButtonRow(c, L"Tools", {
     { L"Status", function() Run("status") end, L"Gold, bags, trainer and combat log state, in chat.", "/wa status" },
     { L"Scan the AH", function() Run("ah") end, L"A full auction house scan (the auction house must be open).", "/wa ah" },
-    { L"Slow scan", function() Run("ah slow") end, L"Scans item by item, for when the full scan is not allowed yet.", "/wa ah slow" },
+    { L"Slow scan", function() Run("ah slow") end, L"Scans gear item by item, for when the full scan is not allowed yet. AH → vendor needs the full scan.", "/wa ah slow" },
     { L"Talent data", function() Run("talent") end, L"Your talent trees and whether Wowhead Forever's data matches the game, in chat.", "/wa talent" },
     { L"Meter data", function() Run("meter") end, L"What the client gave about the last fight (for debugging), in chat.", "/wa meter" },
     { L"Save", function() Run("save") end, L"Saves the addon's data now (reloads the interface).", "/wa save" },

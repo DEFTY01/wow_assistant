@@ -1,7 +1,7 @@
 -- WoW Assistant: the minimap button.
 --
 -- The icon: the Waystone logo (Media/Waystone.tga). /wa minimap icon switches between a few
--- others. Left click: main window; right click: vendor crafting; shift +
+-- others. Left click: main window; right click: AH → vendor; shift +
 -- left click: session bar on/off; ctrl + left click: options; drag: move it around the minimap.
 -- /wa minimap hides or shows it.
 -- Also listed in the addon compartment (the addon list button by the minimap) where the client has one.
@@ -86,7 +86,7 @@ local function ShowTooltip(self)
   end
   GameTooltip:AddLine(" ")
   GameTooltip:AddDoubleLine(WA.Fix(L"Left-click"), WA.Fix(L"main window"), 0.6, 0.8, 1, 1, 1, 1)
-  GameTooltip:AddDoubleLine(WA.Fix(L"Right-click"), WA.Fix(L"what to craft for vendors"), 0.6, 0.8, 1, 1, 1, 1)
+  GameTooltip:AddDoubleLine(WA.Fix(L"Right-click"), WA.Fix(L"AH → vendor"), 0.6, 0.8, 1, 1, 1, 1)
   GameTooltip:AddDoubleLine(WA.Fix(L"Shift + left-click"), WA.Fix(L"session bar on/off"), 0.6, 0.8, 1, 1, 1, 1)
   GameTooltip:AddDoubleLine(WA.Fix(L"Ctrl + left-click"), WA.Fix(L"options"), 0.6, 0.8, 1, 1, 1, 1)
   GameTooltip:AddDoubleLine(WA.Fix(L"Drag"), WA.Fix(L"move"), 0.6, 0.8, 1, 1, 1, 1)
@@ -103,7 +103,7 @@ end
 
 function MB.Click(btn)
   if btn == "RightButton" then
-    if WA.VC then WA.VC.Toggle() end
+    if WA.Vendor then WA.Vendor.Toggle() end
   elseif IsShiftKeyDown and IsShiftKeyDown() then
     ToggleSessionBar()
   elseif IsControlKeyDown and IsControlKeyDown() and WA.Options then

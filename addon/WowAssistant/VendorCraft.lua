@@ -13,7 +13,7 @@
 -- Costs are bought listing by listing, cheapest first; a batch ends at the craft where buying
 -- more would cost more than the vendor pays. A listing that is not a commodity is bought whole.
 --
--- /wa vendor opens the window; at the auction house there is a button for it too.
+-- It is the "Craft & sell" tab of the AH → vendor window (Vendor.lua): /wa vendor opens it there.
 
 local _, WA = ...
 local L = WA.L
@@ -560,12 +560,11 @@ local function SkillItems()
   return { { "current", L"What I can make now (skill)" }, { "max", L"Every recipe up to 300" } }
 end
 
-local function Build()
+-- Fills the tab's panel (Vendor.lua gives its inset and top); returns the height it needs below the top.
+local function Build(f)
   local St = WA.Style
-  local f = St.Window("WowAssistantVendorFrame", W, 0, L"Crafting for the vendor")
   local inset = f.inset
   local y0 = -f.top
-  f:SetHeight(f.top + 150 + ROWS * ROW_H + 124)
   f.offset, f.sel = 0, nil
 
   -- filters: profession, skill, known only, search
@@ -751,9 +750,10 @@ local function Build()
   f.note:SetPoint("RIGHT", -inset, 0)
   f.note:SetJustifyH("LEFT")
   f.note:SetText(L"Type how many times you craft, and every row counts with that. Best batch: per recipe, as many as still make a profit from the cheapest listings. Shift + –/+: by tens. Click a row for the shopping list. Orange *: the price is over an hour old. No fees: the AH buyout is all you pay, and the merchant pays the full price.")
-  f:Hide()
-  return f
+  return 150 + ROWS * ROW_H + 124
 end
+
+local function Open() return frame ~= nil and WA.Vendor ~= nil and WA.Vendor.IsOpen("craft") end
 
 local function Detail(res)
   local r = res.r
@@ -798,7 +798,7 @@ local function Detail(res)
 end
 
 function VC.Refresh()
-  if not frame or not frame:IsShown() then return end
+  if not Open() then return end
   if dirty then Compute() end
   local f = VC.filter
   frame.prof:Refresh()
@@ -872,20 +872,32 @@ function VC.Refresh()
   end
 end
 
-function VC.Toggle()
-  if not R then Print(L"Recipe data is missing (Recipes.lua): node scripts/build-addon-recipes.mjs --install") return end
-  frame = frame or Build()
-  if frame:IsShown() then frame:Hide() return end
+-- The tab opens: the saved number of crafts, fresh results, and live prices at the auction house.
+local function OnShow()
   VC.filter.qty = WowAssistantDB and WowAssistantDB.vcQty or VC.filter.qty
   frame.qtyBox.setting = true
   frame.qtyBox:SetText(VC.filter.qty and tostring(VC.filter.qty) or "")
   frame.qtyBox.setting = false
-  frame:ClearAllPoints()
-  if AHOpen() and AuctionHouseFrame then frame:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0) else frame:SetPoint("CENTER") end
   dirty = true
-  frame:Show()
   VC.Refresh()
   if AHOpen() then VC.RefreshTop(true) end
+end
+
+function VC.BuildPanel(p)
+  if not R then
+    local t = p:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+    t:SetPoint("TOPLEFT", p.inset, -p.top)
+    t:SetText(L"Recipe data is missing (Recipes.lua): node scripts/build-addon-recipes.mjs --install")
+    return 60
+  end
+  frame = p
+  p.onShow = OnShow
+  return Build(p)
+end
+
+function VC.Toggle()
+  if not R then Print(L"Recipe data is missing (Recipes.lua): node scripts/build-addon-recipes.mjs --install") end
+  WA.Vendor.Toggle("craft")
 end
 
 ---------------------------------------------------------------------------
@@ -899,31 +911,21 @@ local function SoonRefresh()
   C_Timer.After(0.5, function() pendingRefresh = false dirty = true VC.Refresh() end)
 end
 
-local ahButton
 ev:SetScript("OnEvent", function(_, event, ...)
   if event == "AUCTION_HOUSE_SHOW" then
-    if not ahButton and AuctionHouseFrame then
-      ahButton = CreateFrame("Button", nil, AuctionHouseFrame, "UIPanelButtonTemplate")
-      ahButton:SetSize(130, 22)
-      ahButton:SetPoint("TOPRIGHT", AuctionHouseFrame, "TOPRIGHT", -30, -1)
-      ahButton:SetText(L"Crafting for the vendor")
-      ahButton:SetScript("OnClick", VC.Toggle)
-    end
-    if frame and frame:IsShown() then
-      frame:ClearAllPoints()
-      frame:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0)
+    if Open() then
       VC.Refresh()
       -- after the game's own first searches (and once the line knows the house is open)
       C_Timer.After(0.5, function() if AHOpen() then VC.RefreshTop(true) end end)
     end
   elseif event == "AUCTION_HOUSE_CLOSED" then
-    if frame and frame:IsShown() then VC.Refresh() end
+    if Open() then VC.Refresh() end
   elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_UPDATE" then
     pcall(ScanKnown)
   elseif event == "CRAFT_SHOW" or event == "CRAFT_UPDATE" then
     pcall(ScanKnownCraft)
   elseif event == "GET_ITEM_INFO_RECEIVED" then
-    if frame and frame:IsShown() then SoonRefresh() end
+    if Open() then SoonRefresh() end
   elseif event == "SKILL_LINES_CHANGED" then
     dirty = true
   end
@@ -933,4 +935,4 @@ for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "TRADE_SKILL_
   pcall(ev.RegisterEvent, ev, e)
 end
 
-WA.Command("vendor", function() VC.Toggle() end, L"/wa vendor – what is worth crafting for the vendor")
+WA.Command("vendor", function() VC.Toggle() end, L"/wa vendor – AH → vendor, Craft & sell: what is worth crafting for a merchant")

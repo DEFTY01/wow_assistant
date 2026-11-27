@@ -428,9 +428,20 @@ local SCAN_CHUNK = 2000    -- auctions read per frame
 local DETAIL_CHUNK = 40    -- gear items whose stats are read per frame
 local GEAR_MAX = 1500      -- cap on gear offers stored for the web app
 local full = nil           -- the running full scan
+-- When this visit's full list arrived (Waystone's request or another addon's: the client holds one
+-- list for everyone), and whether Waystone read it. Forgotten when the auction house closes.
+local listAt, listRead
 
 local function Now() return (GetTimePreciseSec and GetTimePreciseSec()) or GetTime() end
-local function Later(fn, delay) C_Timer.After(delay or 0, function() Safe("ah", fn) end) end
+-- A step that raised ends the scan, in chat, so the next /wa ah can start (it waited forever before).
+local function Later(fn, delay)
+  C_Timer.After(delay or 0, function()
+    if Safe("ah", fn) then return end
+    full, listRead = nil, nil
+    if WA.Flip then WA.Flip.Abort() end
+    Print(L"The full AH scan stopped with an error: " .. tostring(char and char.errors and char.errors.ah))
+  end)
+end
 
 -- Random suffix ("of the Tiger") is the 7th number of the item link.
 local function LinkSuffix(link)
@@ -469,19 +480,29 @@ local function FinishFull()
   if not full then return end
   local f = full
   full = nil
+  -- the auctions are as the list showed them when it arrived
+  local at = f.listAt or time()
   local priced = 0
   for _ in pairs(f.prices) do priced = priced + 1 end
   local note = f.closed and (L"the auction house closed, partial") or nil
-  if WowAssistantVC and f.books then WowAssistantVC.SetBooks(f.books, time()) end
-  if WA.Flip then WA.Flip.Finish(time(), f.closed or (f.blanks or 0) > 0) end
+  if WowAssistantVC and f.books then WowAssistantVC.SetBooks(f.books, at) end
   char.ah = {
-    at = time(), mode = "full", note = note, items = f.items,
-    prices = f.prices, qty = f.qty, pricesAt = time(),
+    at = at, mode = "full", note = note, items = f.items,
+    prices = f.prices, qty = f.qty, pricesAt = at,
     dbg = { auctions = f.n, read = f.i, priced = priced, gear = #f.items, unresolved = f.unresolved or 0, blank = f.blanks or 0,
       seconds = math.floor(Now() - f.t0 + 0.5) },
   }
   Announce(string.format(L"Full AH scan done in %d s: %d auctions, %d item prices, %d gear items%s. Save: /wa save",
     char.ah.dbg.seconds, f.i, priced, #f.items, note and (" (" .. note .. ")") or ""))
+  -- AH → vendor last: an error there cannot cost the prices above, and it is said in chat
+  if WA.Flip then
+    local ok, err = pcall(WA.Flip.Finish, at, f.closed or (f.blanks or 0) > 0)
+    if not ok then
+      char.errors = char.errors or {}
+      char.errors.flip = tostring(err)
+      Print(L"AH → vendor stopped with an error: " .. tostring(err))
+    end
+  end
 end
 
 -- Stats of the gear offers (from the item link, no auction house traffic).
@@ -639,12 +660,39 @@ local function Settle(last, still)
   ScanStep()
 end
 
-local function OnReplicateList()
-  if not full or full.phase ~= "wait" then return end
-  local n = Plain(C_AuctionHouse.GetNumReplicateItems()) or 0
-  if n == 0 then return end
+local function NewFull()
+  full = { phase = "wait", level = UnitLevel("player"), prices = {}, qty = {}, gear = {}, pending = {}, items = {}, books = {},
+    blank = {}, i = 0, n = 0, t0 = Now() }
+  if WA.Flip then WA.Flip.Begin() end
+end
+
+-- The full list is in the client already (asked for earlier this visit, maybe by another addon):
+-- it is read without a new request.
+local function ReadList(foreign)
+  NewFull()
+  full.listAt, listRead = listAt, true
   full.phase, full.settleT = "settle", Now()
-  Settle(n, 0)
+  Print(foreign and L"AH: another addon downloaded every auction; Waystone reads that list too..."
+    or L"AH: the full list is here already, reading it...")
+  Settle(Plain(C_AuctionHouse.GetNumReplicateItems()) or 0, 0)
+end
+
+local function OnReplicateList()
+  local n = Plain(C_AuctionHouse.GetNumReplicateItems()) or 0
+  if type(n) ~= "number" or n == 0 then return end
+  local mine = full and full.phase == "wait"
+  if not listAt then
+    listAt = time()
+    -- the server's 15 minutes run from this list, whoever asked for it
+    if not mine then WA.db.lastFullScan = math.max(WA.db.lastFullScan or 0, listAt) end
+  end
+  if mine then
+    full.listAt, listRead = listAt, true
+    full.phase, full.settleT = "settle", Now()
+    Settle(n, 0)
+  elseif not full and not ah and not listRead and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
+    ReadList(true)
+  end
 end
 
 local function StartFullScan()
@@ -653,30 +701,53 @@ local function StartFullScan()
     return
   end
   if full or ah then Print(L"A scan is already running.") return end
+  local have = Plain(C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems()) or 0
+  if listAt and time() - listAt < FULL_COOLDOWN and type(have) == "number" and have > 0 then
+    return ReadList(false)
+  end
   local wait = FULL_COOLDOWN - (time() - (WA.db.lastFullScan or 0))
   if wait > 0 then
-    Print(string.format(L"A full scan is allowed once every 15 minutes: %d more minutes. Until then the slow scan works: /wa ah slow", math.ceil(wait / 60)))
+    Print(string.format(L"A full scan is allowed once every 15 minutes (for every addon together): %d more minutes.", math.ceil(wait / 60)))
     return
   end
-  full = { phase = "wait", level = UnitLevel("player"), prices = {}, qty = {}, gear = {}, pending = {}, items = {}, books = {},
-    blank = {}, i = 0, n = 0, t0 = Now() }
+  NewFull()
+  listAt, listRead = nil, nil
   WA.db.lastFullScan = time()
-  if WA.Flip then WA.Flip.Begin() end
   C_AuctionHouse.ReplicateItems()
   Announce(L"Full AH scan: downloading every auction... Keep the auction house open.")
   -- The server sends nothing while the 15-minute cooldown runs (also after a scan by another addon).
   C_Timer.After(90, function()
     if full and full.phase == "wait" then
       full = nil
-      Announce(L"The full list did not arrive (maybe there was already a full scan within 15 minutes, even from another addon). Try later, or: /wa ah slow")
+      if WA.Flip then WA.Flip.Abort() end
+      Announce(L"The full list did not arrive: the server allows one every 15 minutes, for every addon together (an addon that scans when the auction house opens uses it up). Try again later.")
     end
   end)
 end
 
+-- Where the scan stands, for the AH → vendor window: phase ("wait", "settle", "scan", "pending",
+-- "detail", "slow" or nil), auctions read and listed, seconds running, seconds until the server
+-- allows the next full scan, and when an unread full list arrived (nil when there is none).
+WA.AHScan = {}
+function WA.AHScan.State()
+  local s = { left = math.max(0, FULL_COOLDOWN - (time() - ((WA.db and WA.db.lastFullScan) or 0))) }
+  if full then
+    s.phase, s.i, s.n, s.t = full.phase, full.i, full.n, math.floor(Now() - full.t0)
+  elseif ah then
+    s.phase, s.i, s.n = "slow", ah.index or 0, #(ah.queue or {})
+  elseif listAt and not listRead and time() - listAt < FULL_COOLDOWN and C_AuctionHouse and C_AuctionHouse.GetNumReplicateItems then
+    local have = Plain(C_AuctionHouse.GetNumReplicateItems()) or 0
+    if type(have) == "number" and have > 0 then s.ready = listAt end
+  end
+  return s
+end
+
 local function OnAuctionClosed()
+  listAt, listRead = nil, nil
   if full then
     if full.phase == "wait" or full.phase == "settle" then
       full = nil
+      if WA.Flip then WA.Flip.Abort() end
       Print(L"Full AH scan interrupted: you closed the auction house.")
     else
       full.closed = true -- the downloaded list is gone; finish with what was read

@@ -1,3 +1,15 @@
+## 2.37.1
+
+Vendor crafting and AH → vendor are one window now, and AH → vendor fills up reliably.
+
+- **One window, AH → vendor**, with two tabs: **Craft & sell** (what used to be Vendor crafting: buy the materials, craft, sell to a merchant) and **Buy & resell** (an auction below the merchant price, sold as it is). Both live on the same auction house prices. It opens on the tab you used last; `/wa vendor` and `/wa flip` open it on their tab. The auction house has one button for it, the main window's side menu one entry, and the minimap button's right click opens it.
+- **Full AH scan in the window**: the row on top starts the scan and says where it stands: downloading, reading the auctions, loading the merchant prices (with how many items are left), or how many minutes until the server allows the next one.
+- **Fix: AH → vendor could stay empty.** The server allows one full auction house download every 15 minutes, for every addon together. When another addon took it first (for example one that scans by itself when the auction house opens), Waystone's own request got no answer. Now Waystone reads the list that is already in the game, whoever asked for it: when another addon downloads it, Waystone reads it too, and the button reads the list that is here instead of asking again.
+- AH → vendor shows what it found while the rest of the merchant prices are still loading, and fills up as they arrive. It used to show nothing until the last one, up to a minute and a half after the scan.
+- Fix: an error during the full scan stopped it without a word, and every later `/wa ah` answered "A scan is already running" until a reload. The error is said in chat now, and the next scan can start. An error in AH → vendor no longer costs the scan's prices either.
+- The slow scan (`/wa ah slow`) reads only gear, so its tooltip and the window say that AH → vendor needs the full scan.
+- The auctions are dated when the list arrived, not when reading it finished.
+
 ## 2.37.0
 
 A new look, an Options window, and AH → vendor: auctions that sell for less than a merchant pays for them.

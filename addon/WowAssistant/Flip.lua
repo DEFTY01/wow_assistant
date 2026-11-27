@@ -18,16 +18,16 @@
 --     button or by hand) is read from the bags, so the ledger always holds what is still to sell,
 --     and the result counts only what was really sold.
 --
--- /wa flip opens the window; at the auction house there is a button for it too.
+-- It is the "Buy & resell" tab of the AH → vendor window (Vendor.lua): /wa flip opens it there.
 
 local _, WA = ...
 local L = WA.L
 local F = {}
 WA.Flip = F
 
-local ROWS = 12
+local ROWS = 15
 local ROW_H = 20
-local W = 720
+local W = 900
 local RESOLVE_STALLS = 2     -- rounds without a newly loaded item before the scan is stored
 local RESOLVE_MAX = 40       -- rounds at most (2 s each)
 local BUY_WAIT = 10          -- seconds for a purchase's answer
@@ -134,8 +134,14 @@ end
 local scan
 
 function F.Begin()
-  scan = { items = {}, unknown = {}, sell = {}, linkSell = {}, auctions = 0, own = 0, rounds = 0 }
+  scan = { items = {}, unknown = {}, sell = {}, linkSell = {}, checked = {}, auctions = 0, own = 0, rounds = 0 }
 end
+
+-- The exporter's scan stopped before its end (no list, the house closed while waiting, an error).
+function F.Abort() scan = nil end
+
+-- How many items still wait for their merchant price after a scan (nil when none is loading).
+function F.Loading() return scan and scan.resolving and (scan.left or 0) or nil end
 
 -- One auction of the full scan: itemID, total buyout, count, the seller (may be nil), and the
 -- auction's index in the list (for its link while the list is there).
@@ -177,17 +183,34 @@ function F.Add(itemID, buyout, count, owner, index, hasAll)
   end
 end
 
-local function Store(s, at, unresolved)
+-- Stored while the items load too (final: the last time), so the list fills as they arrive.
+local function Store(s, at, unresolved, final)
   if scan ~= s then return end
-  scan = nil
+  if final then scan = nil end
   local d = DB()
+  local old = d.items or {}
   d.items, d.at, d.auctions, d.own, d.unresolved, d.partial = {}, at, s.auctions, s.own, unresolved, s.partial
   for id, list in pairs(s.items) do
-    d.items[id] = { sell = s.sell[id] or nil, l = SortListings(list) }
+    if not s.checked[id] then d.items[id] = { sell = s.sell[id] or nil, l = SortListings(list) } end
   end
-  local rows, total = F.List()
-  Print((L"AH → vendor: %d items below the merchant price, %s profit in total. /wa flip"):format(#rows, Short(total)))
+  -- checked live in the meantime: what that search saw is newer than the scan
+  for id in pairs(s.checked) do d.items[id] = old[id] end
+  if final then
+    local rows, total = F.List()
+    Print((L"AH → vendor: %d items below the merchant price, %s profit in total. /wa flip"):format(#rows, Short(total)))
+  end
   if F.Refresh then F.Refresh() end
+end
+
+-- An error while the items load: said in chat (and /wa status), never a silent stop.
+local function Fail(s, err)
+  if scan ~= s then return end
+  scan = nil
+  if WA.char then
+    WA.char.errors = WA.char.errors or {}
+    WA.char.errors.flip = tostring(err)
+  end
+  Print(L"AH → vendor stopped with an error: " .. tostring(err))
 end
 
 -- Items the client had not loaded: looked at again every 2 s while they keep arriving; when none
@@ -220,17 +243,23 @@ local function Resolve(s, at, stalls)
   end
   stalls = progress and 0 or stalls + 1
   s.rounds = s.rounds + 1
+  s.left = left
   if left > 0 and stalls <= RESOLVE_STALLS and s.rounds < RESOLVE_MAX then
-    C_Timer.After(2, function() Resolve(s, at, stalls) end)
+    if progress or s.rounds == 1 then Store(s, at, left, false) end
+    C_Timer.After(2, function()
+      local ok, err = pcall(Resolve, s, at, stalls)
+      if not ok then Fail(s, err) end
+    end)
     return
   end
-  Store(s, at, left)
+  Store(s, at, left, true)
 end
 
 function F.Finish(at, partial)
   local s = scan
   if not s then return end
   s.partial = partial and true or nil
+  s.resolving = true
   Resolve(s, at or time(), 0)
 end
 
@@ -310,9 +339,11 @@ local function OnLive(id, res, reason)
   end)
   if #flat > 0 then
     d.items[id] = { sell = base, l = SortListings(flat), live = time() }
+    if scan and scan.resolving then scan.checked[id] = true end
   elseif #res.rows > 0 or res.full then
     -- the cheap end was seen, and nothing in it pays any more
     d.items[id] = nil
+    if scan and scan.resolving then scan.checked[id] = true end
   else
     -- an empty answer that does not say it is complete: keep what the scan saw
     state.reason = "empty"
@@ -668,7 +699,7 @@ F.ReadInbox, F.Reconcile = ReadInbox, Reconcile
 -- window
 ---------------------------------------------------------------------------
 local COLS = WA.LR {
-  { L"Item", 230, "LEFT", L"The item, and how many auctions of it are below the merchant price." },
+  { L"Item", 410, "LEFT", L"The item, and how many auctions of it are below the merchant price." },
   { L"Units", 50, "RIGHT", L"How many items those auctions hold." },
   { L"Cost", 90, "RIGHT", L"Their buyouts together. Buying on the AH has no fee." },
   { L"Merchant pays", 100, "RIGHT", L"The merchant price the client reports, for all of them." },
@@ -678,11 +709,10 @@ local COLS = WA.LR {
 
 local rows, total = {}, 0
 
-local function Build()
+-- Fills the tab's panel (Vendor.lua gives its inset and top); returns the height it needs below the top.
+local function Build(f)
   local St = WA.Style
-  local f = St.Window("WowAssistantFlipFrame", W, 0, L"AH → vendor")
   local inset, y0 = f.inset, -f.top
-  f:SetHeight(f.top + 96 + ROWS * ROW_H + 150)
 
   f.cards = {}
   local cw = math.floor((W - 2 * inset - 20) / 3)
@@ -788,13 +818,24 @@ local function Build()
   f.note:SetPoint("BOTTOMLEFT", inset, St.Wow() and 16 or 8)
   f.note:SetPoint("RIGHT", -inset, 0)
   f.note:SetJustifyH("LEFT")
-  f.note:SetText(L"Auctions cheaper than what a merchant pays, from the full AH scan (/wa ah). Click a row: the item is searched again, and Buy takes only what is still there and still pays. Bought items arrive in your mailbox; at a merchant, \"Sell AH buys\" sells exactly what you bought here.")
-  f:SetScript("OnHide", function()
+  f.note:SetText(L"Auctions cheaper than what a merchant pays, from the full AH scan (the button above, or /wa ah). Click a row: the item is searched again, and Buy takes only what is still there and still pays. Bought items arrive in your mailbox; at a merchant, \"Sell AH buys\" sells exactly what you bought here.")
+  -- while you buy, background price searches wait; leaving the tab lets them go
+  f.onShow = function()
+    if WA.AHLine then WA.AHLine.SetPaused(true) end
+    F.Refresh()
+  end
+  f.onHide = function()
     F.Cancel()
     if WA.AHLine then WA.AHLine.SetPaused(false) end
-  end)
-  f:Hide()
-  return f
+  end
+  return 96 + ROWS * ROW_H + 150
+end
+
+local function Open() return frame ~= nil and WA.Vendor ~= nil and WA.Vendor.IsOpen("flip") end
+
+function F.BuildPanel(p)
+  frame = p
+  return Build(p)
 end
 
 local function Ago(t)
@@ -843,7 +884,7 @@ local function Detail(r)
 end
 
 function F.Refresh()
-  if not frame or not frame:IsShown() then return end
+  if not Open() then return end
   rows, total = F.List()
   local d = DB()
   local c1, c2, c3 = frame.cards[1], frame.cards[2], frame.cards[3]
@@ -862,9 +903,11 @@ function F.Refresh()
   c2.sub:SetText((L"%d sold · to sell: %d (%s at the merchant)"):format(d.stats.sold, heldUnits, Short(heldValue)))
   c3.label:SetText(L"SCAN")
   c3.value:SetText(d.at and Ago(d.at) or (L"|cffff9933no scan yet|r"))
+  local loading = F.Loading()
   c3.sub:SetText(d.at and ((L"%d auctions, %d of them yours (left out)"):format(d.auctions or 0, d.own or 0)
-    .. ((d.unresolved or 0) > 0 and (L", %d items unknown"):format(d.unresolved) or "")
-    .. (d.partial and L", partial" or "")) or (L"/wa ah at the auction house"))
+    .. (loading and (L", items loading: %d"):format(loading)
+      or (d.unresolved or 0) > 0 and (L", %d items unknown"):format(d.unresolved) or "")
+    .. (d.partial and L", partial" or "")) or (L"Full AH scan, at the auction house"))
   offset = math.min(offset, math.max(0, #rows - ROWS))
   local sel
   for i, row in ipairs(frame.rows) do
@@ -891,7 +934,9 @@ function F.Refresh()
   elseif selected and state.id == selected and state.phase == "ready" then
     frame.detail:SetText(L"Checked again: nothing of it is below the merchant price any more.")
   elseif not d.at then
-    frame.detail:SetText(L"No scan yet. At the auction house type /wa ah: one full scan finds every auction below the merchant price.")
+    frame.detail:SetText(L"No scan yet. At the auction house click Full AH scan above: one full scan finds every auction below the merchant price.")
+  elseif #rows == 0 and loading then
+    frame.detail:SetText((L"Loading the merchant prices, items left: %d"):format(loading))
   elseif #rows == 0 then
     frame.detail:SetText(L"No auction is below the merchant price in the last scan.")
   else
@@ -918,18 +963,7 @@ function F.Refresh()
 end
 
 function F.Toggle()
-  frame = frame or Build()
-  if frame:IsShown() then frame:Hide() return end
-  frame:ClearAllPoints()
-  if AHOpen() and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
-    frame:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0)
-  else
-    frame:SetPoint("CENTER")
-  end
-  frame:Show()
-  -- while you buy, background price searches wait
-  if WA.AHLine then WA.AHLine.SetPaused(true) end
-  F.Refresh()
+  WA.Vendor.Toggle("flip")
 end
 
 ---------------------------------------------------------------------------
@@ -950,7 +984,6 @@ end
 -- events
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
-local ahButton
 local function Safe(fn, ...)
   local ok, err = pcall(fn, ...)
   if not ok and geterrorhandler then geterrorhandler()(err) end
@@ -997,14 +1030,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
       Done(false, L"The purchase did not go through: the auctions were gone.")
     end
   elseif event == "AUCTION_HOUSE_SHOW" then
-    if not ahButton and AuctionHouseFrame then
-      ahButton = CreateFrame("Button", nil, AuctionHouseFrame, "UIPanelButtonTemplate")
-      ahButton:SetSize(110, 22)
-      ahButton:SetPoint("TOPRIGHT", AuctionHouseFrame, "TOPRIGHT", -164, -1)
-      ahButton:SetText(L"AH → vendor")
-      ahButton:SetScript("OnClick", F.Toggle)
-    end
-    if frame and frame:IsShown() and WA.AHLine then WA.AHLine.SetPaused(true) end
+    if Open() and WA.AHLine then WA.AHLine.SetPaused(true) end
   elseif event == "AUCTION_HOUSE_CLOSED" then
     -- a held quote goes with the window; a confirmed purchase may still land (LATE)
     local p = state.pending
@@ -1013,7 +1039,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
       if p.kind == "item" or p.confirmed then Lose(p) end
     end
     state.phase = nil
-    if frame and frame:IsShown() then F.Refresh() end
+    if Open() then F.Refresh() end
   elseif event == "MERCHANT_SHOW" then
     if not sellButton and MerchantFrame then
       sellButton = CreateFrame("Button", nil, MerchantFrame, "UIPanelButtonTemplate")
@@ -1039,7 +1065,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
     if watch then
       Safe(WatchMerchant)
       F.UpdateMerchant()
-      if frame and frame:IsShown() then F.Refresh() end
+      if Open() then F.Refresh() end
     end
   elseif event == "MAIL_INBOX_UPDATE" then
     Safe(ReadInbox)
@@ -1053,6 +1079,6 @@ for _, e in ipairs({ "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "
   "AUCTION_HOUSE_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "BAG_UPDATE_DELAYED", "MAIL_INBOX_UPDATE", "MAIL_CLOSED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
-if WA.AHLine then WA.AHLine.OnChange(function() if frame and frame:IsShown() then F.Refresh() end end) end
+if WA.AHLine then WA.AHLine.OnChange(function() if Open() then F.Refresh() end end) end
 
-WA.Command("flip", function() F.Toggle() end, L"/wa flip – auctions below the merchant price (AH → vendor)")
+WA.Command("flip", function() F.Toggle() end, L"/wa flip – AH → vendor, Buy & resell: auctions below the merchant price")
