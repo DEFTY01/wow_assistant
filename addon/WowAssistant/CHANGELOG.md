@@ -3,11 +3,13 @@
 The full AH scan no longer slows the game down. Every window resizes from its corner and scrolls where it runs long. Vendor crafting and AH → vendor are one window now, and AH → vendor fills up reliably.
 
 - **Fix: the full AH scan froze the game.** Reading the downloaded auctions, the game stuttered badly, and stalled for seconds while the merchant prices loaded. Now:
-  - every step of the scan works a few milliseconds of each frame instead of a fixed 2000 auctions, so the frame rate holds; a big auction house takes a few seconds longer to read;
-  - items the game has not loaded yet are asked for 25 at a time, ten times a second, instead of thousands at once (each one answered with an event that every addon handles);
+  - every step of the scan works about 10 milliseconds of each frame instead of a fixed 2000 auctions, so the frame rate holds while it reads;
+  - items the game has not loaded yet are asked for 50 at a time, twenty times a second (up to 1000 a second), instead of thousands at once (each one answered with an event that every addon handles);
+  - the gear items the scan waits for go to the front of that queue, so the scan does not wait for every merchant price before it finishes;
   - while that data pours in, AH → vendor, Craft & sell and the main window wait and redraw once at the end, instead of every half second; Craft & sell redraws only for an item it shows;
   - opening Craft & sell or a page of the main window asks for its items in the same turns;
-  - each auction costs less to read: your name, the auction's link and the material prices are worked out once.
+  - each auction costs less to read: your name, the auction's link, whether an item is gear and the material prices are worked out once;
+  - the scan keeps its timings: how long the reading took and in how many frames, and how long the merchant prices took to load.
 
 - **Every window resizes**: drag the grip in the bottom right corner of the main window, AH → vendor, the weekly contest or Options. The size is kept between sessions; right-click the grip for the default size. A window never gets bigger than the screen, nor smaller than its content needs.
   - **Main window**: the page takes the width and is laid out again; wide tables give their columns more room, and in a narrow window the columns shrink together instead of running off the edge. The talent trees stay side by side down to the least width.

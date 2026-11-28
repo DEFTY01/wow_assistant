@@ -140,8 +140,8 @@ end
 local scan
 
 function F.Begin()
-  scan = { items = {}, unknown = {}, sell = {}, linkSell = {}, checked = {}, auctions = 0, own = 0, rounds = 0,
-    me = UnitName("player") }
+  scan = { items = {}, unknown = {}, sell = {}, linkSell = {}, checked = {}, gear = {}, auctions = 0, own = 0, rounds = 0,
+    loads = 0, me = UnitName("player") }
 end
 
 -- The exporter's scan stopped before its end (no list, the house closed while waiting, an error).
@@ -168,7 +168,7 @@ function F.Add(itemID, buyout, count, owner, index, hasAll)
   if sell == nil then
     if WA.ItemCached(itemID) == false then sell = false else sell = SellOf(itemID) or false end
     s.sell[itemID] = sell
-    if sell == false then WA.LoadItem(itemID) end
+    if sell == false then WA.LoadItem(itemID) s.loads = s.loads + 1 end
   end
   if sell == false then
     local u = s.unknown[itemID]
@@ -178,9 +178,11 @@ function F.Add(itemID, buyout, count, owner, index, hasAll)
     return false
   end
   if sell == 0 then return false end
-  -- gear: the variant's own price, when its link is there
+  -- gear: the variant's own price, when its link is there (whether an item is gear: once an item)
   local link
-  if index and hasAll and IsGear(itemID) and C_AuctionHouse.GetReplicateItemLink then
+  local gear = s.gear[itemID]
+  if gear == nil then gear = IsGear(itemID) s.gear[itemID] = gear end
+  if index and hasAll and gear and C_AuctionHouse.GetReplicateItemLink then
     link = Plain(C_AuctionHouse.GetReplicateItemLink(index))
     if type(link) == "string" then
       local ls = s.linkSell[link]
@@ -211,6 +213,8 @@ local function Store(s, at, unresolved, final)
   -- checked live in the meantime: what that search saw is newer than the scan
   for id in pairs(s.checked) do d.items[id] = old[id] end
   if final then
+    -- items asked for, and the seconds until their merchant prices were in (after the reading)
+    d.loaded, d.loadSeconds = s.loads, s.t0 and math.floor(GetTime() - s.t0 + 0.5) or nil
     local rows, total = F.List()
     Print((L"AH → vendor: %d items below the merchant price, %s profit in total. /wa flip"):format(#rows, Short(total)))
   end
@@ -299,7 +303,7 @@ function F.Finish(at, partial)
   local s = scan
   if not s then return end
   s.partial = partial and true or nil
-  s.resolving = true
+  s.resolving, s.t0 = true, GetTime()
   Resolve(s, at or time(), 0)
 end
 

@@ -104,7 +104,7 @@ WA.Copy = Copy
 -- every frame: while WA.SliceOver(t0, done) is false, where t0 = WA.SliceStart() at the frame's
 -- start and done counts the units worked. A fixed count a frame cannot do this: on a slow
 -- machine, or when a unit costs more, the frame grows and the game stutters.
-WA.SLICE_MS = 4         -- milliseconds of a frame (a 60 fps frame is 16.7)
+WA.SLICE_MS = 10        -- milliseconds of a frame (a 60 fps frame is 16.7)
 local SLICE_FIRST = 16  -- units always worked, so a coarse clock still moves the job on
 local SLICE_COUNT = 200 -- units a frame when the client has no millisecond clock
 local clock = debugprofilestop
@@ -119,8 +119,8 @@ end
 -- GET_ITEM_INFO_RECEIVED event that each addon's handlers run for: a full scan meets thousands of
 -- items, and asking for all at once stalls the game for seconds. GetItemInfo asks too, so a
 -- caller that only wants to know whether an item is there checks WA.ItemCached first.
-local LOAD_PER_TICK = 25 -- requests a tick
-local LOAD_TICK = 0.1    -- seconds between ticks: at most 250 items a second
+local LOAD_PER_TICK = 50 -- requests a tick
+local LOAD_TICK = 0.05   -- seconds between ticks: at most 1000 items a second
 local LOAD_SETTLE = 2    -- seconds the answers may still arrive after the last request
 local loadQueue, inQueue, loadHead, loadTail = {}, {}, 1, 0
 local loadTicking, loadUntil, loadNext = false, 0, 0
@@ -142,9 +142,11 @@ local function LoadTick()
     local id = loadQueue[loadHead]
     loadQueue[loadHead] = nil
     loadHead = loadHead + 1
-    inQueue[id] = nil
-    if req then pcall(req, id) end
-    n = n + 1
+    if inQueue[id] then -- (an item moved to the front stays behind as a spent copy)
+      inQueue[id] = nil
+      if req then pcall(req, id) end
+      n = n + 1
+    end
   end
   loadUntil = GetTime() + LOAD_SETTLE
   loadNext = GetTime() + LOAD_TICK -- an emptied queue refilled at once still waits its tick
@@ -155,12 +157,18 @@ local function LoadTick()
   end
 end
 
--- Asks the client for the item's data, in its turn.
-function WA.LoadItem(id)
-  if type(id) ~= "number" or inQueue[id] then return end
+-- Asks the client for the item's data, in its turn; first puts it at the front of the queue
+-- (an item a job waits for, ahead of thousands that only fill in prices).
+function WA.LoadItem(id, first)
+  if type(id) ~= "number" or (inQueue[id] and not first) then return end
   inQueue[id] = true
-  loadTail = loadTail + 1
-  loadQueue[loadTail] = id
+  if first then
+    loadHead = loadHead - 1
+    loadQueue[loadHead] = id
+  else
+    loadTail = loadTail + 1
+    loadQueue[loadTail] = id
+  end
   if not loadTicking then
     loadTicking = true
     C_Timer.After(math.max(0, loadNext - GetTime()), LoadTick)

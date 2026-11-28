@@ -64,7 +64,7 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
 One window (`/wa vendor`, or the button at the auction house) with two tabs, both living on the same
 auction house prices. The **Full AH scan** button on top runs the scan and shows where it stands.
 When another addon already downloaded the auction house, Waystone reads that list too.
-The scan works a few milliseconds of each frame and loads items in small turns, so the game keeps
+The scan works about 10 milliseconds of each frame and loads items in small turns, so the game keeps
 running smoothly while it reads tens of thousands of auctions.
 Merchant sell prices come straight from the game client, so they are always exact.
 The lists show as many rows as fit the window, with a scroll bar.

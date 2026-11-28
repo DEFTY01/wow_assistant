@@ -495,7 +495,9 @@ local function FinishFull()
     at = at, mode = "full", note = note, items = f.items,
     prices = f.prices, qty = f.qty, pricesAt = at,
     dbg = { auctions = f.n, read = f.i, priced = priced, gear = #f.items, unresolved = f.unresolved or 0, blank = f.blanks or 0,
-      seconds = math.floor(Now() - f.t0 + 0.5) },
+      seconds = math.floor(Now() - f.t0 + 0.5),
+      -- the reading alone (the first pass over the list) and the frames it took
+      readSeconds = f.readSec and math.floor(f.readSec * 10 + 0.5) / 10 or nil, frames = f.frames },
   }
   Announce(string.format(L"Full AH scan done in %d s: %d auctions, %d item prices, %d gear items%s. Save: /wa save",
     char.ah.dbg.seconds, f.i, priced, #f.items, note and (" (" .. note .. ")") or ""))
@@ -561,11 +563,24 @@ local function DetailStep()
   if i < #list then Later(DetailStep) else StartBooks() end
 end
 
--- The detail step starts once the item data asked for below arrived (a moment after the last
--- request left the queue).
-local function WaitDetails()
+-- The detail step starts once the gear items asked for below arrived (10 s at most). They went
+-- to the front of the queue: the merchant prices AH -> vendor asked for meanwhile do not hold
+-- them up. A client that cannot tell whether an item is loaded waits for the whole queue.
+local function WaitDetails(tries)
   if not full then return end
-  if WA.ItemsQueued() > 0 then Later(WaitDetails, 0.5) return end
+  tries = tries or 0
+  if tries < 20 then
+    local missing, unknown = false, false
+    for _, g in ipairs(full.gearList) do
+      local cached = WA.ItemCached(g.id)
+      if cached == false then missing = true break end
+      if cached == nil then unknown = true end
+    end
+    if missing or (unknown and WA.ItemsQueued() > 0) then
+      Later(function() WaitDetails(tries + 1) end, 0.5)
+      return
+    end
+  end
   DetailStep()
 end
 
@@ -574,12 +589,13 @@ local function StartDetails()
   for _, g in pairs(full.gear) do list[#list + 1] = g end
   table.sort(list, function(a, b) return a.price < b.price end)
   while #list > GEAR_MAX do table.remove(list) end
+  local asked = 0
   for _, g in ipairs(list) do
-    if WA.ItemCached(g.id) ~= true then WA.LoadItem(g.id) end
+    if WA.ItemCached(g.id) ~= true then WA.LoadItem(g.id, true) asked = asked + 1 end
   end
   full.gearList, full.di, full.phase = list, 0, "detail"
   Print(string.format(L"AH: reading the data of %d gear items...", #list))
-  Later(WaitDetails, 1) -- a moment for the item data requested above
+  Later(WaitDetails, asked > 0 and 1 or 0) -- a moment for the item data requested above
 end
 
 -- Gear auctions whose link was not loaded yet: ask the client for the item data and retry, a
@@ -697,6 +713,7 @@ local function ScanStep()
     if not ReadAuction(i) then full.blank[#full.blank + 1] = i end
     i, done = i + 1, done + 1
   end
+  full.frames = (full.frames or 0) + 1
   local before = full.i
   full.i = i
   if i < full.n and not full.closed then
@@ -705,6 +722,7 @@ local function ScanStep()
     end
     Later(ScanStep)
   else
+    full.readSec = Now() - (full.readT0 or full.t0)
     BlankPass(0)
   end
 end
@@ -719,7 +737,7 @@ local function Settle(last, still)
     Later(function() Settle(n, still) end, 0.5)
     return
   end
-  full.phase, full.n = "scan", n
+  full.phase, full.n, full.readT0 = "scan", n, Now()
   Announce(string.format(L"AH: %d auctions arrived (%d s), processing...", n, math.floor(Now() - full.t0 + 0.5)))
   ScanStep()
 end
