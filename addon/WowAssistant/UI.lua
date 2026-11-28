@@ -2435,11 +2435,16 @@ local function Soon()
     if frame and frame:IsShown() then UI.Refresh() end
   end)
 end
+-- Item data: once the wave is over (a full scan loads thousands of items, a redraw each second
+-- would stutter the game meanwhile).
+local function ItemsArrived() if frame and frame:IsShown() then UI.Refresh() end end
 ev:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_EQUIPMENT_CHANGED" or event == "PLAYER_LEVEL_UP" or event == "CHARACTER_POINTS_CHANGED" then
     Soon()
-  elseif event == "GET_ITEM_INFO_RECEIVED" or event == "BAG_UPDATE_DELAYED" or event == "PLAYER_MONEY" then
+  elseif event == "GET_ITEM_INFO_RECEIVED" then
     -- names and gear stats arrive late; recompute only when the window is open
+    if frame and frame:IsShown() then WA.AfterWave(ItemsArrived, 1) end
+  elseif event == "BAG_UPDATE_DELAYED" or event == "PLAYER_MONEY" then
     if frame and frame:IsShown() then Soon() end
   end
 end)

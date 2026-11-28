@@ -98,6 +98,101 @@ end
 WA.Copy = Copy
 
 ---------------------------------------------------------------------------
+-- long jobs without freezing the game
+---------------------------------------------------------------------------
+-- A long job (the full auction house scan reads tens of thousands of auctions) works a slice of
+-- every frame: while WA.SliceOver(t0, done) is false, where t0 = WA.SliceStart() at the frame's
+-- start and done counts the units worked. A fixed count a frame cannot do this: on a slow
+-- machine, or when a unit costs more, the frame grows and the game stutters.
+WA.SLICE_MS = 4         -- milliseconds of a frame (a 60 fps frame is 16.7)
+local SLICE_FIRST = 16  -- units always worked, so a coarse clock still moves the job on
+local SLICE_COUNT = 200 -- units a frame when the client has no millisecond clock
+local clock = debugprofilestop
+function WA.SliceStart() return clock and clock() or 0 end
+function WA.SliceOver(t0, done)
+  if done < SLICE_FIRST then return false end
+  if clock then return clock() - t0 >= WA.SLICE_MS end
+  return done >= SLICE_COUNT
+end
+
+-- Item data asked from the client a few at a time. Every item it loads answers with a
+-- GET_ITEM_INFO_RECEIVED event that each addon's handlers run for: a full scan meets thousands of
+-- items, and asking for all at once stalls the game for seconds. GetItemInfo asks too, so a
+-- caller that only wants to know whether an item is there checks WA.ItemCached first.
+local LOAD_PER_TICK = 25 -- requests a tick
+local LOAD_TICK = 0.1    -- seconds between ticks: at most 250 items a second
+local LOAD_SETTLE = 2    -- seconds the answers may still arrive after the last request
+local loadQueue, inQueue, loadHead, loadTail = {}, {}, 1, 0
+local loadTicking, loadUntil, loadNext = false, 0, 0
+
+-- true or false when the client says whether the item is loaded; nil when it cannot tell (then
+-- GetItemInfo is the way to find out).
+function WA.ItemCached(id)
+  local fn = C_Item and C_Item.IsItemDataCachedByID
+  if not fn then return nil end
+  local ok, cached = pcall(fn, id)
+  if not ok then return nil end
+  return cached and true or false
+end
+
+local function LoadTick()
+  local req = C_Item and C_Item.RequestLoadItemDataByID
+  local n = 0
+  while loadHead <= loadTail and n < LOAD_PER_TICK do
+    local id = loadQueue[loadHead]
+    loadQueue[loadHead] = nil
+    loadHead = loadHead + 1
+    inQueue[id] = nil
+    if req then pcall(req, id) end
+    n = n + 1
+  end
+  loadUntil = GetTime() + LOAD_SETTLE
+  loadNext = GetTime() + LOAD_TICK -- an emptied queue refilled at once still waits its tick
+  if loadHead > loadTail then
+    loadQueue, loadHead, loadTail, loadTicking = {}, 1, 0, false
+  else
+    C_Timer.After(LOAD_TICK, LoadTick)
+  end
+end
+
+-- Asks the client for the item's data, in its turn.
+function WA.LoadItem(id)
+  if type(id) ~= "number" or inQueue[id] then return end
+  inQueue[id] = true
+  loadTail = loadTail + 1
+  loadQueue[loadTail] = id
+  if not loadTicking then
+    loadTicking = true
+    C_Timer.After(math.max(0, loadNext - GetTime()), LoadTick)
+  end
+end
+
+-- Items still waiting for their turn.
+function WA.ItemsQueued() return loadTail - loadHead + 1 end
+
+-- Whether a wave of item data is under way: our queue, a full scan's item loading, and a moment
+-- after them. Windows hold their redraws on GET_ITEM_INFO_RECEIVED meanwhile (one at the end).
+function WA.ItemWave()
+  if loadTicking or GetTime() < loadUntil then return true end
+  if WA.Flip and WA.Flip.Loading and WA.Flip.Loading() then return true end
+  return WA.AHScan and WA.AHScan.Busy and WA.AHScan.Busy() or false
+end
+
+-- Runs fn after delay seconds, or once the wave is over if one is under way then; a call still
+-- waiting is not doubled.
+local waiting = {}
+function WA.AfterWave(fn, delay)
+  if waiting[fn] then return end
+  waiting[fn] = true
+  local function Try()
+    if WA.ItemWave() then C_Timer.After(1, Try) return end
+    waiting[fn] = nil
+    fn()
+  end
+  C_Timer.After(delay or 0, Try)
+end
+
+---------------------------------------------------------------------------
 -- character key
 ---------------------------------------------------------------------------
 -- The Forever client can report an empty realm name. Characters are then told apart by an id

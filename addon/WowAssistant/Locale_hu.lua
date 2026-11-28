@@ -2125,6 +2125,7 @@ WA.HU = {
   ["%d auctions arrived, waiting for the rest..."] = "%d aukció megjött, várom a többit...",
   ["Reading the auctions: %d / %d"] = "Az aukciók feldolgozása: %d / %d",
   ["Reading the data of the gear..."] = "A felszerelések adatainak olvasása...",
+  ["Sorting the material prices..."] = "Az alapanyagárak rendezése...",
   ["Slow scan, gear only (it does not fill Buy & resell): %d / %d"] = "Lassú szken, csak felszerelés (a Vétel, eladás fület nem tölti): %d / %d",
   ["Loading the merchant prices, items left: %d"] = "A kereskedői árak betöltése, hátralévő tárgyak: %d",
   ["Open the auction house to scan it."] = "Nyisd meg az aukciósházat a szkenhez.",

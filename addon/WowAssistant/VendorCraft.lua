@@ -34,6 +34,7 @@ local function Print(msg) WA.Print(msg) end
 -- data
 ---------------------------------------------------------------------------
 VC.reagents = {}
+local products = {} -- what the recipes make
 local recipes = {} -- parsed rows
 if R then
   for _, r in ipairs(R.recipes) do
@@ -44,6 +45,7 @@ if R then
       trainer = r[7], cd = r[8], name = r[9], reagents = reag, sources = r[11],
     }
     for i = 1, #reag, 2 do VC.reagents[reag[i]] = true end
+    products[r[4]] = true
     end
   end
 end
@@ -68,14 +70,19 @@ local function ItemName(id)
   return name or (R and R.names[id]) or ("Item #" .. id)
 end
 
--- Vendor price of one piece: the client's own value when the item is loaded.
-local requested = {}
+-- Vendor price of one piece: the client's own value when the item is loaded. One it has not
+-- loaded is asked for in its turn (WA.LoadItem), not with GetItemInfo, which asks at once: the
+-- list meets hundreds of products. Asked again after 30 s, should the answer have been lost.
+local requested = {} -- item id: when it was asked for
 local function SellPrice(id)
-  local sell = select(11, GetItemInfo(id))
-  if sell then return sell, true end
-  if not requested[id] and C_Item and C_Item.RequestLoadItemDataByID then
-    requested[id] = true
-    pcall(C_Item.RequestLoadItemDataByID, id)
+  if WA.ItemCached(id) ~= false then
+    local sell = select(11, GetItemInfo(id))
+    if sell then return sell, true end
+  end
+  local now = GetTime()
+  if not requested[id] or now - requested[id] > 30 then
+    requested[id] = now
+    WA.LoadItem(id)
   end
   return R and R.sell[id], false
 end
@@ -100,11 +107,12 @@ end
 local version = 0
 local dirty = true
 
--- From the full scan: books[itemID] = { {unit, qty, whole}, ... }.
-function VC.SetBooks(books, at)
+-- From the full scan: books[itemID] = { {unit, qty, whole}, ... }; with flat, already the flat
+-- book, cheapest first (the scan sorts them a slice a frame).
+function VC.SetBooks(books, at, flat)
   local m = Market()
   m.books, m.live, m.at, m.src, m.avg = {}, {}, at or time(), "scan", nil
-  for id, list in pairs(books) do m.books[id] = Flatten(list) end
+  for id, list in pairs(books) do m.books[id] = flat and list or Flatten(list) end
   version, dirty = version + 1, true
   if VC.Refresh then VC.Refresh() end
 end
@@ -940,14 +948,14 @@ end
 -- events
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
-local pendingRefresh = false
-local function SoonRefresh()
-  if pendingRefresh then return end
-  pendingRefresh = true
-  C_Timer.After(0.5, function() pendingRefresh = false dirty = true VC.Refresh() end)
-end
+-- An item's data arrived: the list is computed again only for an item it shows, and not while a
+-- wave of item data is under way (a full scan loads thousands): once, after it.
+local function RefreshNow() dirty = true VC.Refresh() end
+local function SoonRefresh() WA.AfterWave(RefreshNow, 0.5) end
+local function Wanted(id) return requested[id] or VC.reagents[id] or products[id] or false end
+VC.Wanted = Wanted
 
-ev:SetScript("OnEvent", function(_, event, ...)
+ev:SetScript("OnEvent", function(_, event, a)
   if event == "AUCTION_HOUSE_SHOW" then
     if Open() then
       VC.Refresh()
@@ -961,7 +969,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
   elseif event == "CRAFT_SHOW" or event == "CRAFT_UPDATE" then
     pcall(ScanKnownCraft)
   elseif event == "GET_ITEM_INFO_RECEIVED" then
-    if Open() then SoonRefresh() end
+    if Open() and Wanted(a) then SoonRefresh() end
   elseif event == "SKILL_LINES_CHANGED" then
     dirty = true
   end

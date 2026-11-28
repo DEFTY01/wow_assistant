@@ -1,6 +1,13 @@
 ## 2.37.1
 
-Every window resizes from its corner and scrolls where it runs long. Vendor crafting and AH → vendor are one window now, and AH → vendor fills up reliably.
+The full AH scan no longer slows the game down. Every window resizes from its corner and scrolls where it runs long. Vendor crafting and AH → vendor are one window now, and AH → vendor fills up reliably.
+
+- **Fix: the full AH scan froze the game.** Reading the downloaded auctions, the game stuttered badly, and stalled for seconds while the merchant prices loaded. Now:
+  - every step of the scan works a few milliseconds of each frame instead of a fixed 2000 auctions, so the frame rate holds; a big auction house takes a few seconds longer to read;
+  - items the game has not loaded yet are asked for 25 at a time, ten times a second, instead of thousands at once (each one answered with an event that every addon handles);
+  - while that data pours in, AH → vendor, Craft & sell and the main window wait and redraw once at the end, instead of every half second; Craft & sell redraws only for an item it shows;
+  - opening Craft & sell or a page of the main window asks for its items in the same turns;
+  - each auction costs less to read: your name, the auction's link and the material prices are worked out once.
 
 - **Every window resizes**: drag the grip in the bottom right corner of the main window, AH → vendor, the weekly contest or Options. The size is kept between sessions; right-click the grip for the default size. A window never gets bigger than the screen, nor smaller than its content needs.
   - **Main window**: the page takes the width and is laid out again; wide tables give their columns more room, and in a narrow window the columns shrink together instead of running off the edge. The talent trees stay side by side down to the least width.

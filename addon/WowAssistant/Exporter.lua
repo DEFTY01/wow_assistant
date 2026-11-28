@@ -421,12 +421,17 @@ end
 -- ------------------------------------------------------------------ full auction house scan
 
 -- One request downloads every auction (C_AuctionHouse.ReplicateItems), then the list is read
--- locally. The server allows this once every 15 minutes. The work is split across frames so
--- the game does not freeze, and only the cheapest price per item is kept, not every auction.
+-- locally. The server allows this once every 15 minutes. Every step works a slice of a frame
+-- (WA.SliceOver: a few milliseconds, not a fixed count), so the game keeps its frame rate; items
+-- the client has not loaded are asked for a few at a time (WA.LoadItem). Only the cheapest price
+-- per item is kept, not every auction.
 local FULL_COOLDOWN = 15 * 60
-local SCAN_CHUNK = 2000    -- auctions read per frame
-local DETAIL_CHUNK = 40    -- gear items whose stats are read per frame
 local GEAR_MAX = 1500      -- cap on gear offers stored for the web app
+
+local function Plain(v)
+  if issecretvalue and issecretvalue(v) then return nil end
+  return v
+end
 local full = nil           -- the running full scan
 -- When this visit's full list arrived (Waystone's request or another addon's: the client holds one
 -- list for everyone), and whether Waystone read it. Forgotten when the auction house closes.
@@ -464,16 +469,16 @@ local function Equip(itemID)
   if e then return e[1], e[2], e[3] end
 end
 
-local function AddGear(rec, link)
+local function AddGear(id, buyout, count, slot, cls, sub, link)
   local suffix = LinkSuffix(link)
-  local key = rec.id .. ":" .. suffix
+  local key = id .. ":" .. suffix
   local g = full.gear[key]
   if not g then
-    g = { id = rec.id, suffix = suffix, slot = rec.slot, cls = rec.cls, sub = rec.sub, count = 0 }
+    g = { id = id, suffix = suffix, slot = slot, cls = cls, sub = sub, count = 0 }
     full.gear[key] = g
   end
-  g.count = g.count + rec.count
-  if not g.price or rec.buyout < g.price then g.price, g.link = rec.buyout, link end
+  g.count = g.count + count
+  if not g.price or buyout < g.price then g.price, g.link = buyout, link end
 end
 
 local function FinishFull()
@@ -485,7 +490,7 @@ local function FinishFull()
   local priced = 0
   for _ in pairs(f.prices) do priced = priced + 1 end
   local note = f.closed and (L"the auction house closed, partial") or nil
-  if WowAssistantVC and f.books then WowAssistantVC.SetBooks(f.books, at) end
+  if WowAssistantVC and f.flat then WowAssistantVC.SetBooks(f.flat, at, true) end
   char.ah = {
     at = at, mode = "full", note = note, items = f.items,
     prices = f.prices, qty = f.qty, pricesAt = at,
@@ -505,14 +510,42 @@ local function FinishFull()
   end
 end
 
+-- The reagents' order books for vendor crafting: every price once with its units, cheapest
+-- first (VendorCraft's flat { unit, units, 0, ... }), a slice of every frame.
+local function BookStep()
+  if not full then return end
+  local ids, books, flat = full.bookIds, full.books, full.flat
+  local t0, done = WA.SliceStart(), 0
+  while full.bi <= #ids and not WA.SliceOver(t0, done) do
+    local id = ids[full.bi]
+    local units, prices = books[id], {}
+    for unit in pairs(units) do prices[#prices + 1] = unit end
+    table.sort(prices)
+    local book = {}
+    for k, unit in ipairs(prices) do book[3 * k - 2], book[3 * k - 1], book[3 * k] = unit, units[unit], 0 end
+    flat[id] = book
+    full.bi, done = full.bi + 1, done + #prices
+  end
+  if full.bi <= #ids then Later(BookStep) else FinishFull() end
+end
+
+local function StartBooks()
+  local ids = {}
+  for id in pairs(full.books) do ids[#ids + 1] = id end
+  full.bookIds, full.bi, full.flat, full.phase = ids, 1, {}, "books"
+  BookStep()
+end
+
 -- Stats of the gear offers (from the item link, no auction house traffic).
 local function DetailStep()
   if not full then return end
   local list = full.gearList
-  local stop = math.min(#list, full.di + DETAIL_CHUNK)
   local level = full.level
   local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
-  for i = full.di + 1, stop do
+  local t0, done = WA.SliceStart(), 0
+  local i = full.di
+  while i < #list and not WA.SliceOver(t0, done) do
+    i, done = i + 1, done + 1
     local g = list[i]
     local name, _, quality, ilvl, minLevel = GetItemInfo(g.link)
     if name and (minLevel or 0) >= level - 8 and (minLevel or 0) <= level + 4 then
@@ -524,8 +557,16 @@ local function DetailStep()
       }
     end
   end
-  full.di = stop
-  if stop < #list then Later(DetailStep) else FinishFull() end
+  full.di = i
+  if i < #list then Later(DetailStep) else StartBooks() end
+end
+
+-- The detail step starts once the item data asked for below arrived (a moment after the last
+-- request left the queue).
+local function WaitDetails()
+  if not full then return end
+  if WA.ItemsQueued() > 0 then Later(WaitDetails, 0.5) return end
+  DetailStep()
 end
 
 local function StartDetails()
@@ -534,42 +575,44 @@ local function StartDetails()
   table.sort(list, function(a, b) return a.price < b.price end)
   while #list > GEAR_MAX do table.remove(list) end
   for _, g in ipairs(list) do
-    if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, g.id) end
+    if WA.ItemCached(g.id) ~= true then WA.LoadItem(g.id) end
   end
   full.gearList, full.di, full.phase = list, 0, "detail"
   Print(string.format(L"AH: reading the data of %d gear items...", #list))
-  Later(DetailStep, 1) -- a moment for the item data requested above
+  Later(WaitDetails, 1) -- a moment for the item data requested above
 end
 
--- Gear auctions whose link was not loaded yet: ask the client for the item data and retry.
-local function ResolvePending(tries)
+-- Gear auctions whose link was not loaded yet: ask the client for the item data and retry, a
+-- slice of every frame.
+local function ResolvePending(tries, k, still)
   if not full then return end
-  local still = {}
+  k, still = k or 1, still or {}
+  local list = full.pending
   if not full.closed then
-    for _, rec in ipairs(full.pending) do
-      local link = C_AuctionHouse.GetReplicateItemLink(rec.idx)
-      if link then AddGear(rec, link) else still[#still + 1] = rec end
+    local t0, done = WA.SliceStart(), 0
+    while k <= #list and not WA.SliceOver(t0, done) do
+      local rec = list[k]
+      k, done = k + 1, done + 1
+      local link = Plain(C_AuctionHouse.GetReplicateItemLink(rec.idx))
+      if type(link) == "string" then
+        AddGear(rec.id, rec.buyout, rec.count, rec.slot, rec.cls, rec.sub, link)
+      else
+        still[#still + 1] = rec
+      end
+    end
+    if k <= #list then
+      Later(function() ResolvePending(tries, k, still) end)
+      return
     end
   end
   full.pending = still
   if #still > 0 and tries < 3 and not full.closed then
-    local asked = {}
-    for _, rec in ipairs(still) do
-      if not asked[rec.id] and C_Item and C_Item.RequestLoadItemDataByID then
-        asked[rec.id] = true
-        pcall(C_Item.RequestLoadItemDataByID, rec.id)
-      end
-    end
+    for _, rec in ipairs(still) do WA.LoadItem(rec.id) end
     Later(function() ResolvePending(tries + 1) end, 3)
     return
   end
   full.unresolved = #still
   StartDetails()
-end
-
-local function Plain(v)
-  if issecretvalue and issecretvalue(v) then return nil end
-  return v
 end
 
 -- One auction of the downloaded list; false when its row is still blank (the client fills
@@ -580,39 +623,55 @@ local function ReadAuction(i)
   itemID, buyout, count, reqLevel, owner = Plain(itemID), Plain(buyout), Plain(count), Plain(reqLevel), Plain(owner)
   if type(itemID) ~= "number" then return false end
   if type(buyout) ~= "number" or buyout <= 0 then return true end -- bid only
-  -- the AH → vendor list (Flip.lua) gets every auction, and leaves your own out itself
-  if WA.Flip then WA.Flip.Add(itemID, buyout, count, owner, i, hasAll) end
-  -- Your own auctions cannot be bought: they are left out of the prices you could pay.
-  if WA.Flip and WA.Flip.IsMine(owner) then return true end
+  -- The AH → vendor list (Flip.lua) gets every auction; it tells whether the auction is yours,
+  -- and hands back its link when it read it. Your own auctions cannot be bought: they are left
+  -- out of the prices you could pay.
+  local mine, link = false, nil
+  if WA.Flip then mine, link = WA.Flip.Add(itemID, buyout, count, owner, i, hasAll) end
+  if mine then return true end
   count = (type(count) == "number" and count > 0) and count or 1
   local unit = math.floor(buyout / count)
   local p = full.prices[itemID]
   if not p or unit < p then full.prices[itemID] = unit end
   full.qty[itemID] = (full.qty[itemID] or 0) + count
-  -- Every listing of a crafting reagent, for the vendor-craft calculator (VendorCraft.lua).
-  -- Reagents stack, so they are commodities and can be bought in any amount.
+  -- Every listing of a crafting reagent, for the vendor-craft calculator (VendorCraft.lua):
+  -- units per unit price (sorted into a book at the end). Reagents stack, so they are
+  -- commodities and can be bought in any amount.
   if WowAssistantVC and WowAssistantVC.reagents[itemID] then
     local b = full.books[itemID]
     if not b then b = {} full.books[itemID] = b end
-    b[#b + 1] = { buyout / count, count, 0 }
+    local each = buyout / count
+    b[each] = (b[each] or 0) + count
   end
   local level = full.level
   local slot, cls, sub = Equip(itemID)
   if slot and (type(reqLevel) ~= "number" or reqLevel == 0 or (reqLevel >= level - 8 and reqLevel <= level + 4)) then
-    local rec = { id = itemID, buyout = buyout, count = count, slot = slot, cls = cls, sub = sub, idx = i }
-    local link = hasAll and Plain(AH.GetReplicateItemLink(i))
-    if type(link) == "string" then AddGear(rec, link) else full.pending[#full.pending + 1] = rec end
+    if link == nil and hasAll then link = Plain(AH.GetReplicateItemLink(i)) end
+    if type(link) == "string" then
+      AddGear(itemID, buyout, count, slot, cls, sub, link)
+    else
+      full.pending[#full.pending + 1] = { id = itemID, buyout = buyout, count = count, slot = slot, cls = cls, sub = sub, idx = i }
+    end
   end
   return true
 end
 
--- Rows that were blank in the first pass, read again while the list is still there.
-local function BlankPass(tries)
+-- Rows that were blank in the first pass, read again while the list is still there (a slice of
+-- every frame).
+local function BlankPass(tries, k, still)
   if not full then return end
-  local still = {}
+  k, still = k or 1, still or {}
+  local list = full.blank
   if not full.closed then
-    for _, i in ipairs(full.blank) do
+    local t0, done = WA.SliceStart(), 0
+    while k <= #list and not WA.SliceOver(t0, done) do
+      local i = list[k]
+      k, done = k + 1, done + 1
       if not ReadAuction(i) then still[#still + 1] = i end
+    end
+    if k <= #list then
+      Later(function() BlankPass(tries, k, still) end)
+      return
     end
   end
   full.blank = still
@@ -625,20 +684,25 @@ local function BlankPass(tries)
   ResolvePending(0)
 end
 
--- Read the downloaded list in chunks. Replicate indices start at 0.
+-- Read the downloaded list, a slice of every frame. Replicate indices start at 0.
 local function ScanStep()
   if not full then return end
   local AH = C_AuctionHouse
   -- the list can still grow after its first event
   local now = not full.closed and Plain(AH.GetNumReplicateItems()) or 0
   if type(now) == "number" and now > full.n then full.n = now end
-  local stop = full.closed and full.i or math.min(full.n, full.i + SCAN_CHUNK)
-  for i = full.i, stop - 1 do
+  local i, n = full.i, full.closed and full.i or full.n
+  local t0, done = WA.SliceStart(), 0
+  while i < n and not WA.SliceOver(t0, done) do
     if not ReadAuction(i) then full.blank[#full.blank + 1] = i end
+    i, done = i + 1, done + 1
   end
-  full.i = stop
-  if stop < full.n and not full.closed then
-    if full.i % 40000 < SCAN_CHUNK then Print(string.format(L"AH: %d / %d auctions processed", full.i, full.n)) end
+  local before = full.i
+  full.i = i
+  if i < full.n and not full.closed then
+    if math.floor(i / 40000) > math.floor(before / 40000) then
+      Print(string.format(L"AH: %d / %d auctions processed", i, full.n))
+    end
     Later(ScanStep)
   else
     BlankPass(0)
@@ -726,9 +790,12 @@ local function StartFullScan()
 end
 
 -- Where the scan stands, for the AH → vendor window: phase ("wait", "settle", "scan", "pending",
--- "detail", "slow" or nil), auctions read and listed, seconds running, seconds until the server
+-- "detail", "books", "slow" or nil), auctions read and listed, seconds running, seconds until the server
 -- allows the next full scan, and when an unread full list arrived (nil when there is none).
 WA.AHScan = {}
+-- Whether a full scan is reading or loading what it read (not while it waits for the list).
+function WA.AHScan.Busy() return full ~= nil and full.phase ~= "wait" end
+
 function WA.AHScan.State()
   local s = { left = math.max(0, FULL_COOLDOWN - (time() - ((WA.db and WA.db.lastFullScan) or 0))) }
   if full then

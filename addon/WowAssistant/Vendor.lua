@@ -59,6 +59,7 @@ local function Status()
   if s.phase == "settle" then return (L"%d auctions arrived, waiting for the rest..."):format(s.n or 0), false end
   if s.phase == "scan" then return (L"Reading the auctions: %d / %d"):format(s.i or 0, s.n or 0), false end
   if s.phase == "pending" or s.phase == "detail" then return L"Reading the data of the gear...", false end
+  if s.phase == "books" then return L"Sorting the material prices...", false end
   if s.phase == "slow" then
     return (L"Slow scan, gear only (it does not fill Buy & resell): %d / %d"):format(s.i or 0, s.n or 0), false
   end

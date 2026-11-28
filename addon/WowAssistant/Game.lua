@@ -19,9 +19,9 @@ local function R() return WowAssistantRecipes end
 ---------------------------------------------------------------------------
 local requested = {}
 local function Request(id)
-  if not requested[id] and C_Item and C_Item.RequestLoadItemDataByID then
+  if not requested[id] then
     requested[id] = true
-    pcall(C_Item.RequestLoadItemDataByID, id)
+    WA.LoadItem(id) -- in its turn: a page can meet hundreds of items
   end
 end
 

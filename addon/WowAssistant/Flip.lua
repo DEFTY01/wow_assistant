@@ -103,10 +103,14 @@ local function Short(c)
 end
 F.Short = Short
 
-local function IsMine(owner)
+-- Whether the seller is you ("Name" or "Name-Realm"); me: your name, when the caller has it.
+local function IsMine(owner, me)
   owner = Plain(owner)
   if type(owner) ~= "string" or owner == "" then return false end
-  return (owner:match("^[^-]+") or owner) == UnitName("player")
+  me = me or UnitName("player")
+  if type(me) ~= "string" or me == "" then return false end
+  if owner == me then return true end
+  return #owner > #me and owner:byte(#me + 1) == 45 and owner:sub(1, #me) == me -- 45: "-"
 end
 F.IsMine = IsMine
 
@@ -136,7 +140,8 @@ end
 local scan
 
 function F.Begin()
-  scan = { items = {}, unknown = {}, sell = {}, linkSell = {}, checked = {}, auctions = 0, own = 0, rounds = 0 }
+  scan = { items = {}, unknown = {}, sell = {}, linkSell = {}, checked = {}, auctions = 0, own = 0, rounds = 0,
+    me = UnitName("player") }
 end
 
 -- The exporter's scan stopped before its end (no list, the house closed while waiting, an error).
@@ -146,36 +151,43 @@ function F.Abort() scan = nil end
 function F.Loading() return scan and scan.resolving and (scan.left or 0) or nil end
 
 -- One auction of the full scan: itemID, total buyout, count, the seller (may be nil), and the
--- auction's index in the list (for its link while the list is there).
+-- auction's index in the list (for its link while the list is there). Returns whether it is
+-- yours, and its link when it was read (the scan reads it only once).
+-- An item the client has not loaded is not asked for with GetItemInfo here (that would ask for
+-- thousands of items in a moment): it waits in WA.LoadItem's queue.
 function F.Add(itemID, buyout, count, owner, index, hasAll)
   local s = scan
-  if not s then return end
+  local mine = IsMine(owner, s and s.me)
+  if not s then return mine end
   itemID, buyout, count = Plain(itemID), Plain(buyout), Plain(count)
-  if type(itemID) ~= "number" or type(buyout) ~= "number" or buyout <= 0 then return end
+  if type(itemID) ~= "number" or type(buyout) ~= "number" or buyout <= 0 then return mine end
   count = (type(count) == "number" and count > 0) and count or 1
   s.auctions = s.auctions + 1
-  if IsMine(owner) then s.own = s.own + 1 return end
+  if mine then s.own = s.own + 1 return true end
   local sell = s.sell[itemID]
   if sell == nil then
-    sell = SellOf(itemID) or false
+    if WA.ItemCached(itemID) == false then sell = false else sell = SellOf(itemID) or false end
     s.sell[itemID] = sell
-    if sell == false and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+    if sell == false then WA.LoadItem(itemID) end
   end
   if sell == false then
     local u = s.unknown[itemID]
     if not u then u = {} s.unknown[itemID] = u end
     local n = #u
     u[n + 1], u[n + 2] = buyout, count
-    return
+    return false
   end
-  if sell == 0 then return end
+  if sell == 0 then return false end
   -- gear: the variant's own price, when its link is there
+  local link
   if index and hasAll and IsGear(itemID) and C_AuctionHouse.GetReplicateItemLink then
-    local link = Plain(C_AuctionHouse.GetReplicateItemLink(index))
+    link = Plain(C_AuctionHouse.GetReplicateItemLink(index))
     if type(link) == "string" then
       local ls = s.linkSell[link]
       if ls == nil then ls = SellOf(link) or false s.linkSell[link] = ls end
       if ls then sell = ls end
+    else
+      link = nil
     end
   end
   if buyout < sell * count then
@@ -183,6 +195,7 @@ function F.Add(itemID, buyout, count, owner, index, hasAll)
     if not list then list = {} s.items[itemID] = list end
     Add3(list, buyout, count, sell * count)
   end
+  return false, link
 end
 
 -- Stored while the items load too (final: the last time), so the list fills as they arrive.
@@ -215,16 +228,27 @@ local function Fail(s, err)
   Print(L"AH → vendor stopped with an error: " .. tostring(err))
 end
 
--- Items the client had not loaded: looked at again every 2 s while they keep arriving; when none
--- came for RESOLVE_STALLS rounds (they are asked for again each time), the rest are counted and
--- the scan is stored.
+-- Items the client had not loaded: looked at again every 2 s while they keep arriving (a round
+-- works a slice of every frame); when none came for RESOLVE_STALLS rounds (they are asked for
+-- again then), the rest are counted and the scan is stored. A round while items still wait in
+-- the loading queue is not a stall.
 local function Resolve(s, at, stalls)
   if scan ~= s then return end
-  local left, progress = 0, false
-  for id, list in pairs(s.unknown) do
-    local sell = SellOf(id)
+  local r = s.round
+  if not r then
+    r = { ids = {}, k = 1, left = 0, progress = false }
+    for id in pairs(s.unknown) do r.ids[#r.ids + 1] = id end
+    s.round = r
+  end
+  local ids = r.ids
+  local t0, done = WA.SliceStart(), 0
+  while r.k <= #ids and not WA.SliceOver(t0, done) do
+    local id = ids[r.k]
+    r.k, done = r.k + 1, done + 1
+    local list = s.unknown[id]
+    local sell = list and WA.ItemCached(id) ~= false and SellOf(id) or nil
     if sell then
-      progress = true
+      r.progress = true
       s.sell[id] = sell
       s.unknown[id] = nil
       if sell > 0 then
@@ -236,18 +260,32 @@ local function Resolve(s, at, stalls)
           end
         end
       end
-    else
-      left = left + 1
-      if not progress and stalls > 0 and C_Item and C_Item.RequestLoadItemDataByID then
-        pcall(C_Item.RequestLoadItemDataByID, id)
-      end
+    elseif list then
+      r.left = r.left + 1
     end
   end
-  stalls = progress and 0 or stalls + 1
+  if r.k <= #ids then
+    C_Timer.After(0, function()
+      local ok, err = pcall(Resolve, s, at, stalls)
+      if not ok then Fail(s, err) end
+    end)
+    return
+  end
+  s.round = nil
+  local left = r.left
+  if r.progress then
+    stalls = 0
+  elseif WA.ItemsQueued() == 0 then
+    stalls = stalls + 1
+    -- asked for again (the client may have dropped them), unless this round ends the wait
+    if stalls > 1 and stalls <= RESOLVE_STALLS then
+      for id in pairs(s.unknown) do WA.LoadItem(id) end
+    end
+  end
   s.rounds = s.rounds + 1
   s.left = left
   if left > 0 and stalls <= RESOLVE_STALLS and s.rounds < RESOLVE_MAX then
-    if progress or s.rounds == 1 then Store(s, at, left, false) end
+    if r.progress or s.rounds == 1 then Store(s, at, left, false) end
     C_Timer.After(2, function()
       local ok, err = pcall(Resolve, s, at, stalls)
       if not ok then Fail(s, err) end
