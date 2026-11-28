@@ -83,7 +83,7 @@ function PA.Dps(sh, p)
   if not sh.mh then return total end
   local mcrit = math.max(0, math.min(sh.crit, 100)) / 100
   local miss = math.max(0, 5 - sh.hit) / 100
-  local dodge = math.max(0, p.dodge - (sh.exp or 0)) / 100 -- expertise a change of gear adds
+  local dodge = math.max(0, p.dodge - (p.expOver or 0) - (sh.exp or 0)) / 100 -- expertise a change of gear adds (M.ExpOver)
   local landF = math.max(0, 1 - miss - dodge)
   local yellowF = landF * (1 + mcrit)
   local whiteF = math.max(0, 1 - miss - dodge - mcrit) + mcrit * 2
@@ -148,6 +148,7 @@ function PA.Context(input)
 
   local params = {
     level = level, agiPerCrit = agiPerCrit, statMult = 1, dodge = math.max(0, 5 - M.EquippedExpertise(equipped)),
+    expOver = M.ExpOver(M.EquippedExpertise(equipped)),
     meleeUptime = mh and (level < 10 and 0.65 or 0.85) or 0,
     hs = hs, hsFlat = hs and (hs[3] + hs[4]) / 2 or 0, hsPerSec = hs and 0.7 / PA.HS_CD or 0,
     socK = soc and PA.SOC_SHARE * 7 * speed / 60 or 0,

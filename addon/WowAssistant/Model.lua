@@ -56,6 +56,9 @@ function M.EquippedExpertise(equipped)
   for _, it in pairs(equipped or {}) do e = e + (type(it) == "table" and it.stats and it.stats.exp or 0) end
   return e
 end
+-- Expertise worn beyond the 5% dodge (p.dodge stops at 0): taking an item off gives back only what
+-- is over that, so a model's Dps subtracts it with the change of gear.
+function M.ExpOver(expertise) return math.max(0, (expertise or 0) - 5) end
 
 -- Normalized weapon speed (WoWSims Forever d5144855 sim/core/attack.go newWeaponFromItem): instant
 -- attacks such as Sinister Strike add AP / 14 x this, not x the weapon's own speed. A dagger 1.7
@@ -138,7 +141,7 @@ M.RogueExtraAttack = ExtraAttack
 function M.Dps(sh, p)
   local crit = math.min(sh.crit, 100) / 100
   -- expertise on an item lowers the dodges (sh.exp: what a change of gear adds)
-  local avoid = (math.max(0, p.dodge - (sh.exp or 0)) + p.parry) / 100
+  local avoid = (math.max(0, p.dodge - (p.expOver or 0) - (sh.exp or 0)) + p.parry) / 100
   local glance = p.glance / 100
   local whiteMiss = math.max(0, p.whiteMissBase - sh.hit) / 100
   local yellowMiss = math.max(0, p.yellowMissBase - sh.hit) / 100
@@ -681,6 +684,7 @@ function M.RogueContext(input)
     level = level, agiPerCrit = agiPerCrit,
     whiteMissBase = sheet.oh and 24 or 5, yellowMissBase = 5,
     dodge = math.max(0, 5 - (tal.expertise or 0) - M.EquippedExpertise(equipped)), parry = 0, glance = 0, swingRate = 1,
+    expOver = M.ExpOver((tal.expertise or 0) + M.EquippedExpertise(equipped)),
     ssBonus = Round(level / 2), evisDamage = Round(12 * level * evisBonus),
     ssMult = 1 + (tal.aggression or 0) / 100, lethality = tal.lethality or 0,
     dualWield = tal.dualWield or 0, hackSlash = tal.hackSlash or 0,

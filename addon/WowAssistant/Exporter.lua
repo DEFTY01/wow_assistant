@@ -508,7 +508,6 @@ local function FinishFull()
   local priced = 0
   for _ in pairs(f.prices) do priced = priced + 1 end
   local note = f.closed and (L"the auction house closed, partial") or nil
-  if WowAssistantVC and f.flat then WowAssistantVC.SetBooks(f.flat, at, true) end
   char.ah = {
     at = at, mode = "full", note = note, items = f.items,
     prices = f.prices, qty = f.qty, pricesAt = at,
@@ -517,6 +516,8 @@ local function FinishFull()
       -- the reading alone (the first pass over the list) and the frames it took
       readSeconds = f.readSec and math.floor(f.readSec * 10 + 0.5) / 10 or nil, frames = f.frames },
   }
+  -- after the prices: Craft & sell computes again here and shows the products' AH price too
+  if WowAssistantVC and f.flat then WowAssistantVC.SetBooks(f.flat, at, true) end
   Announce(string.format(L"Full AH scan done in %d s: %d auctions, %d item prices, %d gear items%s. Save: /wa save",
     char.ah.dbg.seconds, f.i, priced, #f.items, note and (" (" .. note .. ")") or ""))
   -- AH → vendor last: an error there cannot cost the prices above, and it is said in chat
@@ -826,13 +827,20 @@ local function StartFullScan(quiet)
     end
     return
   end
+  local before = { listAt, listRead, WA.db.lastFullScan }
   NewFull()
   listAt, listRead = nil, nil
   WA.db.lastFullScan = time()
   asking = true
   local ok, err = pcall(C_AuctionHouse.ReplicateItems)
   asking = false
-  if not ok then error(err, 0) end
+  if not ok then
+    -- the request did not go out: no scan waits for a list, and the 15 minutes did not start
+    full = nil
+    if WA.Flip then WA.Flip.Abort() end
+    listAt, listRead, WA.db.lastFullScan = before[1], before[2], before[3]
+    error(err, 0)
+  end
   Announce(L"Full AH scan: downloading every auction... Keep the auction house open.")
   -- The server sends nothing while the 15-minute cooldown runs (also after a scan by another addon).
   C_Timer.After(90, function()
@@ -864,9 +872,15 @@ function WA.AHScan.State()
   return s
 end
 
--- Another addon asked for the full list: it is on its way, and the one here (if any) goes.
+-- Another addon asked for the full list: it is on its way, and the one here (if any) goes. Within
+-- the 15 minutes after the last list the server refuses it and sends nothing, so the list here
+-- stays readable (an addon's scan button pressed again must not hide it).
+-- Profession Master and DaylightUI_AuctionHouse call C_AuctionHouse.ReplicateItems through the
+-- table, so the hook sees them; an addon that kept the function in a local before Waystone
+-- loaded is not seen (Waystone then asks too, and reads the one list that comes).
 local function OnForeignRequest()
   if asking then return end
+  if time() - (WA.db and WA.db.lastFullScan or 0) < FULL_COOLDOWN then return end
   foreignAt = time()
   if not full then listAt, listRead = nil, nil end
 end

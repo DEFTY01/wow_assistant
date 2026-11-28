@@ -73,7 +73,7 @@ function WR.Dps(sh, p)
   local modeled = 0
   local mcrit = math.max(0, math.min(sh.crit, 100)) / 100
   local miss = math.max(0, 5 - sh.hit) / 100
-  local dodge = math.max(0, p.dodge - (sh.exp or 0)) / 100 -- expertise a change of gear adds
+  local dodge = math.max(0, p.dodge - (p.expOver or 0) - (sh.exp or 0)) / 100 -- expertise a change of gear adds (M.ExpOver)
   local landed = math.max(0, 1 - miss - dodge)
   local yellowF = landed * (1 + mcrit * (1 + (p.impale or 0) / 100))
   local haste = WR.Haste(sh.crit, p)
@@ -157,7 +157,8 @@ function WR.Context(input)
   local hsRank = WR.HsRank(level)
 
   local params = {
-    level = level, agiPerCrit = agiPerCrit, statMult = 1, dodge = math.max(0, 5 - M.EquippedExpertise(equipped)), ohMult = 0.5 * (1 + (tal.dualWield or 0) / 100),
+    level = level, agiPerCrit = agiPerCrit, statMult = 1, dodge = math.max(0, 5 - M.EquippedExpertise(equipped)),
+    expOver = M.ExpOver(M.EquippedExpertise(equipped)), ohMult = 0.5 * (1 + (tal.dualWield or 0) / 100),
     twoHandSpec = tal.twoHandSpec or 0, impale = tal.impale or 0, weaponmaster = tal.weaponmaster or 0,
     bastion = tal.bastion or 0, ohHit = tal.ohHit or 0, flurry = tal.flurry or 0,
     meleeUptime = mh and (level < 10 and 0.65 or 0.85) or 0,

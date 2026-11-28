@@ -77,7 +77,7 @@ function S.Dps(sh, p)
   if sh.mh then
     local mcrit = math.max(0, math.min(sh.crit, 100)) / 100
     local miss = math.max(0, 5 - sh.hit) / 100
-    local dodge = math.max(0, p.dodge - (sh.exp or 0)) / 100 -- expertise a change of gear adds
+    local dodge = math.max(0, p.dodge - (p.expOver or 0) - (sh.exp or 0)) / 100 -- expertise a change of gear adds (M.ExpOver)
     local whiteF = math.max(0, 1 - miss - dodge - mcrit) + mcrit * 2
     local yellowF = math.max(0, 1 - miss - dodge) * (1 + mcrit)
     -- Flurry: up after a crit for the next three swings
@@ -156,6 +156,7 @@ function S.Context(input)
   local params = {
     level = level, agiPerCrit = agiPerCrit, intPerCrit = intPerCrit, statMult = 1,
     dodge = math.max(0, 5 - M.EquippedExpertise(equipped)), spellMiss = 4,
+    expOver = M.ExpOver(M.EquippedExpertise(equipped)),
     meleeUptime = mh and (level < 10 and 0.6 or 0.85) or 0,
     imbueMult = ImbuePrior(level, mh, tal),
     flurry = (tal.flurry or 0) / 100,

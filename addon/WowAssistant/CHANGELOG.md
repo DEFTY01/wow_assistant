@@ -1,3 +1,18 @@
+## 2.37.4
+
+The AH → vendor window shows what each item sells for on the auction house right now, and a review of 2.37.3 fixed eight bugs.
+
+- **"AH / ea" in Buy & resell**: what one sells for on the auction house once the cheap auctions are bought, the cheapest other auction at or above the merchant price in the full scan. Green when it brings more there than at a merchant after the 5% auction house cut. Checking an item live updates it, and the line under the list says it in words.
+- **"AH / ea" in Craft & sell**: the product's cheapest auction in the last full scan, green when it beats the merchant after the cut. Click the header to sort by it. The line under the list shows the price, how many are listed and what one brings after the cut.
+- **Fix: a craft's materials on the AH were priced as whole stacks** when a listing sells only whole (the web app's prices mark those): one Bolt of Linen Cloth from a stack of 20 linen cost the whole stack. One craft now counts only the units it uses, on the Professions page and in tooltips.
+- **Fix: "Your craft" on recipes you have not learned.** Tooltips said "Your craft" for every recipe at your skill. A recipe you have not learned now says "Craftable, not learned".
+- **Fix: another addon's scan button within the 15 minutes made Waystone wait** for a list the server never sends, and the list already here could not be read. Requests the server refuses are no longer waited for.
+- **Fix: a refused scan request left the scan "running".** If the game refused the full scan request, Scan answered "A scan is already running" until a reload, and the 15 minutes started anyway. Now nothing starts, and Scan works again.
+- **Fix: a short freeze after a full scan with much gear.** Whether a class can use an AH gear offer is read from its tooltip, which was read for every offer at once. They are now read a few per frame, as the scan reads its auctions.
+- **Fix: class-locked gear could stay "usable" for the session** when its tooltip had not loaded the first time it was checked. It is now checked again until the tooltip loads.
+- **Fix: with more than 5% expertise worn, the expertise items you wear were overvalued.** The 5% dodge stops at 0, so taking one off gives back only what is over 5%. The warrior, rogue, paladin, shaman and druid models showed a loss for replacing it that was not there.
+- **Fix: shift + click with no chat box open** (away from the auction house) also ran the row's own click, such as selecting the row. A shift + click on an item is now always taken.
+
 ## 2.37.3
 
 The auction house is scanned by itself when you open it, and Waystone shares that scan with every other addon that downloads the auction house. Your crafts show what they bring on the auction house. Shift + click an item to search for it there. Gear values hit, crit and the new expertise correctly.

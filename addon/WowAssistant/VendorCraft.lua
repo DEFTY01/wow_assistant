@@ -198,10 +198,12 @@ end)
 ---------------------------------------------------------------------------
 -- the calculation
 ---------------------------------------------------------------------------
-local function NewBuyer(id)
+-- byUnit: every listing priced by the unit, also one sold only whole (what one craft's
+-- materials are worth, not what a trip to the auction house costs).
+local function NewBuyer(id, byUnit)
   local book = Market().books[id] or {}
   local vendor = R.vendor[id]
-  return { b = book, i = 1, left = book[2] or 0, vendor = vendor, held = 0,
+  return { b = book, i = 1, left = book[2] or 0, vendor = vendor, held = 0, byUnit = byUnit,
     ahUnits = 0, ahCost = 0, ahMax = nil, vUnits = 0, vCost = 0 }
 end
 
@@ -218,7 +220,7 @@ local function Take(B, units)
       return cost
     end
     if not price then return nil end
-    local whole = B.b[B.i + 2] == 1
+    local whole = not B.byUnit and B.b[B.i + 2] == 1
     local n = whole and B.left or math.min(B.left, units)
     cost = cost + price * n
     B.ahUnits, B.ahCost = B.ahUnits + n, B.ahCost + price * n
@@ -261,9 +263,9 @@ end
 
 -- Exactly `crafts` crafts, cheapest listings first: how many could be bought, their cost, the
 -- cost of the first one, and the buyers (for the shopping list).
-local function CostOf(reag, crafts)
+local function CostOf(reag, crafts, byUnit)
   local buyers = {}
-  for i = 1, #reag, 2 do buyers[#buyers + 1] = NewBuyer(reag[i]) end
+  for i = 1, #reag, 2 do buyers[#buyers + 1] = NewBuyer(reag[i], byUnit) end
   local spent, first = 0, nil
   for n = 1, crafts do
     local c = 0
@@ -322,8 +324,17 @@ end
 
 -- qty: how many times you craft each recipe for one trip to the vendor; nil = the best batch
 -- (as many as still make money with the cheapest listings).
-VC.filter = { prof = "mine", skill = "current", known = false, text = "", sort = 8, dir = -1, qty = nil }
-local SORT_KEYS = { "name", "product", "each", "costEach", "gainEach", "items", "income", "profit" }
+VC.filter = { prof = "mine", skill = "current", known = false, text = "", sort = 9, dir = -1, qty = nil }
+local SORT_KEYS = { "name", "product", "each", "ahEach", "costEach", "gainEach", "items", "income", "profit" }
+
+-- The auction house's cut of a sale (AH_CUT in src/profit.ts).
+local AH_CUT = 0.05
+-- The product's cheapest auction in the last full scan (per item) and how many are listed.
+local function AHPriceOf(id)
+  local ah = WA.char and WA.char.ah
+  local p = ah and ah.prices and ah.prices[id]
+  return p, p and ah.qty and ah.qty[id] or 0
+end
 
 local results = {}
 local unpriced = 0
@@ -384,7 +395,9 @@ local function Compute()
             status = #s > 0 and (L"recipe: " .. table.concat(s, ", ")) or (L"recipe needed")
           end
           local items = made * r.min
+          local ahEach, ahListed = AHPriceOf(r.product)
           results[#results + 1] = {
+            ahEach = ahEach, ahListed = ahListed,
             r = r, each = each, exact = exact, first = first, firstProfit = income - first,
             avgCost = avgCost, avgProfit = avgProfit, crafts = made, cost = cost,
             income = income * made, profit = profit, status = status, items = items,
@@ -420,12 +433,13 @@ function VC.Compute() Compute() return results, unpriced end
 -- One craft's products at the cheapest price of the last full scan, less the auction house's 5%
 -- cut (AH_CUT in src/profit.ts), against the materials for one craft (cheapest listings, or a
 -- merchant when cheaper). A merchant that pays more than the auction house wins, as on the web.
-local AH_CUT = 0.05
+-- The materials are priced by the unit: a listing sold only whole (the web app's books mark
+-- those) counts only the units the craft uses, not the whole stack.
 VC.AH_CUT = AH_CUT
 
 local function AHValue(r, prices, qty, isKnown)
   local price = prices[r.product]
-  local made, cost = CostOf(r.reagents, 1)
+  local made, cost = CostOf(r.reagents, 1, true)
   local ahSale = price and math.floor(price * r.min * (1 - AH_CUT) + 0.5) or nil
   local vendorEach = SellPrice(r.product)
   local vendor = (vendorEach or 0) * r.min
@@ -617,9 +631,10 @@ end
 -- { title, width, justify, tooltip, stretches }; the last two are what one trip to the vendor
 -- brings. The stretching columns share the room a wider window gives (the width is their base).
 local COLS = WA.LR {
-  { L"Recipe", 222, "LEFT", L"The recipe, the profession and where you learn it.", true },
-  { L"Product", 150, "LEFT", L"What you craft and sell.", true },
+  { L"Recipe", 200, "LEFT", L"The recipe, the profession and where you learn it.", true },
+  { L"Product", 140, "LEFT", L"What you craft and sell.", true },
   { L"Vendor / ea", 70, "RIGHT", L"What the merchant pays for one (the game's own data)." },
+  { L"AH / ea", 70, "RIGHT", L"What one sells for on the AH now: the product's cheapest auction in the last full scan. Green: after the 5% auction house cut it brings more there than at a merchant. –: not listed." },
   { L"Cost / ea", 74, "RIGHT", L"The materials' price for one, from the cheapest AH listings upward, without your own auctions. Orange *: the AH price is over an hour old." },
   { L"Profit / ea", 72, "RIGHT", L"Vendor price minus cost, per item." },
   { L"Qty", 52, "RIGHT", L"How many you sell. Orange: the AH supply covers only this many." },
@@ -878,6 +893,16 @@ local function Detail(res)
     r.min == r.max and (r.min > 1 and (" ×" .. r.min) or "") or (" ×" .. r.min .. "–" .. r.max),
     Coins(res.each), res.exact and "" or (L" |cffff9933(the client has not loaded it yet, estimated)|r"),
     r.cd > 0 and (" · cooldown " .. math.floor(r.cd / 60) .. L" min") or "")
+  -- what the product brings on the auction house instead (the last full scan)
+  if res.ahEach then
+    local net = math.floor(res.ahEach * (1 - AH_CUT) + 0.5)
+    lines[1] = lines[1] .. (net > res.each
+      and L" · AH %s / ea (%d listed): %s after the 5%% cut, |cff40ff40more than a merchant pays|r"
+      or L" · AH %s / ea (%d listed): %s after the 5%% cut, a merchant pays more"):format(
+      Coins(res.ahEach), res.ahListed or 0, Coins(net))
+  else
+    lines[1] = lines[1] .. L" · not on the AH in the last full scan"
+  end
   if res.crafts > 0 then
     local _, _, _, buyers = CostOf(r.reagents, res.crafts)
     lines[2] = (L"%d crafts = %d items: materials %s, the merchant pays %s, net profit |cff40ff40%s|r%s"):format(res.crafts, res.items,
@@ -961,12 +986,17 @@ function VC.Refresh()
       c[1]:SetText(r.name .. " |cff888888" .. (R.professions[r.prof] or "") .. " " .. r.orange .. " · " .. res.status .. "|r")
       c[2]:SetText(res.product .. (r.min > 1 and (" |cff888888×" .. r.min .. "|r") or ""))
       c[3]:SetText(Short(res.each) .. (res.exact and "" or "|cffff9933?|r"))
+      if res.ahEach then
+        c[4]:SetText((res.ahEach * (1 - AH_CUT) > res.each and "|cff40ff40" or "|cffc7c7cf") .. Short(res.ahEach) .. "|r")
+      else
+        c[4]:SetText("|cff888888–|r")
+      end
       local stale = res.pricesAt and time() - res.pricesAt > STALE
-      c[4]:SetText(Short(res.costEach) .. (stale and "|cffff9933*|r" or ""))
-      c[5]:SetText(Signed(res.gainEach))
-      c[6]:SetText((res.short and "|cffff9933" or "") .. res.items .. (res.capped and "+" or "") .. (res.short and "|r" or ""))
-      c[7]:SetText(Short(res.income))
-      c[8]:SetText("|cff40ff40" .. Short(res.profit) .. "|r")
+      c[5]:SetText(Short(res.costEach) .. (stale and "|cffff9933*|r" or ""))
+      c[6]:SetText(Signed(res.gainEach))
+      c[7]:SetText((res.short and "|cffff9933" or "") .. res.items .. (res.capped and "+" or "") .. (res.short and "|r" or ""))
+      c[8]:SetText(Short(res.income))
+      c[9]:SetText("|cff40ff40" .. Short(res.profit) .. "|r")
       row.sel:SetShown(r.spell == frame.sel)
       if r.spell == frame.sel then selRes = res end
       row:Show()
@@ -1075,16 +1105,21 @@ function VC.TooltipLines(itemID)
   if price then
     lines[#lines + 1] = (L"AH: %s each (%d listed, %s)"):format(Short(price), (ah.qty and ah.qty[itemID]) or 0, Ago(ah.at or time()))
   end
-  local r = R and VC.MyRecipeFor(itemID)
+  local r, isKnown = nil, false
+  if R then r, isKnown = VC.MyRecipeFor(itemID) end
   if r then
-    local v = AHValue(r, prices, ah and ah.qty or {}, true)
+    local v = AHValue(r, prices, ah and ah.qty or {}, isKnown)
     if v.sale then
-      local text = (r.min > 1 and L"Your craft (%d): " or L"Your craft: "):format(r.min)
+      -- a recipe your skill allows but you have not learned is said so
+      local text
+      if isKnown then text = (r.min > 1 and L"Your craft (%d): " or L"Your craft: "):format(r.min)
+      else text = (r.min > 1 and L"Craftable, not learned (%d): " or L"Craftable, not learned: "):format(r.min) end
       text = text .. (v.where == "vendor" and L"a merchant pays %s" or L"%s after the 5%% cut"):format(Short(v.sale))
       if v.cost then text = text .. (L", materials %s, profit %s"):format(Short(v.cost), Signed(v.profit)) end
       lines[#lines + 1] = text
     elseif ah then
-      lines[#lines + 1] = L"Your craft: not on the auction house in the last scan"
+      lines[#lines + 1] = isKnown and L"Your craft: not on the auction house in the last scan"
+        or L"Craftable, not learned: not on the auction house in the last scan"
     end
   end
   return lines

@@ -60,7 +60,15 @@ function G.GearItem(idOrLink)
       itemClass = classID, subclass = subID, reqLevel = minLevel or 0, itemLevel = ilvl or 0,
       quality = QUALITY[quality or 1] or "COMMON", stats = M.GameStats(st, dmg),
     }
-    if not M.Usable(G.Class(), item) or G.ClassLocked(link) then item = false else G.WithExpertise(item.stats, link) end
+    if not M.Usable(G.Class(), item) then
+      item = false
+    else
+      local locked = G.ClassLocked(link)
+      -- the tooltip is not loaded yet: not kept, asked again next time (a class-locked item must
+      -- not stay "usable" for the session)
+      if locked == nil then return nil end
+      if locked then item = false else G.WithExpertise(item.stats, link) end
+    end
   end
   gearCache[idOrLink] = item
   return item or nil
@@ -285,7 +293,8 @@ end
 G.AmmoDps = AmmoDps
 
 -- An item only other classes may use: the tooltip's "Classes: Warrior" line (the client's
--- ITEM_CLASSES_ALLOWED) without this character's class. Kept per item once the tooltip is whole.
+-- ITEM_CLASSES_ALLOWED) without this character's class. Kept per item once the tooltip is whole;
+-- nil while it is not loaded yet (not kept), false when the client has no tooltip data at all.
 -- The same read keeps the expertise line, "Equip: Reduces chance to be Dodged or Parried by 1.0%."
 -- (Wowhead Forever's text), for a client whose GetItemStats has no expertise key.
 local classLocked, tipExpertise = {}, {}
@@ -300,7 +309,7 @@ function G.ClassLocked(idOrLink)
   if classLocked[key] ~= nil then return classLocked[key] end
   if not (key and C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return false end
   local ok, data = pcall(C_TooltipInfo.GetHyperlink, type(idOrLink) == "string" and idOrLink or ("item:" .. key))
-  if not ok or type(data) ~= "table" or type(data.lines) ~= "table" or #data.lines < 2 then return false end
+  if not ok or type(data) ~= "table" or type(data.lines) ~= "table" or #data.lines < 2 then return nil end
   -- this class's name as the client writes it: some languages have a male and a female form
   local localName, classFile = UnitClass("player")
   local mine = { [localName or ""] = true }
@@ -322,6 +331,37 @@ function G.ClassLocked(idOrLink)
   end
   classLocked[key], tipExpertise[key] = locked, exp
   return locked
+end
+
+-- The class locks of many items (the gear of a full AH scan: thousands) read a slice of every frame,
+-- as the scan reads its auctions, not all at once; the windows redraw when some were read.
+-- G.ClassLockKnown: true / false once read, nil until then (and the item is queued).
+local lockQueue, lockQueued, lockFrame = {}, {}, nil
+local function LockStep(self)
+  local t0, done, read = WA.SliceStart(), 0, 0
+  while #lockQueue > 0 and not WA.SliceOver(t0, done) do
+    local id = table.remove(lockQueue)
+    lockQueued[id] = nil
+    if G.ClassLocked(id) ~= nil then read = read + 1 end -- nil: not loaded, queued again when asked
+    done = done + 1
+  end
+  if #lockQueue == 0 then self:SetScript("OnUpdate", nil) end
+  -- only reads that gave an answer redraw (a tooltip that never loads must not redraw forever)
+  if read > 0 and #lockQueue == 0 and WA.UI and WA.UI.Refresh then WA.UI.Refresh() end
+end
+function G.ClassLockKnown(id)
+  local key = tonumber(id)
+  if not key then return false end
+  local v = classLocked[key]
+  if v ~= nil then return v end
+  if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink and CreateFrame) then return G.ClassLocked(key) or false end
+  if not lockQueued[key] then
+    lockQueued[key] = true
+    lockQueue[#lockQueue + 1] = key
+    lockFrame = lockFrame or CreateFrame("Frame")
+    lockFrame:SetScript("OnUpdate", LockStep)
+  end
+  return nil
 end
 
 -- The expertise (dodge and parry chance less, in %) on an item's tooltip, 0 when none or not loaded.
@@ -599,8 +639,9 @@ function G.Offers()
       itemClass = it.cls or 0, subclass = it.sub or 0, reqLevel = it.req or 0, itemLevel = it.ilvl or 0,
       quality = QUALITY[it.q or 1] or "COMMON", stats = M.GameStats(it.st, it.dmg),
     }
+    -- an offer whose class lock is not read yet waits for it (read a slice a frame, then redrawn)
     if not (item.itemClass == 2 and not item.stats.weapon) and M.Usable(G.Class(), item) and (it.price or 0) > 0
-      and not G.ClassLocked(it.id) then
+      and G.ClassLockKnown(it.id) == false then
       G.WithExpertise(item.stats, it.id)
       out[#out + 1] = { item = item, price = it.price, listings = it.count or 0, where = L"Auction house (scanned in game)" }
     end

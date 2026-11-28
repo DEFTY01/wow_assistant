@@ -114,6 +114,14 @@ local function IsMine(owner, me)
 end
 F.IsMine = IsMine
 
+-- The cheapest auction of an item at or above the merchant price, per unit: what the item sells for
+-- on the auction house once the cheap ones are bought (shown as "AH / ea").
+local function Above(s, itemID, buyout, count)
+  local each = buyout / count
+  local a = s.above[itemID]
+  if not a or each < a then s.above[itemID] = each end
+end
+
 -- Listings are flat triplets: cost, units, value (what a merchant pays for those units).
 local function Add3(list, cost, units, value)
   local n = #list
@@ -140,8 +148,8 @@ end
 local scan
 
 function F.Begin()
-  scan = { items = {}, unknown = {}, sell = {}, linkSell = {}, checked = {}, gear = {}, auctions = 0, own = 0, rounds = 0,
-    loads = 0, me = UnitName("player") }
+  scan = { items = {}, unknown = {}, sell = {}, linkSell = {}, checked = {}, gear = {}, above = {}, auctions = 0, own = 0,
+    rounds = 0, loads = 0, me = UnitName("player") }
 end
 
 -- The exporter's scan stopped before its end (no list, the house closed while waiting, an error).
@@ -196,6 +204,8 @@ function F.Add(itemID, buyout, count, owner, index, hasAll)
     local list = s.items[itemID]
     if not list then list = {} s.items[itemID] = list end
     Add3(list, buyout, count, sell * count)
+  else
+    Above(s, itemID, buyout, count)
   end
   return false, link
 end
@@ -208,7 +218,7 @@ local function Store(s, at, unresolved, final)
   local old = d.items or {}
   d.items, d.at, d.auctions, d.own, d.unresolved, d.partial = {}, at, s.auctions, s.own, unresolved, s.partial
   for id, list in pairs(s.items) do
-    if not s.checked[id] then d.items[id] = { sell = s.sell[id] or nil, l = SortListings(list) } end
+    if not s.checked[id] then d.items[id] = { sell = s.sell[id] or nil, l = SortListings(list), above = s.above[id] } end
   end
   -- checked live in the meantime: what that search saw is newer than the scan
   for id in pairs(s.checked) do d.items[id] = old[id] end
@@ -261,6 +271,8 @@ local function Resolve(s, at, stalls)
             local l = s.items[id]
             if not l then l = {} s.items[id] = l end
             Add3(l, list[i], list[i + 1], sell * list[i + 1])
+          else
+            Above(s, id, list[i], list[i + 1])
           end
         end
       end
@@ -310,7 +322,8 @@ end
 ---------------------------------------------------------------------------
 -- the list
 ---------------------------------------------------------------------------
--- rows: { id, name, sell, n (listings), units, cost, value, profit, live }, best first; total profit.
+-- rows: { id, name, sell, n (listings), units, cost, value, profit, live, above (the cheapest
+-- auction at or above the merchant price, per unit; nil: none) }, best first; total profit.
 function F.List()
   local rows, total = {}, 0
   local d = WA.db and WA.db.flip
@@ -322,7 +335,7 @@ function F.List()
     end
     if units > 0 and value > cost then
       rows[#rows + 1] = { id = id, name = ItemName(id), sell = e.sell, n = math.floor(#e.l / 3), units = units,
-        cost = cost, value = value, profit = value - cost, live = e.live }
+        cost = cost, value = value, profit = value - cost, live = e.live, above = e.above }
       total = total + value - cost
     end
   end
@@ -356,13 +369,16 @@ local function OnLive(id, res, reason)
     if F.Refresh then F.Refresh() end
     return
   end
-  local flat, cheap = {}, {}
+  -- above: the cheapest other auction at or above the merchant price ("AH / ea")
+  local flat, cheap, above = {}, {}, nil
   if res.commodity then
     for _, r in ipairs(res.rows) do
       local units = r.qty - r.own
       if base and base > 0 and units > 0 and r.unit < base then
         Add3(flat, r.unit * units, units, base * units)
         cheap[#cheap + 1] = { unit = r.unit, units = units }
+      elseif units > 0 and (not above or r.unit < above) then
+        above = r.unit
       end
     end
   else
@@ -373,16 +389,20 @@ local function OnLive(id, res, reason)
           -- the row holds r.qty auctions at this price, one item each
           Add3(flat, r.buyout * r.qty, r.qty, sell * r.qty)
           cheap[#cheap + 1] = { auctionID = r.auctionID, buyout = r.buyout, value = sell, qty = r.qty }
+        elseif not above or r.buyout < above then
+          above = r.buyout
         end
       end
     end
   end
+  -- the live answer may hold only the cheap end: then the full scan's price stays
+  above = above or (d.items[id] and d.items[id].above)
   table.sort(cheap, function(a, b)
     if res.commodity then return a.unit < b.unit end
     return (a.value - a.buyout) > (b.value - b.buyout)
   end)
   if #flat > 0 then
-    d.items[id] = { sell = base, l = SortListings(flat), live = time() }
+    d.items[id] = { sell = base, l = SortListings(flat), live = time(), above = above }
     if scan and scan.resolving then scan.checked[id] = true end
   elseif #res.rows > 0 or res.full then
     -- the cheap end was seen, and nothing in it pays any more
@@ -743,9 +763,10 @@ F.ReadInbox, F.Reconcile = ReadInbox, Reconcile
 -- window
 ---------------------------------------------------------------------------
 local COLS = WA.LR {
-  { L"Item", 410, "LEFT", L"The item, and how many auctions of it are below the merchant price.", true },
+  { L"Item", 330, "LEFT", L"The item, and how many auctions of it are below the merchant price.", true },
   { L"Units", 50, "RIGHT", L"How many items those auctions hold." },
   { L"Cost", 90, "RIGHT", L"Their buyouts together. Buying on the AH has no fee." },
+  { L"AH / ea", 80, "RIGHT", L"What one sells for on the AH now: the cheapest other auction in the full scan, at or above the merchant price. Green: after the 5% auction house cut it brings more there than at a merchant. –: no other auction." },
   { L"Merchant pays", 100, "RIGHT", L"The merchant price the client reports, for all of them." },
   { L"Profit", 90, "RIGHT", L"Merchant price minus cost." },
   { L"Seen", 80, "RIGHT", L"When the listings were seen: in the full scan, or live (checked again)." },
@@ -929,9 +950,23 @@ local REASONS = {
   error = "The purchase did not go through.",
 }
 
+-- The "AH / ea" cell: green when the auction house pays more than a merchant after its 5% cut.
+local AH_CUT = 0.05
+function F.AboveText(r)
+  if not r.above then return "|cff888888–|r" end
+  local net = r.above * (1 - AH_CUT)
+  return (net > (r.sell or 0) and "|cff40ff40" or "|cffc7c7cf") .. Short(math.floor(r.above + 0.5)) .. "|r"
+end
+
 local function Detail(r)
   local lines = {}
   lines[1] = (L"|cffffd100%s|r: a merchant pays %s each."):format(r.name, Short(r.sell))
+  if r.above then
+    local net = math.floor(r.above * (1 - AH_CUT) + 0.5)
+    lines[1] = lines[1] .. " " .. (net > (r.sell or 0)
+      and L"On the AH the next auction asks %s each: %s after the 5%% cut, more than a merchant pays."
+      or L"On the AH the next auction asks %s each: %s after the 5%% cut, a merchant pays more."):format(Short(math.floor(r.above + 0.5)), Short(net))
+  end
   local e = DB().items[r.id]
   local shown, n = 0, e and math.floor(#e.l / 3) or 0
   for i = 1, e and #e.l or 0, 3 do
@@ -997,9 +1032,10 @@ function F.Refresh()
       c[1]:SetText(r.name .. " |cff888888" .. (r.n == 1 and L"1 auction" or (L"%d auctions"):format(r.n)) .. "|r")
       c[2]:SetText(r.units)
       c[3]:SetText(Short(r.cost))
-      c[4]:SetText(Short(r.value))
-      c[5]:SetText("|cff40ff40+" .. Short(r.profit) .. "|r")
-      c[6]:SetText(r.live and ("|cff66ccff" .. L"live " .. date("%H:%M", math.floor(r.live)) .. "|r") or (L"scan"))
+      c[4]:SetText(F.AboveText(r))
+      c[5]:SetText(Short(r.value))
+      c[6]:SetText("|cff40ff40+" .. Short(r.profit) .. "|r")
+      c[7]:SetText(r.live and ("|cff66ccff" .. L"live " .. date("%H:%M", math.floor(r.live)) .. "|r") or (L"scan"))
       row.sel:SetShown(r.id == selected)
       row:Show()
     else

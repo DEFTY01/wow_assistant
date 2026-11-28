@@ -77,7 +77,7 @@ function D.Dps(sh, p)
   local total = p.otherDps
   local mcrit = math.max(0, math.min(sh.crit, 100)) / 100
   local miss = math.max(0, 5 - sh.hit) / 100
-  local dodge = math.max(0, p.dodge - (sh.exp or 0)) / 100 -- expertise a change of gear adds
+  local dodge = math.max(0, p.dodge - (p.expOver or 0) - (sh.exp or 0)) / 100 -- expertise a change of gear adds (M.ExpOver)
   local whiteF = math.max(0, 1 - miss - dodge - mcrit) + mcrit * 2
   -- Natural Instinct raises the abilities' crit bonus (yellowCrit = 1 + its %)
   local yellowF = math.max(0, 1 - miss - dodge) * (1 + mcrit * p.yellowCrit)
@@ -173,6 +173,7 @@ function D.Context(input)
   local params = {
     level = level, cat = cat, agiPerCrit = agiPerCrit, intPerCrit = intPerCrit, statMult = 1,
     dodge = math.max(0, 5 - M.EquippedExpertise(equipped)), spellMiss = 4,
+    expOver = M.ExpOver(M.EquippedExpertise(equipped)),
     meleeUptime = cat and 0.85 or (mh and 0.3 or 0),
     -- energy 10 a second, Claw 45: about 0.22 a second; the prior gives finishers a third.
     -- Ferocity makes Claw cheaper (45 - its rank's energy)

@@ -118,6 +118,23 @@ function git(...args) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 }
 
+// "2.37.10" against "2.37.9" by number, not as text; a suffix such as -beta1 is ignored.
+function compareVersions(a, b) {
+  const pa = a.split("-")[0].split(".").map(Number), pb = b.split("-")[0].split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+// The newest released version: the highest wa-v tag, or null without one.
+function newestTag() {
+  let tags = [];
+  try { tags = git("tag", "-l", "wa-v*").split("\n").map((t) => t.trim().replace(/^wa-v/, "")).filter(Boolean); } catch {}
+  return tags.sort(compareVersions).pop() ?? null;
+}
+
 function changelog(version) {
   const own = join(src, "CHANGELOG.md");
   if (existsSync(own)) {
@@ -129,14 +146,14 @@ function changelog(version) {
       throw new Error(`CHANGELOG.md starts with "${title}", not ${version}: add this version's section`);
     }
     if (first) {
-      // A version that was never uploaded (no wa-v tag) goes out with this one, down to the last
-      // released version, at most 5 sections.
+      // Versions newer than the last release (the newest wa-v tag; every upload is tagged) that
+      // were never uploaded go out with this one, at most 5 sections. An older version without
+      // a tag (uploaded by hand) is never sent again.
+      const last = newestTag();
       const out = [first];
       for (const s of sections.slice(1, 5)) {
         const v = s.split("\n")[0].replace(/^##\s*/, "").trim().split(/\s/)[0];
-        let released = false;
-        try { git("rev-parse", "-q", "--verify", `refs/tags/wa-v${v}`); released = true; } catch {}
-        if (released) break;
+        if (!last || compareVersions(v, last) <= 0) break;
         out.push(s);
       }
       return out.map((s) => s.trim()).join("\n\n");

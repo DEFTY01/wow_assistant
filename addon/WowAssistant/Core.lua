@@ -193,8 +193,9 @@ function WA.SearchAH(name)
 end
 
 -- Shift + left click on an item in a Waystone window, as in the game's own windows: at the
--- auction house the item is searched there at once, elsewhere its link goes into the chat box.
--- true when it did either (then the row's own click is skipped).
+-- auction house the item is searched there at once, elsewhere its link goes into the chat box
+-- (when one is open). A shift + left click on an item is always taken (true): the row's own click
+-- is skipped even when there was nowhere to put the link.
 function WA.ItemClick(id, button)
   if button and button ~= "LeftButton" then return false end
   if not (IsShiftKeyDown and IsShiftKeyDown()) then return false end
@@ -208,8 +209,8 @@ function WA.ItemClick(id, button)
     name = R and R.names and R.names[id]
   end
   if WA.SearchAH(name) then return true end
-  if link and ChatEdit_InsertLink and ChatEdit_InsertLink(link) then return true end
-  return false
+  if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+  return true
 end
 
 -- Whether a wave of item data is under way: our queue, a full scan's item loading, and a moment
