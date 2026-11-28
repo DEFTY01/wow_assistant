@@ -16,3 +16,4 @@ addon/WowAssistant/Fights.lua
 addon/WowAssistant/Market.lua
 addon/WowAssistant/Enchants.lua
 addon/WowAssistant/TalentData.lua
+addon/WowAssistant/LearnData.lua

@@ -1055,6 +1055,19 @@ function UI.pages.plan()
       cols = { { L"Ability", 0, flex = true }, { L"Important", 80 }, { L"Price", 92, "RIGHT" }, { "DPS", 56, "RIGHT" }, { L"Why", 330, extra = true } },
       rows = rows } } }, true, #p.skills)
   end
+  if p.learn and #p.learn > 0 then
+    local rows = {}
+    for _, r in ipairs(p.learn) do
+      local later = r.level > p.level
+      rows[#rows + 1] = { cells = { Cell(later and Muted(r.level) or r.level, r.level),
+        Cell(r.name .. ((r.rank or ""):match("^Rank") and Muted(" " .. r.rank) or ""), r.name),
+        r.how == "quest" and L"quest" or L"item", r.where }, tip = r.tip }
+    end
+    out[#out + 1] = Section("plan.learn", L"Learn from quests and items", {
+      { p = L"Your class's spells that a quest or an item teaches, not the trainer (Wowhead Forever): only the quests your side and race can take.", muted = true },
+      { table = { id = "plan.learn", cols = { { L"Level", 50 }, { L"Ability", 170 }, { L"How", 60 }, { L"Where", 0, flex = true } },
+        rows = rows } } }, true, #rows)
+  end
   if #p.combat > 0 then
     local tips = {}
     for _, a in ipairs(p.combat) do tips[#tips + 1] = { level = "tip", title = a.title, text = a.text } end
@@ -1105,6 +1118,12 @@ function UI.pages.plan()
     end
     out[#out + 1] = Section("plan.prof", L"Professions", { { table = { id = "plan.prof", cols = { { L"Profession", 120 }, { "Skill", 70 },
       { L"Next step", 0, flex = true }, { L"Cost", 92, "RIGHT" }, { L"Note", 0, flex = true, extra = true } }, rows = rows } } }, false, #p.professions)
+  end
+  if p.profLearn and #p.profLearn > 0 then
+    local rows = UI.ProfLearnRows(p.profLearn, true)
+    out[#out + 1] = Section("plan.proflearn", L"Profession ranks: where to learn them", {
+      { p = L"Each rank of your professions and the spells a quest or an item teaches (Wowhead Forever), with where the quest starts or who sells the item. Your rank comes from the trainer window.", muted = true },
+      UI.ProfLearnTable("plan.proflearn", rows) }, false, #rows)
   end
   if #p.consumables > 0 then
     local rows = {}
@@ -2177,14 +2196,18 @@ function UI.pages.prof()
     { label = L"Goal: 225", width = 96, active = UI.target == 225, onClick = function() UI.target = 225 UI.cache.prof = nil UI.Draw() end },
     { label = L"Goal: 300", width = 96, active = UI.target == 300, onClick = function() UI.target = 300 UI.cache.prof = nil UI.Draw() end },
   } }
+  local function Done()
+    for _, b in ipairs(UI.ProfLearnSections()) do out[#out + 1] = b end
+    return out
+  end
   if not WowAssistantRecipes then
     out[#out + 1] = { tips = { { level = "warn", text = L"Recipe data is missing (Recipes.lua): node scripts/build-addon-recipes.mjs --install" } } }
-    return out
+    return Done()
   end
   local routes = G.Routes(UI.target)
   if #routes == 0 then
     out[#out + 1] = { empty = { L"You have no crafting profession", L"Or the client has not given its level yet: open the profession window once." } }
-    return out
+    return Done()
   end
   local market = WowAssistantDB and WowAssistantDB.market
   local cards = {}
@@ -2227,7 +2250,46 @@ function UI.pages.prof()
   end
   for _, b in ipairs(UI.ProfAHSections()) do out[#out + 1] = b end
   UI.status = (L"Prices: %s"):format(market and market.at and (L"AH scan " .. date(L"%m/%d %H:%M", market.at)) or (L"no AH scan (/wa ah)"))
-  return out
+  return Done()
+end
+
+-- How each rank of a profession and the spells a quest or an item teaches in it are learned
+-- (Game.lua G.ProfLearn): your rank marked, where the quest starts or who sells the item for the
+-- rest. soon: only the spells you do not know up to 75 points above your skill cap.
+function UI.ProfLearnRows(list, soon)
+  local STATE = { have = L"learned", next = L"next", later = L"later" }
+  local HOW = { trainer = L"trainer", quest = L"quest", item = L"item" }
+  local rows = {}
+  for _, pr in ipairs(list) do
+    for _, r in ipairs(pr.ranks or {}) do
+      local cap = (r.cap or 0) > 0 and (" (" .. r.cap .. ")") or ""
+      local state = STATE[r.state] or "?"
+      local now = r.state == "next" or r.state == "?"
+      rows[#rows + 1] = { cells = { pr.name, now and (r.rank .. Muted(cap)) or Muted(r.rank .. cap), now and state or Muted(state),
+        HOW[r.how] or r.how, now and r.where or Muted(r.where) }, tip = r.tip }
+    end
+    for _, s in ipairs(pr.spells or {}) do
+      if not s.known and (not soon or s.skill <= (pr.cap or 0) + 75) then
+        local ready = (s.skill or 0) <= (pr.skill or 0)
+        rows[#rows + 1] = { cells = { pr.name, s.name .. ((s.skill or 0) > 0 and Muted(" (" .. s.skill .. ")") or ""),
+          ready and L"now" or Muted((L"at %d"):format(s.skill)), HOW[s.how] or s.how, s.where }, tip = s.tip }
+      end
+    end
+  end
+  return rows
+end
+function UI.ProfLearnTable(id, rows)
+  return { table = { id = id, cols = { { L"Profession", 100 }, { L"Rank or spell", 170 }, { L"State", 70 }, { L"How", 60 },
+    { L"Where", 0, flex = true } }, rows = rows } }
+end
+-- The Professions page: the ranks of every profession (yours first) and the quest-taught spells.
+function UI.ProfLearnSections()
+  local list = G.ProfLearn(true)
+  if #list == 0 then return {} end
+  local rows = UI.ProfLearnRows(list, false)
+  return { Section("prof.learn", L"Ranks and quest-taught spells", {
+    { p = L"Where each rank of every profession is learned, and the spells a quest or an item teaches (Wowhead Forever): yours first. The quests are the ones your side and race can take.", muted = true },
+    UI.ProfLearnTable("prof.learn", rows) }, false, #rows) }
 end
 
 -- What your crafts bring on the auction house: one section per profession, from the last full

@@ -11,6 +11,8 @@
 --   owned       { [itemId] = count }
 --   book        price book (Routes.lua)
 --   trainer     { { name, required_level, cost_copper, state, tradeskill }, ... }
+--   learn       your class's spells a quest or an item teaches (Game.ClassLearnRows)
+--   profLearn   your professions' ranks and quest-taught spells (Game.ProfLearn)
 --   questLoot   GameData loot rows with source "quest"; side = 1 Alliance, 2 Horde
 --   routes      Routes.Plan(...) with target 300
 --   warnings    data quality notes from the caller
@@ -762,6 +764,13 @@ function P.Build(input)
   local farm = {}
   for i = 1, math.min(3, #report.dungeons) do farm[i] = report.dungeons[i] end
   local professions, profSeen = {}, {}
+  -- the next rank of each of your professions, and how it is learned (Game.ProfLearn)
+  local nextRank = {}
+  for _, pl in ipairs(input.profLearn or {}) do
+    for _, rk in ipairs(pl.ranks or {}) do
+      if rk.state == "next" then nextRank[pl.skillLine] = rk break end
+    end
+  end
   for _, r in ipairs(input.routes or {}) do
     local first
     for _, s in ipairs(r.steps) do if s.from < r.cap then first = s break end end
@@ -772,7 +781,9 @@ function P.Build(input)
         name = r.profession, skill = r.skill, cap = r.cap,
         next = first and ("%s ×%d (%d → %d)"):format(first.recipe, first.crafts, first.from, math.min(first.to, r.cap)) or nil,
         cost = first and M.Round(first.matsCost + first.trainingCost) or 0,
-        note = (r.cap - r.skill <= 25 and r.cap < 300) and ((L"you stop at %d: learn the next rank at the trainer"):format(r.cap)) or nil,
+        note = (r.cap - r.skill <= 25 and r.cap < 300) and (nextRank[r.professionId] and nextRank[r.professionId].how ~= "trainer"
+          and (L"you stop at %d: the next rank (%s) is not taught by the trainer: %s"):format(r.cap, nextRank[r.professionId].rank, nextRank[r.professionId].where)
+          or (L"you stop at %d: learn the next rank at the trainer"):format(r.cap)) or nil,
       }
     end
   end
@@ -798,6 +809,12 @@ function P.Build(input)
     return y > x
   end)
 
+  -- your class's spells from quests and items: the ones you could learn now and in the next levels
+  local learn = {}
+  for _, r in ipairs(input.learn or {}) do
+    if r.level <= level + 4 then learn[#learn + 1] = r end
+  end
+
   -- what the next levels bring
   local roadmap = {}
   for l = level + 1, level + 4 do
@@ -807,6 +824,9 @@ function P.Build(input)
         rows[#rows + 1] = r.name
         cost = cost + r.cost_copper
       end
+    end
+    for _, r in ipairs(learn) do
+      if r.level == l then rows[#rows + 1] = r.name .. (r.how == "quest" and L" (quest)" or L" (item)") end
     end
     local gear = {}
     for _, o in ipairs(soon) do if o.req == l then gear[#gear + 1] = o end end
@@ -844,6 +864,7 @@ function P.Build(input)
     measuredDps = ctx.combat and ctx.combat.dps or nil, projected = projected,
     buy = buy, spent = spent, left = gold and (gold - spent) or nil, wishlist = wishlist, free = freeList,
     quests = quests, combat = combat, skills = skills, farm = farm, professions = professions, roadmap = roadmap,
+    learn = learn, profLearn = input.profLearn or {},
     consumables = consumables, warnings = input.warnings or {}, ammo = ammo, class = ctx.class,
     shotsPerHour = (ctx.shotsPerSec or 0) * 3600,
   }

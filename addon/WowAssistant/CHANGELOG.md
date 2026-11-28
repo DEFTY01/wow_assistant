@@ -1,3 +1,11 @@
+## 2.39.0
+
+The Plan page shows only your class's spells, and it now also names the spells and profession ranks that a quest or an item teaches, with where to get them.
+
+- **Spells from quests and items.** A new "Learn from quests and items" section on the Plan page lists your class's spells that a quest or an item teaches instead of the trainer. It shows only the ones you do not know yet, or a higher rank of them. Each row says how you learn it: which quest, from what level, and the NPC who starts it and the zone; or which item, who sells it on your side and where, or that it drops from mobs. Only the quests your side, race and class can take are listed. "The next levels" marks these spells "(quest)" or "(item)". The data comes from Wowhead Forever, and only your class's part is loaded.
+- **Profession ranks: where to learn them.** On the Plan page, each rank of your professions (Apprentice, Journeyman, Expert, Artisan) shows whether you have it, which one is next, and where it is taught: at the trainer, from a quest (where it starts) or from a book (who sells it). The spells of your professions that a quest teaches are listed up to 75 points above your skill cap. The Professions page lists every profession's ranks this way, yours first. Your rank comes from what the profession trainer showed as learned.
+- **"You stop at …"** in the Professions section now names the next rank's quest or book when the trainer does not teach it.
+
 ## 2.38.1
 
 - **Fix: another class's spells on the Plan page.** A rogue's "The next levels" listed Aimed Shot, Aspect of the Wild and Mend Pet. Characters of the same name once shared one saved record, and a hunter's trainer list stayed in it. The Plan page now shows only your class's trainer rows, and the class comes from the game client, never from the character's name. Each trainer row saved from now on carries your class. A list saved before this version stays only if its spells match your spellbook; the rest is deleted from the saved data at login. A saved record that another class left under your character is not used.
