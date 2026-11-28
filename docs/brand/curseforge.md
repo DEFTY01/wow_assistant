@@ -64,8 +64,12 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
 
 ### AH → vendor: gold from merchants
 One window (`/wa vendor`, or the button at the auction house) with two tabs, both living on the same
-auction house prices. The **Full AH scan** button on top runs the scan and shows where it stands.
-When another addon already downloaded the auction house, Waystone reads that list too.
+auction house prices. The scan **starts by itself** a few seconds after you open the auction house
+(turn it off in Options or with `/wa ah auto off`); the **Scan the AH** button on the auction house and
+the **Full AH scan** button on top start it by hand and show where it stands.
+**One rule with every addon that scans the auction house** (Auctionator, Profession Master and the
+rest): the server sends one full list every 15 minutes, for all addons together, so Waystone never
+asks while a list is here or on its way, and reads that list instead.
 The scan works about 10 milliseconds of each frame and loads items in small turns, so the game keeps
 running smoothly while it reads tens of thousands of auctions.
 Merchant sell prices come straight from the game client, so they are always exact.
@@ -91,6 +95,10 @@ The lists show as many rows as fit the window, with a scroll bar.
 ### Professions
 - The cheapest route to the next skill cap, with a shopping list.
 - Reads the recipes you know from the profession window.
+- **On the AH**: what each of your crafts brings on the auction house after the 5% cut (or from a
+  merchant, when that pays more), with the materials for one craft and the profit.
+- **Auction house prices in item tooltips**, and what one craft brings for an item you make
+  (`/wa ah tooltip off` hides them).
 
 ### Hunter pets
 - **Your pet**: family, level, training points, happiness and the ranks it knows.
@@ -108,7 +116,7 @@ A journal of your character's milestones week by week, with an optional weekly g
 Everything a command switches is in the **Options** window too (`/wa options`, the gear on the main
 window, Ctrl-click on the minimap button, or Waystone in the game's AddOns settings): language,
 window style, the minimap button, the combat log, the session bar and its goals, Chronicle sharing,
-and the tools. Each control's tooltip names its command.
+the auction house scan and tooltip prices, and the tools. Each control's tooltip names its command.
 
 ### Also
 - **English or Hungarian**: click the EN/HU button next to the window's close button, or type
@@ -116,6 +124,7 @@ and the tools. Each control's tooltip names its command.
 - Minimap button (left click: main window, right click: AH → vendor, Shift-click: session bar,
   Ctrl-click: options). It is listed in the addon compartment too.
 - Search box on every page.
+- **Shift + left click** an item in Waystone's windows to search for it on the auction house at once.
 - Every window resizes from its bottom right corner and keeps its size; long pages and lists scroll.
 - Three window styles: **Runestone** (the default), the game's gold frames, or a plain flat look
   (`/wa style rune | wow | flat`).
@@ -131,6 +140,8 @@ and the tools. Each control's tooltip names its command.
 | `/wa vendor` | AH → vendor, Craft & sell: what to craft for a merchant |
 | `/wa flip` | AH → vendor, Buy & resell: auctions below the merchant price |
 | `/wa ah` | Full auction house scan (at the auction house) |
+| `/wa ah auto on \| off` | Scan when the auction house opens |
+| `/wa ah tooltip on \| off` | Auction house prices in item tooltips |
 | `/wa log` | Combat log on or off |
 | `/wa sbar ...` | Session bar: goal, advice, zones, summary, history, lock, scale, hide, show |
 | `/wa azc ...` | Chronicle: share on or off, sync, week |
