@@ -77,7 +77,7 @@ function S.Dps(sh, p)
   if sh.mh then
     local mcrit = math.max(0, math.min(sh.crit, 100)) / 100
     local miss = math.max(0, 5 - sh.hit) / 100
-    local dodge = p.dodge / 100
+    local dodge = math.max(0, p.dodge - (sh.exp or 0)) / 100 -- expertise a change of gear adds
     local whiteF = math.max(0, 1 - miss - dodge - mcrit) + mcrit * 2
     local yellowF = math.max(0, 1 - miss - dodge) * (1 + mcrit)
     -- Flurry: up after a crit for the next three swings
@@ -107,6 +107,7 @@ local function Apply(sh, remove, add, p)
     ap = sh.ap + (add.ap or 0) - (remove.ap or 0) + 2 * dStr + dInt * p.intAp,
     crit = sh.crit + (add.crit or 0) - (remove.crit or 0) + dAgi / p.agiPerCrit,
     hit = sh.hit + (add.hit or 0) - (remove.hit or 0),
+    exp = (sh.exp or 0) + (add.exp or 0) - (remove.exp or 0),
     sp = sh.sp + (add.sp or 0) - (remove.sp or 0) + dInt * p.intSp,
     spellCrit = sh.spellCrit + dInt / p.intPerCrit,
     spellHit = sh.spellHit,
@@ -154,7 +155,7 @@ function S.Context(input)
   local storm = (tal.stormstrike or 0) > 0 or known.Stormstrike == true
   local params = {
     level = level, agiPerCrit = agiPerCrit, intPerCrit = intPerCrit, statMult = 1,
-    dodge = 5, spellMiss = 4,
+    dodge = math.max(0, 5 - M.EquippedExpertise(equipped)), spellMiss = 4,
     meleeUptime = mh and (level < 10 and 0.6 or 0.85) or 0,
     imbueMult = ImbuePrior(level, mh, tal),
     flurry = (tal.flurry or 0) / 100,
@@ -342,6 +343,7 @@ function S.Context(input)
     if (add.ap or 0) ~= 0 then bits[#bits + 1] = ("+%s AP"):format(add.ap) end
     if (add.crit or 0) ~= 0 then bits[#bits + 1] = ("+%s%% crit"):format(add.crit) end
     if (add.hit or 0) ~= 0 then bits[#bits + 1] = ("+%s%% hit"):format(add.hit) end
+    if (add.exp or 0) ~= 0 then bits[#bits + 1] = ("-%s%% dodge/parry"):format(add.exp) end
     if (add.int or 0) ~= 0 then bits[#bits + 1] = ("+%s int"):format(add.int) end
     if (add.sp or 0) ~= 0 then bits[#bits + 1] = ("+%s spell power"):format(add.sp) end
     return table.concat(bits, ", ")

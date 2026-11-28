@@ -65,6 +65,10 @@ local function Status()
   end
   if loading then return (L"Loading the merchant prices, items left: %d"):format(loading), false end
   if not AHOpen() then return L"Open the auction house to scan it.", false end
+  if WA.AHScan.Foreign and WA.AHScan.Foreign() then
+    -- with the scan on opening off, the button says to read it when it arrives
+    return L"Another addon is downloading every auction; Waystone reads that list when it arrives.", not WA.AHScan.Auto()
+  end
   if s.ready then return (L"The full list from %s is here: click to read it."):format(date("%H:%M", s.ready)), true end
   if (s.left or 0) > 0 then
     return (L"Next full scan in %d min: the server allows one every 15 minutes."):format(math.ceil(s.left / 60)), false
@@ -186,19 +190,70 @@ function V.Frame() Build() return host, panels end
 function V.Sizes() Build() return W, need, MIN_W, minH end
 
 ---------------------------------------------------------------------------
--- the auction house: one button for the window, and the window moves next to it
+-- the auction house: a button for the window (it moves next to the auction house), and one that
+-- scans, for those who turned off the scan on opening (and to see where the scan stands)
 ---------------------------------------------------------------------------
+-- The scan button's short text.
+local function ScanLabel()
+  local s = WA.AHScan and WA.AHScan.State() or {}
+  if s.phase == "wait" then return L"Downloading..." end
+  if s.phase == "settle" or s.phase == "pending" or s.phase == "detail" or s.phase == "books" then return L"Reading..." end
+  if s.phase == "scan" then return (L"Reading %d%%"):format((s.n or 0) > 0 and math.floor((s.i or 0) / s.n * 100) or 0) end
+  if s.phase == "slow" then return (L"Slow scan %d/%d"):format(s.i or 0, s.n or 0) end
+  if WA.AHScan.Foreign and WA.AHScan.Foreign() then return L"Another addon..." end
+  if s.ready then return L"Read the list" end
+  if (s.left or 0) > 0 then return (L"Next scan: %d min"):format(math.ceil(s.left / 60)) end
+  return L"Scan the AH"
+end
+
+local function ScanTip(self)
+  GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+  GameTooltip:AddLine(WA.Fix(L"Waystone: full AH scan"), 1, 0.82, 0)
+  local text = Status()
+  GameTooltip:AddLine(WA.Fix(text), 1, 1, 1, true)
+  GameTooltip:AddLine(WA.Fix(L"Downloads every auction at once. The server allows it once every 15 minutes, for every addon together: when another addon (Auctionator, Profession Master, ...) downloads the list, Waystone reads that one and does not ask again. When the auction house opens, Waystone waits a few seconds, so such an addon goes first."), 0.8, 0.8, 0.8, true)
+  local ah = WA.char and WA.char.ah
+  if ah and ah.at then
+    GameTooltip:AddLine(WA.Fix((L"Last scan: %d min ago"):format(math.floor((time() - ah.at) / 60))), 0.8, 0.8, 0.8)
+  end
+  GameTooltip:AddLine(WA.Fix(WA.AHScan.Auto() and L"Scan when the auction house opens: on" or L"Scan when the auction house opens: off"), 0.6, 0.8, 1)
+  GameTooltip:AddLine(WA.Fix(L"Command: " .. "/wa ah, /wa ah auto on | off"), 0.6, 0.8, 1)
+  GameTooltip:Show()
+end
+
 local ev = CreateFrame("Frame")
-local ahButton
+local ahButton, scanButton
 ev:SetScript("OnEvent", function(_, event)
   if event == "AUCTION_HOUSE_SHOW" then
     if not ahButton and AuctionHouseFrame then
+      -- above the frame's top right corner: the title bar left of the close button is where other
+      -- addons put theirs (Auctionator's 120 wide switch, Profession Master's scan button)
       ahButton = CreateFrame("Button", nil, AuctionHouseFrame, "UIPanelButtonTemplate")
       ahButton:SetSize(120, 22)
-      ahButton:SetPoint("TOPRIGHT", AuctionHouseFrame, "TOPRIGHT", -30, -1)
+      ahButton:SetPoint("BOTTOMRIGHT", AuctionHouseFrame, "TOPRIGHT", -24, 0)
       ahButton:SetText(WA.Fix(L"AH → vendor")) -- the game's font has no arrow
       ahButton:SetScript("OnClick", function() V.Toggle() end)
+
+      scanButton = CreateFrame("Button", nil, AuctionHouseFrame, "UIPanelButtonTemplate")
+      scanButton:SetSize(130, 22)
+      scanButton:SetPoint("RIGHT", ahButton, "LEFT", -4, 0)
+      scanButton:SetScript("OnClick", function(self)
+        WA.Dispatch("ah")
+        V.Update()
+        self:SetText(WA.Fix(ScanLabel()))
+      end)
+      scanButton:SetScript("OnEnter", ScanTip)
+      scanButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      local wait = POLL
+      scanButton:SetScript("OnUpdate", function(self, elapsed)
+        wait = wait + (elapsed or 0)
+        if wait < POLL then return end
+        wait = 0
+        self:SetText(WA.Fix(ScanLabel()))
+        if GameTooltip.IsOwned and GameTooltip:IsOwned(self) then ScanTip(self) end
+      end)
     end
+    if scanButton then scanButton:SetText(WA.Fix(ScanLabel())) end
     if host and host:IsShown() then Place() end
   end
   V.Update()

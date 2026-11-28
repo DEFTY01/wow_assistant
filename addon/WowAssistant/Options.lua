@@ -335,6 +335,20 @@ local function SessionBar(c)
   c.y = c.y - 30
 end
 
+local function AuctionHouse(c)
+  Section(c, L"Auction house")
+  CheckRow(c, L"Scan when the auction house opens",
+    function() return WA.AHScan and WA.AHScan.Auto() end,
+    function(on) Run("ah auto " .. (on and "on" or "off")) end,
+    L"A full scan a few seconds after the auction house opens, when the server allows one (every 15 minutes, for every addon together). An addon that downloads the list first is not asked again: Waystone reads its list. Off: the \"Scan the AH\" button on the auction house starts it.",
+    "/wa ah auto on | off")
+  CheckRow(c, L"Auction house prices in item tooltips",
+    function() return WA.db.ahTooltip ~= false end,
+    function(on) Run("ah tooltip " .. (on and "on" or "off")) end,
+    L"The cheapest price of the last full scan on an item's tooltip, and what a crafted item brings after the 5% auction house cut.",
+    "/wa ah tooltip on | off")
+end
+
 local function Tools(c)
   Section(c, L"Windows and tools")
   ButtonRow(c, L"Open", {
@@ -368,6 +382,8 @@ local function Build()
   Chronicle(left)
   local right = Column(child)
   SessionBar(right)
+  right.y = right.y - 8
+  AuctionHouse(right)
   local tools = Column(child)
   Tools(tools)
   for _, c in ipairs({ left, right, tools }) do c.f.base = -c.y end

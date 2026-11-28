@@ -60,7 +60,7 @@ function G.GearItem(idOrLink)
       itemClass = classID, subclass = subID, reqLevel = minLevel or 0, itemLevel = ilvl or 0,
       quality = QUALITY[quality or 1] or "COMMON", stats = M.GameStats(st, dmg),
     }
-    if not M.Usable(G.Class(), item) or G.ClassLocked(link) then item = false end
+    if not M.Usable(G.Class(), item) or G.ClassLocked(link) then item = false else G.WithExpertise(item.stats, link) end
   end
   gearCache[idOrLink] = item
   return item or nil
@@ -91,7 +91,8 @@ function G.Equipped()
       end
       -- the enchant on it: the second field of the item link (item:id:enchant:...), 0 or empty when none
       local enchant = tonumber(link:match("item:%d+:(%d*)") or "")
-      equipped[s[1]] = { id = id, name = (GetItemInfo(link)) or link:match("%[(.-)%]") or ("Item #" .. tostring(id)), stats = M.GameStats(st, dmg),
+      equipped[s[1]] = { id = id, name = (GetItemInfo(link)) or link:match("%[(.-)%]") or ("Item #" .. tostring(id)),
+        stats = G.WithExpertise(M.GameStats(st, dmg), link),
         link = link, sub = sub, item = { classID = classID, sub = sub, equipLoc = equipLoc },
         enchant = enchant and enchant > 0 and enchant or nil }
       order[#order + 1] = s[1]
@@ -285,7 +286,10 @@ G.AmmoDps = AmmoDps
 
 -- An item only other classes may use: the tooltip's "Classes: Warrior" line (the client's
 -- ITEM_CLASSES_ALLOWED) without this character's class. Kept per item once the tooltip is whole.
-local classLocked = {}
+-- The same read keeps the expertise line, "Equip: Reduces chance to be Dodged or Parried by 1.0%."
+-- (Wowhead Forever's text), for a client whose GetItemStats has no expertise key.
+local classLocked, tipExpertise = {}, {}
+local EXPERTISE_TEXT = "Reduces chance to be Dodged or Parried by ([%d%.]+)%%"
 local function ClassesPattern()
   local fmt = type(ITEM_CLASSES_ALLOWED) == "string" and ITEM_CLASSES_ALLOWED or "Classes: %s"
   local p = fmt:gsub("%%s", "\1"):gsub("[%%%(%)%.%+%-%*%?%[%]%^%$]", "%%%0"):gsub("\1", "(.+)")
@@ -304,9 +308,11 @@ function G.ClassLocked(idOrLink)
     if classFile and names[classFile] then mine[names[classFile]] = true end
   end
   local pattern = ClassesPattern()
-  local locked = false
+  local locked, exp = false, 0
   for _, line in ipairs(data.lines) do
-    local list = type(line.leftText) == "string" and line.leftText:match(pattern)
+    local text = type(line.leftText) == "string" and line.leftText or ""
+    exp = exp + (tonumber(text:match(EXPERTISE_TEXT)) or 0)
+    local list = text:match(pattern)
     if list then
       locked = true
       for name in list:gmatch("[^,]+") do
@@ -314,9 +320,23 @@ function G.ClassLocked(idOrLink)
       end
     end
   end
-  classLocked[key] = locked
+  classLocked[key], tipExpertise[key] = locked, exp
   return locked
 end
+
+-- The expertise (dodge and parry chance less, in %) on an item's tooltip, 0 when none or not loaded.
+function G.TooltipExpertise(idOrLink)
+  local key = type(idOrLink) == "string" and tonumber(idOrLink:match("item:(%d+)")) or idOrLink
+  if tipExpertise[key] == nil then G.ClassLocked(idOrLink) end
+  return tipExpertise[key] or 0
+end
+
+-- GetItemStats' expertise, or else the tooltip's.
+local function WithExpertise(stats, idOrLink)
+  if (stats.exp or 0) == 0 then stats.exp = G.TooltipExpertise(idOrLink) end
+  return stats
+end
+G.WithExpertise = WithExpertise
 
 -- Spells in the spellbook (Exporter's scan), by name; nil when the book was never read.
 local function KnownSpells()
@@ -581,6 +601,7 @@ function G.Offers()
     }
     if not (item.itemClass == 2 and not item.stats.weapon) and M.Usable(G.Class(), item) and (it.price or 0) > 0
       and not G.ClassLocked(it.id) then
+      G.WithExpertise(item.stats, it.id)
       out[#out + 1] = { item = item, price = it.price, listings = it.count or 0, where = L"Auction house (scanned in game)" }
     end
   end
@@ -619,7 +640,7 @@ function G.PlanInput(ctx)
     if r[12] == "quest" and (r[6] or 0) <= level and (r[14] or 0) <= level and (r[13] == 0 or r[13] == side) and D.dungeons[r[2]]
       and (M.DungeonLevel(D, r[2]) or 0) <= level then
       local row = {}
-      for i = 1, 26 do row[i] = r[i] end
+      for i = 1, M.LOOT_FIELDS do row[i] = r[i] end
       row.zone = D.dungeons[r[2]][1]
       quest[#quest + 1] = row
     end

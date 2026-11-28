@@ -178,6 +178,40 @@ end
 -- Items still waiting for their turn.
 function WA.ItemsQueued() return loadTail - loadHead + 1 end
 
+-- Searches the auction house for a name, on its Buy page, as if typed in its search box (the
+-- client's AuctionHouseFrame.SearchBar). false when the auction house is not open.
+function WA.SearchAH(name)
+  local f = AuctionHouseFrame
+  local bar = f and f.SearchBar
+  if not (name and name ~= "" and f and f.IsShown and f:IsShown() and bar and bar.SearchBox) then return false end
+  if f.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
+    pcall(f.SetDisplayMode, f, AuctionHouseFrameDisplayMode.Buy)
+  end
+  bar.SearchBox:SetText(name)
+  if bar.StartSearch then pcall(bar.StartSearch, bar) end
+  return true
+end
+
+-- Shift + left click on an item in a Waystone window, as in the game's own windows: at the
+-- auction house the item is searched there at once, elsewhere its link goes into the chat box.
+-- true when it did either (then the row's own click is skipped).
+function WA.ItemClick(id, button)
+  if button and button ~= "LeftButton" then return false end
+  if not (IsShiftKeyDown and IsShiftKeyDown()) then return false end
+  id = tonumber(id)
+  if not id then return false end
+  local name, link = GetItemInfo(id)
+  name = name or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
+  if not name then
+    WA.LoadItem(id, true)
+    local R = WowAssistantRecipes
+    name = R and R.names and R.names[id]
+  end
+  if WA.SearchAH(name) then return true end
+  if link and ChatEdit_InsertLink and ChatEdit_InsertLink(link) then return true end
+  return false
+end
+
 -- Whether a wave of item data is under way: our queue, a full scan's item loading, and a moment
 -- after them. Windows hold their redraws on GET_ITEM_INFO_RECEIVED meanwhile (one at the end).
 function WA.ItemWave()

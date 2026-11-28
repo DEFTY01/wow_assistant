@@ -83,7 +83,7 @@ function PA.Dps(sh, p)
   if not sh.mh then return total end
   local mcrit = math.max(0, math.min(sh.crit, 100)) / 100
   local miss = math.max(0, 5 - sh.hit) / 100
-  local dodge = p.dodge / 100
+  local dodge = math.max(0, p.dodge - (sh.exp or 0)) / 100 -- expertise a change of gear adds
   local landF = math.max(0, 1 - miss - dodge)
   local yellowF = landF * (1 + mcrit)
   local whiteF = math.max(0, 1 - miss - dodge - mcrit) + mcrit * 2
@@ -111,6 +111,7 @@ local function Apply(sh, remove, add, p)
     ap = sh.ap + (add.ap or 0) - (remove.ap or 0) + 2 * dStr,
     crit = sh.crit + (add.crit or 0) - (remove.crit or 0) + dAgi / p.agiPerCrit,
     hit = sh.hit + (add.hit or 0) - (remove.hit or 0),
+    exp = (sh.exp or 0) + (add.exp or 0) - (remove.exp or 0),
     sp = sh.sp + (add.sp or 0) - (remove.sp or 0) + dInt * p.intSp,
     mh = sh.mh,
   }
@@ -146,7 +147,7 @@ function PA.Context(input)
   local speed = mh and mh.speed or 2.5
 
   local params = {
-    level = level, agiPerCrit = agiPerCrit, statMult = 1, dodge = 5,
+    level = level, agiPerCrit = agiPerCrit, statMult = 1, dodge = math.max(0, 5 - M.EquippedExpertise(equipped)),
     meleeUptime = mh and (level < 10 and 0.65 or 0.85) or 0,
     hs = hs, hsFlat = hs and (hs[3] + hs[4]) / 2 or 0, hsPerSec = hs and 0.7 / PA.HS_CD or 0,
     socK = soc and PA.SOC_SHARE * 7 * speed / 60 or 0,
@@ -275,6 +276,7 @@ function PA.Context(input)
     if (add.ap or 0) ~= 0 then bits[#bits + 1] = ("+%s AP"):format(add.ap) end
     if (add.crit or 0) ~= 0 then bits[#bits + 1] = ("+%s%% crit"):format(add.crit) end
     if (add.hit or 0) ~= 0 then bits[#bits + 1] = ("+%s%% hit"):format(add.hit) end
+    if (add.exp or 0) ~= 0 then bits[#bits + 1] = ("-%s%% dodge/parry"):format(add.exp) end
     if (add.sp or 0) ~= 0 then bits[#bits + 1] = ("+%s spell power"):format(add.sp) end
     return table.concat(bits, ", ")
   end

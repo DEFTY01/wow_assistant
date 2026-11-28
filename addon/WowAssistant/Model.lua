@@ -3,7 +3,8 @@
 -- Pure functions: everything comes in as plain tables, so the same code runs in game (Game.lua
 -- builds the input from the client) and in a Lua VM against the web app's own numbers.
 --
--- ItemStats: { agi, str, ap, crit, hit, weapon = { min, max, speed } or nil }
+-- ItemStats: { agi, str, ap, crit, hit, exp, weapon = { min, max, speed } or nil }; crit, hit and exp
+-- (expertise: the chance to be dodged or parried, less by this) in %
 -- Model input:
 --   level, agi, str (effective), ap, crit (%), hit (%)
 --   equipped[SLOT] = { id, name, stats }      Blizzard slot names (MAIN_HAND, FINGER_1, ...)
@@ -39,7 +40,22 @@ local function F1(n) return ("%.1f"):format(n) end
 local function Round(n) return math.floor(n + 0.5) end
 M.Round = Round
 
-M.ZERO = { agi = 0, str = 0, ap = 0, crit = 0, hit = 0, rap = 0, int = 0, sp = 0 }
+M.ZERO = { agi = 0, str = 0, ap = 0, crit = 0, hit = 0, rap = 0, int = 0, sp = 0, exp = 0 }
+
+-- Forever's ratings per 1% (Wowhead Forever's item pages): "Improves your chance to hit by 1.0%"
+-- is hit rating 10 (Krol'dok Warplate Pauldrons; 4 on Reliquary Mantle's 0.4%), "... a critical
+-- strike by 1.0%" crit rating 14 (Dreadforge Retaliator; 7 on Skypierce Javelin's 0.5%), "Reduces
+-- chance to be Dodged or Parried by 1.0%" expertise rating 10 (Spaulders of Containment; 15 on
+-- Supreme Smasher's 1.5%). The client's GetItemStats gives the rating (Skypierce Javelin: 7).
+M.HIT_RATING, M.CRIT_RATING, M.EXP_RATING = 10, 14, 10
+M.LOOT_FIELDS = 27 -- GameData.lua's loot row: 27 fields, the last the expertise
+
+-- The expertise of what you wear: it lowers the 5% dodge the melee models start from.
+function M.EquippedExpertise(equipped)
+  local e = 0
+  for _, it in pairs(equipped or {}) do e = e + (type(it) == "table" and it.stats and it.stats.exp or 0) end
+  return e
+end
 
 -- Normalized weapon speed (WoWSims Forever d5144855 sim/core/attack.go newWeaponFromItem): instant
 -- attacks such as Sinister Strike add AP / 14 x this, not x the weapon's own speed. A dagger 1.7
@@ -67,13 +83,15 @@ end
 function M.LootStats(row)
   return {
     agi = row[15] or 0, str = row[16] or 0, ap = row[17] or 0, crit = row[18] or 0, hit = row[19] or 0, rap = row[23] or 0,
-    int = row[24] or 0, sp = row[25] or 0,
+    int = row[24] or 0, sp = row[25] or 0, exp = row[27] or 0,
     weapon = row[22] and { min = row[20], max = row[21], speed = row[22] } or nil,
   }
 end
 
--- The game's GetItemStats table (and the weapon numbers from the tooltip) -> ItemStats,
--- the same as normalize() in src/scan.ts. In this era's data the "ratings" are percentages.
+-- The game's GetItemStats table (and the weapon numbers from the tooltip) -> ItemStats. Forever
+-- gives hit, crit and expertise as ratings (M.HIT_RATING above): turned into %. They were taken
+-- as % before 2.37.3, so a "+1% crit" item counted as 14% crit.
+local function Pct(v) return math.floor(v * 100 + 0.5) / 100 end -- 2 decimals, as pct() in the build
 function M.GameStats(st, dmg)
   local function v(...)
     local s = 0
@@ -84,8 +102,9 @@ function M.GameStats(st, dmg)
     agi = v("ITEM_MOD_AGILITY_SHORT"),
     str = v("ITEM_MOD_STRENGTH_SHORT"),
     ap = v("ITEM_MOD_ATTACK_POWER_SHORT", "ITEM_MOD_MELEE_ATTACK_POWER_SHORT"),
-    crit = v("ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_CRIT_MELEE_RATING_SHORT"),
-    hit = math.max(v("ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_HIT_MELEE_RATING_SHORT"), v("ITEM_MOD_HIT_RANGED_RATING_SHORT")),
+    crit = Pct(v("ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_CRIT_MELEE_RATING_SHORT") / M.CRIT_RATING),
+    hit = Pct(math.max(v("ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_HIT_MELEE_RATING_SHORT"), v("ITEM_MOD_HIT_RANGED_RATING_SHORT")) / M.HIT_RATING),
+    exp = Pct(v("ITEM_MOD_EXPERTISE_RATING_SHORT") / M.EXP_RATING),
     rap = v("ITEM_MOD_RANGED_ATTACK_POWER_SHORT"),
     int = v("ITEM_MOD_INTELLECT_SHORT"),
     sp = v("ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"),
@@ -118,7 +137,8 @@ M.RogueExtraAttack = ExtraAttack
 -- Simplified sustained single-target DPS for a Sinister Strike / Eviscerate rogue.
 function M.Dps(sh, p)
   local crit = math.min(sh.crit, 100) / 100
-  local avoid = (p.dodge + p.parry) / 100
+  -- expertise on an item lowers the dodges (sh.exp: what a change of gear adds)
+  local avoid = (math.max(0, p.dodge - (sh.exp or 0)) + p.parry) / 100
   local glance = p.glance / 100
   local whiteMiss = math.max(0, p.whiteMissBase - sh.hit) / 100
   local yellowMiss = math.max(0, p.yellowMissBase - sh.hit) / 100
@@ -164,6 +184,7 @@ local function Apply(sh, remove, add, p)
     ap = sh.ap + (add.ap - remove.ap) + dStr + dAgi,
     crit = sh.crit + (add.crit - remove.crit) + dAgi / p.agiPerCrit,
     hit = sh.hit + (add.hit - remove.hit),
+    exp = (sh.exp or 0) + (add.exp or 0) - (remove.exp or 0),
     mh = sh.mh, oh = sh.oh,
   }
 end
@@ -659,7 +680,7 @@ function M.RogueContext(input)
   local params = {
     level = level, agiPerCrit = agiPerCrit,
     whiteMissBase = sheet.oh and 24 or 5, yellowMissBase = 5,
-    dodge = math.max(0, 5 - (tal.expertise or 0)), parry = 0, glance = 0, swingRate = 1,
+    dodge = math.max(0, 5 - (tal.expertise or 0) - M.EquippedExpertise(equipped)), parry = 0, glance = 0, swingRate = 1,
     ssBonus = Round(level / 2), evisDamage = Round(12 * level * evisBonus),
     ssMult = 1 + (tal.aggression or 0) / 100, lethality = tal.lethality or 0,
     dualWield = tal.dualWield or 0, hackSlash = tal.hackSlash or 0,
@@ -781,6 +802,7 @@ function M.RogueContext(input)
     if add.ap ~= 0 then bits[#bits + 1] = ("+%s AP"):format(add.ap) end
     if add.crit ~= 0 then bits[#bits + 1] = ("+%s%% crit"):format(add.crit) end
     if add.hit ~= 0 then bits[#bits + 1] = ("+%s%% hit"):format(add.hit) end
+    if (add.exp or 0) ~= 0 then bits[#bits + 1] = ("-%s%% dodge/parry"):format(add.exp) end
     return table.concat(bits, ", ")
   end
 

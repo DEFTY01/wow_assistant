@@ -437,6 +437,24 @@ local full = nil           -- the running full scan
 -- list for everyone), and whether Waystone read it. Forgotten when the auction house closes.
 local listAt, listRead
 
+-- One rule with every addon that downloads the whole auction house (Auctionator, Profession
+-- Master, ...): the client holds one full list, and the server sends one every 15 minutes
+-- for all of them together.
+--   1. Waystone never asks while a list is here or on its way, whoever asked: it reads that list.
+--   2. Every request counts, whoever sent it (C_AuctionHouse.ReplicateItems is watched), so the
+--      15 minutes run from the last list that arrived.
+--   3. When the auction house opens, Waystone waits AUTO_DELAY seconds before it asks, so an addon
+--      that scans on opening goes first, and Waystone reads its list.
+--   4. Waystone asks only once the 15 minutes have passed.
+local AUTO_DELAY = 4
+local FOREIGN_WAIT = 90  -- how long a list another addon asked for may take to arrive
+local asking = false     -- Waystone's own request is going out (the watch skips it)
+local foreignAt          -- when another addon asked for the full list; nil once it arrived
+local readNext = false   -- Scan was pressed while another addon's list was on its way
+local visit = 0          -- one more each time the auction house opens or closes
+local function ForeignPending() return foreignAt ~= nil and time() - foreignAt < FOREIGN_WAIT end
+local function AutoOn() return not (WA.db and WA.db.ahAuto == false) end
+
 local function Now() return (GetTimePreciseSec and GetTimePreciseSec()) or GetTime() end
 -- A step that raised ends the scan, in chat, so the next /wa ah can start (it waited forever before).
 local function Later(fn, delay)
@@ -763,6 +781,7 @@ local function OnReplicateList()
   local n = Plain(C_AuctionHouse.GetNumReplicateItems()) or 0
   if type(n) ~= "number" or n == 0 then return end
   local mine = full and full.phase == "wait"
+  foreignAt = nil
   if not listAt then
     listAt = time()
     -- the server's 15 minutes run from this list, whoever asked for it
@@ -772,30 +791,48 @@ local function OnReplicateList()
     full.listAt, listRead = listAt, true
     full.phase, full.settleT = "settle", Now()
     Settle(n, 0)
-  elseif not full and not ah and not listRead and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
+  elseif not full and not ah and not listRead and AuctionHouseFrame and AuctionHouseFrame:IsShown()
+    and (AutoOn() or readNext) then
+    -- another addon's list: read on its own only with the scan on opening on (or after Scan)
+    readNext = false
     ReadList(true)
   end
 end
 
-local function StartFullScan()
+-- quiet: the scan on opening, which says nothing when it may not ask (the button shows why).
+local function StartFullScan(quiet)
   if not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then
-    Print(L"Open the auction house, then type it again: /wa ah")
+    if not quiet then Print(L"Open the auction house, then type it again: /wa ah") end
     return
   end
-  if full or ah then Print(L"A scan is already running.") return end
+  if full or ah then
+    if not quiet then Print(L"A scan is already running.") end
+    return
+  end
   local have = Plain(C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems()) or 0
   if listAt and time() - listAt < FULL_COOLDOWN and type(have) == "number" and have > 0 then
+    if quiet and listRead then return end
     return ReadList(false)
+  end
+  if ForeignPending() then
+    readNext = true
+    if not quiet then Print(L"Another addon is downloading every auction now; Waystone reads that list when it arrives.") end
+    return
   end
   local wait = FULL_COOLDOWN - (time() - (WA.db.lastFullScan or 0))
   if wait > 0 then
-    Print(string.format(L"A full scan is allowed once every 15 minutes (for every addon together): %d more minutes.", math.ceil(wait / 60)))
+    if not quiet then
+      Print(string.format(L"A full scan is allowed once every 15 minutes (for every addon together): %d more minutes.", math.ceil(wait / 60)))
+    end
     return
   end
   NewFull()
   listAt, listRead = nil, nil
   WA.db.lastFullScan = time()
-  C_AuctionHouse.ReplicateItems()
+  asking = true
+  local ok, err = pcall(C_AuctionHouse.ReplicateItems)
+  asking = false
+  if not ok then error(err, 0) end
   Announce(L"Full AH scan: downloading every auction... Keep the auction house open.")
   -- The server sends nothing while the 15-minute cooldown runs (also after a scan by another addon).
   C_Timer.After(90, function()
@@ -827,8 +864,47 @@ function WA.AHScan.State()
   return s
 end
 
+-- Another addon asked for the full list: it is on its way, and the one here (if any) goes.
+local function OnForeignRequest()
+  if asking then return end
+  foreignAt = time()
+  if not full then listAt, listRead = nil, nil end
+end
+if hooksecurefunc and C_AuctionHouse and C_AuctionHouse.ReplicateItems then
+  hooksecurefunc(C_AuctionHouse, "ReplicateItems", function() Safe("ah", OnForeignRequest) end)
+end
+
+-- The scan on opening (rule 3 above): once the other addons had their turn.
+local function AutoScan(token)
+  if token ~= visit or not AutoOn() or full or ah then return end
+  if not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then return end
+  if ForeignPending() then return end -- its list is read when it arrives
+  if not (C_AuctionHouse and C_AuctionHouse.ReplicateItems and C_AuctionHouse.GetReplicateItemInfo) then return end
+  StartFullScan(true)
+end
+
+-- Whether Waystone scans when the auction house opens (on unless turned off).
+function WA.AHScan.Auto() return AutoOn() end
+function WA.AHScan.SetAuto(on)
+  WA.db.ahAuto = on and true or false
+  if on and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
+    visit = visit + 1
+    local token = visit
+    C_Timer.After(0, function() Safe("ah", AutoScan, token) end)
+  end
+end
+-- Another addon's list is on its way (Waystone waits for it).
+function WA.AHScan.Foreign() return ForeignPending() end
+
+local function OnAuctionOpened()
+  visit = visit + 1
+  local token = visit
+  C_Timer.After(AUTO_DELAY, function() Safe("ah", AutoScan, token) end)
+end
+
 local function OnAuctionClosed()
   listAt, listRead = nil, nil
+  visit, readNext = visit + 1, false
   if full then
     if full.phase == "wait" or full.phase == "settle" then
       full = nil
@@ -903,6 +979,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
     Safe("ah", OnReplicateList)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     Safe("ah", OnAuctionClosed)
+  elseif event == "AUCTION_HOUSE_SHOW" then
+    Safe("ah", OnAuctionOpened)
   end
   -- Nothing is scanned on PLAYER_LOGOUT: at that point the Forever client already reports
   -- zero gold and empty bags, which would overwrite the good data.
@@ -913,7 +991,7 @@ for _, event in ipairs({
   "PLAYERBANKSLOTS_CHANGED", "SKILL_LINES_CHANGED", "PLAYER_LEVEL_UP", "SPELLS_CHANGED",
   "TRAINER_SHOW", "TRAINER_UPDATE", "PLAYER_XP_UPDATE", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
   "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
-  "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
+  "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE", "AUCTION_HOUSE_SHOW",
 }) do
   pcall(frame.RegisterEvent, frame, event) -- an event unknown to this client must not break the rest
 end
@@ -955,7 +1033,27 @@ end
 WA.Status = Status
 WA.Command("status", function() Status("") end, L"/wa status – gold, bags, trainer, combat log state")
 -- "lassu" is the old (Hungarian) spelling of "slow", still accepted
-WA.Command("ah", function(rest) Status((rest == "slow" or rest == "lassu") and "ah slow" or "ah") end, L"/wa ah [slow] – auction house scan (full or item by item)")
+WA.Command("ah", function(rest)
+  rest = (rest or ""):lower()
+  local auto = rest:match("^auto%s*(%a*)$")
+  if auto then
+    local on = auto == "on" or auto == "be" or (auto ~= "off" and auto ~= "ki" and not AutoOn())
+    WA.AHScan.SetAuto(on)
+    Print(on and L"Scan when the auction house opens: on." or L"Scan when the auction house opens: off. The \"Scan the AH\" button on the auction house starts one.")
+    if WA.AHScan.Changed then WA.AHScan.Changed() end
+    return
+  end
+  local tip = rest:match("^tooltip%s*(%a*)$")
+  if tip then
+    local on = tip == "on" or tip == "be" or (tip ~= "off" and tip ~= "ki" and WA.db.ahTooltip == false)
+    WA.db.ahTooltip = on
+    Print(on and L"Auction house prices in item tooltips: on." or L"Auction house prices in item tooltips: off.")
+    return
+  end
+  Status((rest == "slow" or rest == "lassu") and "ah slow" or "ah")
+end, L"/wa ah [slow] – auction house scan (full or item by item)")
+WA.help[#WA.help + 1] = L"/wa ah auto on | off – scan when the auction house opens"
+WA.help[#WA.help + 1] = L"/wa ah tooltip on | off – auction house prices in item tooltips"
 WA.Command("log", function() Status("log") end, L"/wa log – combat log on/off")
 WA.Command("save", function() Status("save") end, L"/wa save – save (/reload)")
 -- Plain /wa: the main window once UI.lua is loaded, else the status line.

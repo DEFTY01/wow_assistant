@@ -77,7 +77,7 @@ function D.Dps(sh, p)
   local total = p.otherDps
   local mcrit = math.max(0, math.min(sh.crit, 100)) / 100
   local miss = math.max(0, 5 - sh.hit) / 100
-  local dodge = p.dodge / 100
+  local dodge = math.max(0, p.dodge - (sh.exp or 0)) / 100 -- expertise a change of gear adds
   local whiteF = math.max(0, 1 - miss - dodge - mcrit) + mcrit * 2
   -- Natural Instinct raises the abilities' crit bonus (yellowCrit = 1 + its %)
   local yellowF = math.max(0, 1 - miss - dodge) * (1 + mcrit * p.yellowCrit)
@@ -108,6 +108,7 @@ local function Apply(sh, remove, add, p)
     ap = sh.ap + (add.ap or 0) - (remove.ap or 0) + 2 * dStr + (p.cat and dAgi or 0),
     crit = sh.crit + (add.crit or 0) - (remove.crit or 0) + dAgi / p.agiPerCrit,
     hit = sh.hit + (add.hit or 0) - (remove.hit or 0),
+    exp = (sh.exp or 0) + (add.exp or 0) - (remove.exp or 0),
     sp = sh.sp + (add.sp or 0) - (remove.sp or 0),
     spellCrit = sh.spellCrit + dInt / p.intPerCrit,
     spellHit = sh.spellHit,
@@ -171,7 +172,7 @@ function D.Context(input)
   -- this level (about 14 + 4.4 a level, a Classic-sized estimate) and its share of spell power
   local params = {
     level = level, cat = cat, agiPerCrit = agiPerCrit, intPerCrit = intPerCrit, statMult = 1,
-    dodge = 5, spellMiss = 4,
+    dodge = math.max(0, 5 - M.EquippedExpertise(equipped)), spellMiss = 4,
     meleeUptime = cat and 0.85 or (mh and 0.3 or 0),
     -- energy 10 a second, Claw 45: about 0.22 a second; the prior gives finishers a third.
     -- Ferocity makes Claw cheaper (45 - its rank's energy)
@@ -312,6 +313,7 @@ function D.Context(input)
     if (add.ap or 0) ~= 0 then bits[#bits + 1] = ("+%s AP"):format(add.ap) end
     if (add.crit or 0) ~= 0 then bits[#bits + 1] = ("+%s%% crit"):format(add.crit) end
     if (add.hit or 0) ~= 0 then bits[#bits + 1] = ("+%s%% hit"):format(add.hit) end
+    if (add.exp or 0) ~= 0 then bits[#bits + 1] = ("-%s%% dodge/parry"):format(add.exp) end
     if (add.int or 0) ~= 0 then bits[#bits + 1] = ("+%s int"):format(add.int) end
     if (add.sp or 0) ~= 0 then bits[#bits + 1] = ("+%s spell power"):format(add.sp) end
     return table.concat(bits, ", ")

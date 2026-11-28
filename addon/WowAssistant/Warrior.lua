@@ -73,7 +73,7 @@ function WR.Dps(sh, p)
   local modeled = 0
   local mcrit = math.max(0, math.min(sh.crit, 100)) / 100
   local miss = math.max(0, 5 - sh.hit) / 100
-  local dodge = p.dodge / 100
+  local dodge = math.max(0, p.dodge - (sh.exp or 0)) / 100 -- expertise a change of gear adds
   local landed = math.max(0, 1 - miss - dodge)
   local yellowF = landed * (1 + mcrit * (1 + (p.impale or 0) / 100))
   local haste = WR.Haste(sh.crit, p)
@@ -112,6 +112,7 @@ local function Apply(sh, remove, add, p)
     ap = sh.ap + (add.ap or 0) - (remove.ap or 0) + 2 * dStr,
     crit = sh.crit + (add.crit or 0) - (remove.crit or 0) + dAgi / p.agiPerCrit,
     hit = sh.hit + (add.hit or 0) - (remove.hit or 0),
+    exp = (sh.exp or 0) + (add.exp or 0) - (remove.exp or 0),
     mh = sh.mh, oh = sh.oh, shield = sh.shield,
   }
 end
@@ -156,7 +157,7 @@ function WR.Context(input)
   local hsRank = WR.HsRank(level)
 
   local params = {
-    level = level, agiPerCrit = agiPerCrit, statMult = 1, dodge = 5, ohMult = 0.5 * (1 + (tal.dualWield or 0) / 100),
+    level = level, agiPerCrit = agiPerCrit, statMult = 1, dodge = math.max(0, 5 - M.EquippedExpertise(equipped)), ohMult = 0.5 * (1 + (tal.dualWield or 0) / 100),
     twoHandSpec = tal.twoHandSpec or 0, impale = tal.impale or 0, weaponmaster = tal.weaponmaster or 0,
     bastion = tal.bastion or 0, ohHit = tal.ohHit or 0, flurry = tal.flurry or 0,
     meleeUptime = mh and (level < 10 and 0.65 or 0.85) or 0,
@@ -287,6 +288,7 @@ function WR.Context(input)
     if (add.ap or 0) ~= 0 then bits[#bits + 1] = ("+%s AP"):format(add.ap) end
     if (add.crit or 0) ~= 0 then bits[#bits + 1] = ("+%s%% crit"):format(add.crit) end
     if (add.hit or 0) ~= 0 then bits[#bits + 1] = ("+%s%% hit"):format(add.hit) end
+    if (add.exp or 0) ~= 0 then bits[#bits + 1] = ("-%s%% dodge/parry"):format(add.exp) end
     return table.concat(bits, ", ")
   end
 

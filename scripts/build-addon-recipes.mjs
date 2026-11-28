@@ -109,10 +109,14 @@ console.log(`${out}: ${recipes.length} recept, ${Object.keys(vendor).length} ker
 // and the "+1% crit" ones critstrkrtng 14, so the model's percentages are rating / 10 and / 14.
 const HIT_RATING = 10;
 const CRIT_RATING = 14;
+// Expertise: "Equip: Reduces chance to be Dodged or Parried by 1.0%." carries exprtng 10 (Supreme
+// Smasher: 15 and 1.5%, Tuskblade Halberd: 20 and 2.0%), so the model's percentage is rating / 10.
+const EXP_RATING = 10;
 const pct = (v) => Math.round(v * 100) / 100;
 const lootStats = (st) => ({
   agi: st.agi ?? 0, str: st.str ?? 0, ap: st.atkpwr ?? 0, crit: pct((st.critstrkrtng ?? 0) / CRIT_RATING),
   hit: pct((st.hitrtng ?? 0) / HIT_RATING + Math.max(st.mlehitpct ?? 0, st.rgdhitpct ?? 0)), rap: st.rgdatkpwr ?? 0,
+  exp: pct((st.exprtng ?? 0) / EXP_RATING),
   // casters (shamans): intellect, and spell power for damage (any school, or nature)
   int: st.int ?? 0, sp: (st.splpwr ?? 0) + (st.spldmg ?? 0) + (st.natsplpwr ?? 0),
   // Wands carry only dps and speed (no damage range): the average hit is dps x speed, given as
@@ -170,7 +174,7 @@ const data = [
   "  -- loot: { item, zone, name, quality, item level, required level, Wowhead slot, class, subclass, boss,",
   "  --         drop %, source, side, quest level, agi, str, ap, crit, hit, weapon min, max, speed,",
   "  --         ranged attack power, intellect, spell power, classes (\"WARRIOR,MAGE\"; \"\": any class,",
-  "  --         false: not known) }",
+  "  --         false: not known), expertise (dodge and parry chance −%) }",
   "  loot = {",
   ...loot.map((r) => {
     const s = lootStats(JSON.parse(r.stats || "{}"));
@@ -179,7 +183,7 @@ const data = [
     return `    { ${r.item_id}, ${r.zone_id}, ${lua(r.name)}, ${n(r.quality)}, ${n(r.item_level)}, ${r.req_level || 0}, ${n(r.slot)}, ` +
       `${n(r.item_class)}, ${n(r.subclass)}, ${r.boss ? lua(r.boss) : "nil"}, ${n(r.drop_pct)}, ${lua(r.source ?? "dungeon")}, ` +
       `${r.side ?? 0}, ${n(r.quest_level)}, ${s.agi}, ${s.str}, ${s.ap}, ${s.crit}, ${s.hit}, ${n(w[0])}, ${n(w[1])}, ${n(w[2])}, ${s.rap}, ${s.int}, ${s.sp}, ` +
-      `${cls == null ? "false" : lua(cls)} },`;
+      `${cls == null ? "false" : lua(cls)}, ${s.exp} },`;
   }),
   "  },",
   "  -- buffs: { id, name, source, group, { { level, label, agi, str, ap, crit, statPct }, ... } }",

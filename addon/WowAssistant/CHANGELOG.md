@@ -1,3 +1,16 @@
+## 2.37.3
+
+The auction house is scanned by itself when you open it, and Waystone shares that scan with every other addon that downloads the auction house. Your crafts show what they bring on the auction house. Shift + click an item to search for it there. Gear values hit, crit and the new expertise correctly.
+
+- **Fix: crit and hit on gear counted 10 to 14 times over.** The game gives hit and crit on items as ratings, which Waystone took for percentages. On Wowhead Forever's item pages, 14 crit rating is 1% crit and 10 hit rating is 1% hit. So "Increases your chance to parry by 1%" items such as Dreadforge Retaliator (42 attack power, 14 crit rating) were valued as if they had 14% crit, above items with 9 or 10 strength or agility. This hit auction house offers, crafted gear and what you wear. Dungeon drops were already right.
+- **Expertise counts now**: "Reduces chance to be Dodged or Parried by 1%" (10 expertise rating on Wowhead Forever, for example Spaulders of Containment or Supreme Smasher) lowers the 5% dodge in the warrior, rogue, paladin, shaman and druid damage models. It is worth about as much as 1% hit for white and yellow hits. The expertise you wear counts too, and gear lines show it as "-1% dodge/parry".
+- **The auction house scans by itself when you open it**: about 4 seconds after it opens, once the server allows a scan (every 15 minutes). Turn it off in Options → Auction house, or with `/wa ah auto off`.
+- **One rule with every addon that scans the auction house** (Auctionator, Profession Master and others). The server sends one full list every 15 minutes, for all addons together. Waystone never asks while a list is here or on its way, whoever asked for it, and reads that list instead. Every addon's request counts toward the 15 minutes. When the auction house opens, Waystone waits a few seconds, so an addon that scans on opening goes first.
+- **A "Scan the AH" button on the auction house**, left of "AH → vendor". It shows where the scan stands: downloading, reading, "Next scan: 12 min" or "Read the list". Its tooltip explains the rule. Both buttons now sit just above the auction house window's top right corner, so they no longer cover the buttons other addons put in its title bar (Auctionator, Profession Master).
+- **What your crafts bring on the auction house**: the Professions page has an "On the AH" section for each profession. Every recipe at your skill is listed, known recipes first, with the cheapest auction price, how many are listed, what one craft sells for after the 5% auction house cut (or what a merchant pays, when more), the materials for one craft and the profit.
+- **Auction house prices in item tooltips**: the cheapest price of the last full scan, and for an item you craft, what one craft brings after the cut, with the materials and the profit. Turn it off in Options or with `/wa ah tooltip off`.
+- **Shift + left click on an item** in Waystone's windows (the main window's tables, Craft & sell, Buy & resell) searches for it on the auction house at once. Away from the auction house, it puts the item's link in the chat box, as in the game's own windows.
+
 ## 2.37.2
 
 Gear suggests only what your class may use, from dungeons meant for your level. The talent calculator reads your talents in Forever, both sets with dual spec. The Plan page lists each profession once.

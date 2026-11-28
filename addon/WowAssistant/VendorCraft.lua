@@ -36,6 +36,7 @@ local function Print(msg) WA.Print(msg) end
 VC.reagents = {}
 local products = {} -- what the recipes make
 local recipes = {} -- parsed rows
+local byProduct = {} -- product id: the recipes that make it
 if R then
   for _, r in ipairs(R.recipes) do
     local reag = r[10]
@@ -46,6 +47,8 @@ if R then
     }
     for i = 1, #reag, 2 do VC.reagents[reag[i]] = true end
     products[r[4]] = true
+    byProduct[r[4]] = byProduct[r[4]] or {}
+    table.insert(byProduct[r[4]], recipes[#recipes])
     end
   end
 end
@@ -411,6 +414,75 @@ end
 -- For tests outside the game.
 function VC.Compute() Compute() return results, unpriced end
 
+---------------------------------------------------------------------------
+-- what a craft brings on the auction house (the web app's craft profits, src/profit.ts)
+---------------------------------------------------------------------------
+-- One craft's products at the cheapest price of the last full scan, less the auction house's 5%
+-- cut (AH_CUT in src/profit.ts), against the materials for one craft (cheapest listings, or a
+-- merchant when cheaper). A merchant that pays more than the auction house wins, as on the web.
+local AH_CUT = 0.05
+VC.AH_CUT = AH_CUT
+
+local function AHValue(r, prices, qty, isKnown)
+  local price = prices[r.product]
+  local made, cost = CostOf(r.reagents, 1)
+  local ahSale = price and math.floor(price * r.min * (1 - AH_CUT) + 0.5) or nil
+  local vendorEach = SellPrice(r.product)
+  local vendor = (vendorEach or 0) * r.min
+  local sale, where = ahSale, ahSale and "ah" or nil
+  if vendor > 0 and (not sale or vendor > sale) then sale, where = vendor, "vendor" end
+  cost = made == 1 and cost or nil
+  return {
+    r = r, known = isKnown, product = ItemName(r.product), price = price, listed = qty[r.product] or 0,
+    ahSale = ahSale, vendor = vendor, sale = sale, where = where, cost = cost,
+    profit = (sale and cost) and sale - cost or nil,
+  }
+end
+
+-- Every recipe of your professions at your skill: what one craft brings, known recipes first,
+-- then the best profit. Returns the list and when the scan was (nil: no full scan yet).
+function VC.AHValues()
+  local out = {}
+  if not R then return out, nil end
+  local ah = WA.char and WA.char.ah
+  local prices, qty = ah and ah.prices or {}, ah and ah.qty or {}
+  local mine = MyProfessions()
+  local known = CharDB().known
+  for _, r in ipairs(recipes) do
+    local skill = mine[r.prof]
+    if skill and r.orange <= skill then
+      out[#out + 1] = AHValue(r, prices, qty, known[r.prof] and known[r.prof][r.name] or false)
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.known ~= b.known then return a.known end
+    local x, y = a.profit, b.profit
+    if x == nil and y == nil then return a.r.spell < b.r.spell end
+    if x == nil then return false end
+    if y == nil then return true end
+    if x == y then return a.r.spell < b.r.spell end
+    return x > y
+  end)
+  return out, ah and ah.at
+end
+
+-- The recipe of yours that makes this item (known first, then the one your skill allows), or nil.
+function VC.MyRecipeFor(itemID)
+  local list = byProduct[itemID]
+  if not list then return nil end
+  local mine = MyProfessions()
+  local known = CharDB().known
+  local best, bestKnown
+  for _, r in ipairs(list) do
+    local skill = mine[r.prof]
+    local isKnown = known[r.prof] and known[r.prof][r.name] or false
+    if skill and (isKnown or r.orange <= skill) and (not best or (isKnown and not bestKnown)) then
+      best, bestKnown = r, isKnown
+    end
+  end
+  return best, bestKnown
+end
+
 -- Recipes you know, read whenever a profession window is open.
 local function ScanKnown()
   local name, rank
@@ -720,7 +792,10 @@ local function Build(f)
       t:SetWordWrap(false)
       row.cells[k] = t
     end
-    row:SetScript("OnClick", function(b) if b.res then f.sel = b.res.r.spell VC.Refresh() end end)
+    row:SetScript("OnClick", function(b, button)
+      if b.res and WA.ItemClick(b.res.r.product, button) then return end -- shift: search the product on the AH
+      if b.res then f.sel = b.res.r.spell VC.Refresh() end
+    end)
     f.rows[i] = row
     return row
   end
@@ -980,3 +1055,61 @@ for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "TRADE_SKILL_
 end
 
 WA.Command("vendor", function() VC.Toggle() end, L"/wa vendor – AH → vendor, Craft & sell: what is worth crafting for a merchant")
+
+---------------------------------------------------------------------------
+-- the item tooltip: the auction house price of the last full scan, and for what you craft,
+-- what one craft brings after the cut (/wa ah tooltip on | off)
+---------------------------------------------------------------------------
+local function Ago(t)
+  local m = math.floor((time() - t) / 60)
+  if m < 60 then return (L"%d min ago"):format(m) end
+  return (L"%d h ago"):format(math.floor(m / 60))
+end
+
+function VC.TooltipLines(itemID)
+  local lines = {}
+  if not itemID or (WA.db and WA.db.ahTooltip == false) then return lines end
+  local ah = WA.char and WA.char.ah
+  local prices = ah and ah.prices or {}
+  local price = prices[itemID]
+  if price then
+    lines[#lines + 1] = (L"AH: %s each (%d listed, %s)"):format(Short(price), (ah.qty and ah.qty[itemID]) or 0, Ago(ah.at or time()))
+  end
+  local r = R and VC.MyRecipeFor(itemID)
+  if r then
+    local v = AHValue(r, prices, ah and ah.qty or {}, true)
+    if v.sale then
+      local text = (r.min > 1 and L"Your craft (%d): " or L"Your craft: "):format(r.min)
+      text = text .. (v.where == "vendor" and L"a merchant pays %s" or L"%s after the 5%% cut"):format(Short(v.sale))
+      if v.cost then text = text .. (L", materials %s, profit %s"):format(Short(v.cost), Signed(v.profit)) end
+      lines[#lines + 1] = text
+    elseif ah then
+      lines[#lines + 1] = L"Your craft: not on the auction house in the last scan"
+    end
+  end
+  return lines
+end
+
+local function OnTooltipItem(tooltip, id)
+  if not id or not tooltip or not tooltip.AddLine then return end
+  local ok, lines = pcall(VC.TooltipLines, id)
+  if not ok or #lines == 0 then return end
+  for i, text in ipairs(lines) do
+    tooltip:AddLine((i == 1 and "|cff8fc8ffWaystone|r " or "") .. text, 0.85, 0.85, 0.85)
+  end
+  if tooltip.Show then tooltip:Show() end
+end
+
+if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
+  TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+    if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
+    OnTooltipItem(tooltip, type(data) == "table" and tonumber(data.id) or nil)
+  end)
+elseif GameTooltip and GameTooltip.HookScript then
+  for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
+    pcall(tip.HookScript, tip, "OnTooltipSetItem", function(self)
+      local _, link = self:GetItem()
+      OnTooltipItem(self, link and tonumber(link:match("item:(%d+)")))
+    end)
+  end
+end

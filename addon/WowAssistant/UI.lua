@@ -478,7 +478,11 @@ local function DrawTable(child, b, x, y, w, detail)
     if r.selected then Tint(row.bg, "accent", 0.16) row.bg:Show()
     else Tint(row.bg, "hover", 0.035) row.bg:SetShown(n % 2 == 0) end
     row.itemId, row.tip = r.itemId, r.tip
-    row:SetScript("OnClick", r.onClick)
+    local onClick = r.onClick
+    row:SetScript("OnClick", function(self, button, ...)
+      if self.itemId and WA.ItemClick(self.itemId, button) then return end -- shift: search it on the AH
+      if onClick then return onClick(self, button, ...) end
+    end)
     local cells = r.cells or r
     local px = 0
     for k, v in ipairs(vis) do
@@ -2219,7 +2223,47 @@ function UI.pages.prof()
       cols = { { L"Materials", 0, flex = true }, { L"Need", 56, "RIGHT" }, { L"Total", 92, "RIGHT" }, { L"Have", 64, "RIGHT", extra = true },
       { L"Unit price", 92, "RIGHT", extra = true }, { L"Source", 96, extra = true } }, rows = shop, limit = 12 } } }, false, #shop)
   end
+  for _, b in ipairs(UI.ProfAHSections()) do out[#out + 1] = b end
   UI.status = (L"Prices: %s"):format(market and market.at and (L"AH scan " .. date(L"%m/%d %H:%M", market.at)) or (L"no AH scan (/wa ah)"))
+  return out
+end
+
+-- What your crafts bring on the auction house: one section per profession, from the last full
+-- scan (VendorCraft.lua VC.AHValues: the cheapest price less the 5% cut, against the materials).
+function UI.ProfAHSections()
+  local out = {}
+  if not (WA.VC and WA.VC.AHValues) then return out end
+  local list, at = WA.VC.AHValues()
+  if #list == 0 then return out end
+  local names = {}
+  for _, p in ipairs(G.Professions()) do names[p.id] = p.name end
+  local groups, order = {}, {}
+  for _, v in ipairs(list) do
+    local id = v.r.prof
+    if not groups[id] then groups[id] = {} order[#order + 1] = id end
+    table.insert(groups[id], v)
+  end
+  local where = at and (L"Cheapest price of the full AH scan of %s, less the 5%% auction house cut; materials for one craft at the cheapest listings or a merchant. Known recipes first."):format(date(L"%m/%d %H:%M", at))
+    or L"No full AH scan yet: open the auction house (Waystone scans by itself, see Options) or press \"Scan the AH\" there."
+  for _, id in ipairs(order) do
+    local rows = {}
+    for _, v in ipairs(groups[id]) do
+      local name = v.product .. (v.r.min > 1 and (" ×" .. v.r.min) or "")
+      if not v.known then name = name .. Muted(L" (not known)") end
+      local sale = v.sale and (Money(v.sale) .. (v.where == "vendor" and Muted(L" vendor") or "")) or Muted(L"not listed")
+      rows[#rows + 1] = { cells = {
+        Cell(name, v.product), Cell(v.price and Money(v.price) or Muted("–"), v.price or 0),
+        Cell(v.listed > 0 and v.listed or "", v.listed), Cell(sale, v.sale or 0),
+        Cell(v.cost and Money(v.cost) or Muted(L"no price"), v.cost or 0),
+        Cell(v.profit and (v.profit >= 0 and Color(HEX.good, "+" .. Money(v.profit)) or Money(v.profit)) or Muted("–"), v.profit or -1e12),
+      }, itemId = v.r.product, tip = v.r.name }
+    end
+    out[#out + 1] = Section("prof.ah." .. id, (L"On the AH – %s"):format(names[id] or tostring(id)), {
+      { p = where, muted = true },
+      { table = { id = "prof.ah." .. id, cols = { { L"Item", 0, flex = true }, { L"AH each", 92, "RIGHT" }, { L"Listed", 56, "RIGHT", extra = true },
+        { L"One craft sells", 110, "RIGHT" }, { L"Materials", 92, "RIGHT" }, { L"Profit", 92, "RIGHT" } }, rows = rows, limit = 12 } },
+    }, false, #rows)
+  end
   return out
 end
 

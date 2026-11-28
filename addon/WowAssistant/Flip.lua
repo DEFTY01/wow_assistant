@@ -818,7 +818,8 @@ local function Build(f)
       t:SetWordWrap(false)
       row.cells[k] = t
     end
-    row:SetScript("OnClick", function(b)
+    row:SetScript("OnClick", function(b, button)
+      if b.data and WA.ItemClick(b.data.id, button) then return end -- shift: search it on the AH
       if not b.data or Busy() and state.phase ~= "confirm" then return end
       F.Cancel()
       selected = b.data.id
