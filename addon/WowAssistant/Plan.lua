@@ -594,6 +594,7 @@ function P.Build(input)
       source = source, group = s.slot, title = item.name, quality = item.quality, itemId = item.itemId,
       detail = table.concat(bits, " · "), where = where, cost = cost, gain = s.gain, gainPct = s.gain / baseline * 100,
       estimated = false, warning = ctx.weaponWarning(item.itemClass, item.subclass),
+      itemClass = item.itemClass, sub = item.subclass, ilvl = item.itemLevel, atLevel = item.reqLevel,
     }
   end
 
@@ -677,6 +678,7 @@ function P.Build(input)
         detail = table.concat(bits, " · "),
         where = (r[10] or "quest") .. " · " .. (r.zone or "?") .. (r[14] and ((L", from level %d"):format(r[14])) or ""),
         cost = 0, gain = s.gain, gainPct = s.gain / baseline * 100, estimated = false, warning = ctx.weaponWarning(cls, sub),
+        itemClass = cls, sub = sub, ilvl = r[5], atLevel = r[6],
       }
       local cur = questBest[o.title]
       if not cur then questOrder[#questOrder + 1] = o.title end
@@ -685,6 +687,8 @@ function P.Build(input)
   end
   local quests = {}
   for _, t in ipairs(questOrder) do quests[#quests + 1] = questBest[t] end
+  -- the armor type first: lighter armor only when clearly stronger (M.ArmorFilter)
+  M.ArmorFilter(ctx, { all, soon, free, quests })
   M.Stable(quests, function(a, b) return a.gain > b.gain end)
   while #quests > 8 do table.remove(quests) end
 

@@ -60,6 +60,9 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
 - **Gear**: what is worth replacing and which dungeon or quest drops the upgrade, scored with your
   class's damage model. Only what your class may use, from dungeons meant for your level; a weapon
   type you have not learned yet comes with the weapon master who teaches it.
+- **The armor type you wear comes first**: mail for a shaman from level 40, plate for a warrior, and
+  so on. A lighter piece shows only when it is clearly stronger (8 item levels, as GearQuest Forever
+  ranks it).
 - **Enchants** that suit your role, for every class.
 
 ### AH → vendor: gold from merchants
@@ -106,8 +109,16 @@ The lists show as many rows as fit the window, with a scroll bar.
 - **Best pet for your level** and a searchable **bestiary** of every tameable beast.
 
 ### Session bar
-A compact bar with this session's playtime, XP and gold per hour, goals, the best farm zones and
-your history.
+A compact bar with this session's playtime, XP and gold per hour and your goals. Open it for this
+session's loot by the mob that dropped it and the best drop; `/wa sbar detail on` shows every number.
+
+### Farming
+- **A loot log**: which mob, chest or node dropped what, where, and how much coin.
+- **The Farming page** (`/wa loot`): gold farmed per hour, every item that dropped (merchant and AH
+  price, where it dropped most, from what), every zone's coin, loot and XP per hour, and the last
+  loot windows.
+- **Group loot as floating text**: in a party or raid, who looted what rises on the screen, the name
+  in its class color (`/wa lootfeed`).
 
 ### Chronicle
 A journal of your character's milestones week by week, with an optional weekly guild list.
@@ -115,7 +126,8 @@ A journal of your character's milestones week by week, with an optional weekly g
 ### Options
 Everything a command switches is in the **Options** window too (`/wa options`, the gear on the main
 window, Ctrl-click on the minimap button, or Waystone in the game's AddOns settings): language,
-window style, the minimap button, the combat log, the session bar and its goals, Chronicle sharing,
+window style, the minimap button, the combat log, the session bar and its goals, the group loot text,
+Chronicle sharing,
 the auction house scan and tooltip prices, and the tools. Each control's tooltip names its command.
 
 ### Also
@@ -135,7 +147,7 @@ the auction house scan and tooltip prices, and the tools. Each control's tooltip
 |---|---|
 | `/wa` or `/waystone` | Main window |
 | `/wa options` | Options: every setting in one window |
-| `/wa plan`, `/wa combat`, `/wa gear`, `/wa prof`, `/wa pet` | Open one page |
+| `/wa plan`, `/wa combat`, `/wa gear`, `/wa prof`, `/wa pet`, `/wa loot` | Open one page |
 | `/wa talents` | Talent calculator |
 | `/wa vendor` | AH → vendor, Craft & sell: what to craft for a merchant |
 | `/wa flip` | AH → vendor, Buy & resell: auctions below the merchant price |
@@ -143,7 +155,8 @@ the auction house scan and tooltip prices, and the tools. Each control's tooltip
 | `/wa ah auto on \| off` | Scan when the auction house opens |
 | `/wa ah tooltip on \| off` | Auction house prices in item tooltips |
 | `/wa log` | Combat log on or off |
-| `/wa sbar ...` | Session bar: goal, advice, zones, summary, history, lock, scale, hide, show |
+| `/wa sbar ...` | Session bar: goal, advice, zones, summary, history, lock, scale, hide, show, detail |
+| `/wa lootfeed on \| off` | Who in your group looted what, as floating text (also: self, quality, test, move) |
 | `/wa azc ...` | Chronicle: share on or off, sync, week |
 | `/wa lang en \| hu` | Interface language |
 | `/wa minimap show \| hide \| icon` | Minimap button |

@@ -18,6 +18,7 @@ local ICONS = {
   goal  = "Interface\\Icons\\INV_Misc_Note_01",
   zone  = "Interface\\Icons\\INV_Misc_Map_01",
   trend = "Interface\\Icons\\INV_Misc_Spyglass_03",
+  loot  = "Interface\\Icons\\INV_Misc_Bag_10",
 }
 local ARROW_DOWN = "Interface\\Buttons\\Arrow-Down-Up"
 local ARROW_UP   = "Interface\\Buttons\\Arrow-Up-Up"
@@ -902,6 +903,84 @@ local function BuildRows(full)
   return rows
 end
 
+-- The compact view (2.38.0, the default): the numbers you play by, one line each, and in the
+-- expanded panel this session's loot by mob. The accounting, the zone table, the comparison and
+-- the advice are on the Farming page (/wa loot); /sbar detail on brings back the full list here.
+local function BuildCompactRows(expanded)
+  local rows = {}
+  local function header(t, r) rows[#rows + 1] = { t, r or "", "h" } end
+  local function add(l, r) rows[#rows + 1] = { l, r or "" } end
+  local function note(t) rows[#rows + 1] = { t, "", "n" } end
+  local now = time()
+  local a = session.active
+  header(Icon(ICONS.clock) .. " Session: " .. FmtTime(now - session.start),
+    IsActive(now) and (L"active %s"):format(FmtTime(a)) or L"|cff888888AFK, idle|r")
+
+  if not IsMaxed() then
+    local cur, max = UnitXP("player"), UnitXPMax("player")
+    local rph = Rate(session.xp, a, 60) or 0
+    add(Icon(ICONS.xp) .. L" XP / hour", Abbrev(rph) .. Trend(Rate(session.xp, a, MIN_RATE_ACTIVE), hist.avgXph))
+    if rph > 0 and max > 0 then
+      add(L"   next level in", ("~%s  (%d%%)"):format(FmtTime((max - cur) / rph * 3600), math.floor(cur / max * 100)))
+    end
+    local rested = Rested()
+    if rested > 0 and max > 0 then add(L"   rested XP", (L"%d%% of a level"):format(Pct(rested, max))) end
+  end
+
+  -- gold: the bar's number (net per hour) first, then what the farming itself brought
+  local inc, exp = Sum(session.income), Sum(session.expense)
+  add(Icon(ICONS.gold) .. L" Gold / hour", Money(Rate(inc - exp, a, 60) or 0, true) .. Trend(Rate(inc - exp, a, MIN_RATE_ACTIVE), hist.avgGph))
+  add(L"   net this session", Money(inc - exp, true))
+  local coin, items = session.income.loot or 0, session.lootItems + session.lootLuck
+  if coin + items > 0 then add(L"   looted", (L"%s coin + %s items"):format(Money(coin), Money(items))) end
+  if session.kills > 0 then
+    add(L"   kills", (L"%d · %s each"):format(session.kills, Money(Farm(session) / session.kills)))
+  end
+
+  -- goals and bags, only when there is something to say
+  local gst, lst = GoalStatus("gold"), GoalStatus("level")
+  local function goal(label, st)
+    if not st then return end
+    local r = st.done and L"|cff3cff3cdone!|r" or (("%d%%"):format(math.floor(st.progress * 100))
+      .. (st.eta and (" · ~" .. FmtTime(st.eta)) or "") .. (st.late and L" |cffff4040(slow)|r" or ""))
+    add(label, r)
+  end
+  goal(gst and (Icon(ICONS.goal) .. " " .. L"Gold: " .. Money(gst.goal.target)), gst)
+  goal(lst and (Icon(ICONS.goal) .. " " .. L"Level: " .. lst.goal.target), lst)
+  if bags.total > 0 and bags.free <= BAG_WARN then
+    local col = bags.free <= 3 and "|cffff4040" or "|cffffd100"
+    add(Icon(ICONS.bag) .. L" Free bag slots", ("%s%d|r"):format(col, bags.free)
+      .. (bags.junk > 0 and (L" · grey %s"):format(Money(bags.junk)) or ""))
+  end
+
+  -- this session's loot by mob, as a loot window shows it (Loot.lua)
+  local LT = WA.Loot
+  local sess = expanded and LT and LT.Sess and LT.Sess()
+  if sess and sess.n > 0 then
+    local mobs = LT.Mobs(sess.mobs)
+    local total = 0
+    for _, m in ipairs(mobs) do total = total + m.coin + m.value end
+    header(Icon(ICONS.loot) .. L" Loot this session", Money(total))
+    for i = 1, math.min(3, #mobs) do
+      local m = mobs[i]
+      add(m.name .. (" |cff888888×%d|r"):format(m.n), Money(m.coin + m.value))
+      local list = {}
+      for id, qty in pairs(m.items) do list[#list + 1] = { id = id, qty = qty, v = LT.Price(id) * qty } end
+      table.sort(list, function(x, y) if x.v ~= y.v then return x.v > y.v end return x.qty > y.qty end)
+      local parts = {}
+      for k = 1, math.min(3, #list) do
+        parts[#parts + 1] = LT.Link(list[k].id) .. (list[k].qty > 1 and (" ×" .. list[k].qty) or "")
+      end
+      if #list > 3 then parts[#parts + 1] = (L"+%d more"):format(#list - 3) end
+      if #parts > 0 then note("   " .. table.concat(parts, ", ")) end
+    end
+    if #mobs > 3 then note((L"   … and %d more sources"):format(#mobs - 3)) end
+    local best = LT.Items(sess.items)[1]
+    if best and (best.q or 0) >= LUCK_QUALITY then add(L"Best drop", LT.Link(best.id) .. "  " .. Money(best.value)) end
+  end
+  return rows
+end
+
 ---------------------------------------------------------------------------
 -- UI: sáv
 ---------------------------------------------------------------------------
@@ -1024,6 +1103,14 @@ panel:SetBackdropBorderColor(0, 0, 0, 0.9)
 panel:Hide()
 panel.rows, panel.notes = {}, {}
 panel.spark = CreateSpark(panel)
+-- the way to the rest: the Farming page (loot log, mobs, items, zones, income and spending)
+panel.more = CreateFrame("Button", nil, panel)
+panel.more:SetHeight(16)
+panel.more.text = panel.more:CreateFontString(nil, "OVERLAY", "WowAssistantFontNormalSmall")
+panel.more.text:SetPoint("LEFT", 0, 0)
+panel.more:SetScript("OnClick", function() if WA.UI and WA.UI.Show then WA.UI.Show("farm") end end)
+panel.more:SetScript("OnEnter", function(self) self.text:SetAlpha(0.7) end)
+panel.more:SetScript("OnLeave", function(self) self.text:SetAlpha(1) end)
 
 local ROW_H = 14
 
@@ -1039,7 +1126,7 @@ end
 
 local function UpdatePanel()
   if not panel:IsShown() or not session then return end
-  local rows = BuildRows(true)
+  local rows = db.detail and BuildRows(true) or BuildCompactRows(true)
   local width = SPARK_WIDTH
   local items, nr, nn = {}, 0, 0
   for _, r in ipairs(rows) do
@@ -1096,6 +1183,11 @@ local function UpdatePanel()
   panel.spark:SetPoint("TOPLEFT", 0, -(y + 2))
   UpdateSpark(panel.spark)
   y = y + 2 + SPARK_HEIGHT
+  panel.more.text:SetText(L"Details: loot log, mobs, zones (/wa loot)")
+  panel.more:SetWidth(math.min(width - 30, panel.more.text:GetStringWidth() + 4))
+  panel.more:ClearAllPoints()
+  panel.more:SetPoint("TOPLEFT", 8, -(y + 2))
+  y = y + 18
   panel:SetSize(width, y + 14) -- room for the grip in the corner
   AnchorPanel()
 end
@@ -1159,7 +1251,7 @@ toggle:SetScript("OnClick", function() SetExpanded(not panel:IsShown()) end)
 local function ShowTooltip()
   if panel:IsShown() or not session then return end
   GameTooltip:SetOwner(bar, "ANCHOR_BOTTOM")
-  for _, r in ipairs(BuildRows(false)) do
+  for _, r in ipairs(db.detail and BuildRows(false) or BuildCompactRows(false)) do
     if r[3] == "h" then
       GameTooltip:AddLine(WA.Fix(r[1]), 1, 0.82, 0)
     elseif r[3] == "n" then
@@ -1490,6 +1582,9 @@ function H.CHAT_MSG_COMBAT_XP_GAIN(msg)
       if n then
         session.xpSrc.kill = session.xpSrc.kill + n
         session.kills = session.kills + 1
+        -- the mob's name, for a corpse the loot log cannot name otherwise (Loot.lua)
+        local name = kp.d == 1 and b or a
+        if type(name) == "string" and name ~= "" then WA.lastKill = { name = name, t = time() } end
         local z = Zone(session, ZoneName())
         z.kills = (z.kills or 0) + 1
         Touch()
@@ -1696,6 +1791,10 @@ local function SessionCommand(msg)
     end
   elseif cmd == "summary" or cmd == "osszegzes" then
     PrintSummary(session, L"Session summary")
+  elseif cmd == "detail" then
+    db.detail = arg == "on" or nil
+    Print(L"detailed dropdown: " .. (db.detail and (L"on") or (L"off")))
+    Safe("panel", UpdatePanel)
   elseif cmd == "autosummary" then
     db.summary = arg ~= "off"
     Print(L"login summary: " .. (db.summary and (L"on") or (L"off")))
@@ -1721,12 +1820,27 @@ local function SessionCommand(msg)
     end
   else
     Print("/sbar goal | advice | zones | summary | history | reset")
-    Print("/sbar lock | unlock | scale 0.5-2 | hide | show | autosummary on|off")
+    Print("/sbar lock | unlock | scale 0.5-2 | hide | show | autosummary on|off | detail on|off")
   end
 end
-WA.Session = { Command = SessionCommand }
+-- For the Farming page (UI.lua): this session, the zones of every session and the history's rates.
+local function Data()
+  if not session then return nil end
+  local zones = {}
+  for name, z in pairs(AllZones()) do
+    zones[#zones + 1] = { name = name, active = z.active, kills = z.kills, inc = z.inc, items = z.items,
+      luck = z.luck, luckN = z.luckN, xp = z.xp, farm = ZoneFarm(z) }
+  end
+  table.sort(zones, function(x, y) return x.active > y.active end)
+  local cats = {}
+  for _, c in ipairs(CAT_ORDER) do cats[#cats + 1] = { key = c, name = CATS[c], inc = session.income[c] or 0, exp = session.expense[c] or 0 } end
+  return { session = session, hist = hist, zones = zones, cats = cats, farm = Farm(session), maxed = IsMaxed(),
+    net = Net(session), here = ZoneName(), Rate = Rate, minRate = MIN_RATE_ACTIVE,
+    advice = GoldAdvice(), levelAdvice = not IsMaxed() and LevelAdvice() or nil }
+end
+WA.Session = { Command = SessionCommand, Data = Data, Rows = BuildCompactRows, FullRows = BuildRows }
 WA.SessionState = function() return session, charDB end
-WA.Command("sbar", SessionCommand, L"/wa sbar goal | advice | zones | summary | history | reset | lock | unlock | scale | hide | show (formerly /sbar)")
+WA.Command("sbar", SessionCommand, L"/wa sbar goal | advice | zones | summary | history | reset | lock | unlock | scale | hide | show | detail (formerly /sbar)")
 SLASH_SESSIONBAR1 = "/sbar"
 SLASH_SESSIONBAR2 = "/sessionbar"
 SlashCmdList.SESSIONBAR = SessionCommand

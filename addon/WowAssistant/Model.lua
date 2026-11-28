@@ -299,6 +299,77 @@ function M.UsableSub(class, itemClass, sub, level)
   return false
 end
 
+-- The armor type a class wears at its level: the heaviest it can (1 cloth, 2 leather, 3 mail,
+-- 4 plate; mail and plate from the mailFrom / plateFrom levels above). In the armor slots a
+-- lighter piece is only an upgrade when it is clearly stronger: ARMOR_MARGIN item levels above
+-- the best piece of the right type for that slot, worn or on the same list. More armor comes
+-- first, as GearQuest Forever ranks it (its rule and its margin of 8 item levels); the damage
+-- models alone would trade a shaman's mail for cloth with a little more spell power.
+M.ARMOR_SLOTS = { HEAD = true, SHOULDER = true, CHEST = true, WRIST = true, HANDS = true, WAIST = true, LEGS = true, FEET = true }
+M.ARMOR_MARGIN = 8
+M.ARMOR_NAMES = { [1] = "Cloth", [2] = "Leather", [3] = "Mail", [4] = "Plate" }
+function M.BestArmor(class, level)
+  for sub = 4, 2, -1 do
+    if M.UsableSub(class, 4, sub, level) then return sub end
+  end
+  return 1
+end
+-- The type it should be when this piece is lighter than that (nil: the right type, or not body armor).
+function M.ArmorBelow(class, level, itemClass, sub, slot)
+  if itemClass ~= 4 or not M.ARMOR_SLOTS[slot] or not M.ARMOR_NAMES[sub] then return nil end
+  local best = M.BestArmor(class, level)
+  if sub < best then return best end
+  return nil
+end
+
+-- Leaves lighter armor out of upgrade lists (in place). Each entry: the slot (x.group or x.slot),
+-- x.itemClass, x.sub, x.ilvl and x.atLevel (the level it is worn from). The worn piece counts
+-- when it is the right type (ctx.equipped[slot].ilvl). A lighter piece that stays (nothing of the
+-- right type to compare with, or ARMOR_MARGIN item levels above it) says so in x.warning.
+function M.ArmorFilter(ctx, lists)
+  local class, level = ctx.class, ctx.level or 1
+  local function SlotOf(x) return x.group or x.slot end
+  local function Right(x, at)
+    return x.itemClass == 4 and M.ARMOR_NAMES[x.sub] and M.ARMOR_SLOTS[SlotOf(x)]
+      and not M.ArmorBelow(class, at, 4, x.sub, SlotOf(x))
+  end
+  local ref = {}
+  for slot, eq in pairs(ctx.equipped or {}) do
+    local it = type(eq) == "table" and eq.item
+    if it and M.ARMOR_SLOTS[slot] and it.classID == 4 and M.ARMOR_NAMES[eq.sub] and eq.ilvl
+      and not M.ArmorBelow(class, level, 4, eq.sub, slot) then
+      ref[slot] = math.max(ref[slot] or 0, eq.ilvl)
+    end
+  end
+  for _, list in ipairs(lists) do
+    for _, x in ipairs(list) do
+      if x.ilvl and Right(x, math.max(level, x.atLevel or 0)) then
+        ref[SlotOf(x)] = math.max(ref[SlotOf(x)] or 0, x.ilvl)
+      end
+    end
+  end
+  for _, list in ipairs(lists) do
+    local keep = {}
+    for _, x in ipairs(list) do
+      local slot = SlotOf(x)
+      local should = M.ArmorBelow(class, math.max(level, x.atLevel or 0), x.itemClass, x.sub, slot)
+      local r = should and ref[slot]
+      if not should then
+        keep[#keep + 1] = x
+      elseif not r or (x.ilvl or 0) >= r + M.ARMOR_MARGIN then
+        local note = r and (L"%s, lighter than the %s you can wear, but %d item levels above the best %s for this slot")
+            :format(L(M.ARMOR_NAMES[x.sub]), L(M.ARMOR_NAMES[should]), (x.ilvl or 0) - r, L(M.ARMOR_NAMES[should]))
+          or (L"%s, lighter than the %s you can wear: nothing of that type for this slot here")
+            :format(L(M.ARMOR_NAMES[x.sub]), L(M.ARMOR_NAMES[should]))
+        x.warning = (x.warning and (x.warning .. "\n") or "") .. note
+        keep[#keep + 1] = x
+      end
+    end
+    for i = #list, 1, -1 do list[i] = nil end
+    for i, x in ipairs(keep) do list[i] = x end
+  end
+end
+
 local WEAPON_NAMES = { [0] = "Axe", [1] = "2H Axe", [2] = "Bow", [3] = "Gun", [4] = "Mace", [5] = "2H Mace", [6] = "Polearm", [7] = "Sword",
   [8] = "2H Sword", [10] = "Staff", [13] = "Fist", [15] = "Dagger", [16] = "Thrown", [18] = "Crossbow", [19] = "Wand" }
 M.WEAPON_NAMES = WEAPON_NAMES
@@ -874,9 +945,12 @@ function M.GearReport(ctx, lookahead, D)
         usableNow = from[r] <= level and ctx.usableAt(cls, sub, level),
         detail = ctx.describe(add, sub), warning = ctx.weaponWarning(cls, sub),
         untrained = ctx.weaponUntrained and ctx.weaponUntrained(cls, sub) or nil,
+        itemClass = cls, sub = sub, ilvl = r[5], atLevel = from[r],
       }
     end
   end
+  -- the armor type first: lighter armor only when clearly stronger
+  M.ArmorFilter(ctx, { upgrades })
   Stable(upgrades, function(a, b) return a.gain > b.gain end)
 
   local usable = {}

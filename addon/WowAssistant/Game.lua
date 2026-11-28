@@ -99,7 +99,9 @@ function G.Equipped()
       end
       -- the enchant on it: the second field of the item link (item:id:enchant:...), 0 or empty when none
       local enchant = tonumber(link:match("item:%d+:(%d*)") or "")
-      equipped[s[1]] = { id = id, name = (GetItemInfo(link)) or link:match("%[(.-)%]") or ("Item #" .. tostring(id)),
+      local name, _, _, ilvl = GetItemInfo(link)
+      -- ilvl: lighter armor is compared with the worn piece of the right type (M.ArmorFilter)
+      equipped[s[1]] = { id = id, name = name or link:match("%[(.-)%]") or ("Item #" .. tostring(id)), ilvl = ilvl,
         stats = G.WithExpertise(M.GameStats(st, dmg), link),
         link = link, sub = sub, item = { classID = classID, sub = sub, equipLoc = equipLoc },
         enchant = enchant and enchant > 0 and enchant or nil }

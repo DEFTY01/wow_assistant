@@ -231,6 +231,34 @@ local function Chronicle(c)
   })
 end
 
+-- The group loot feed (Loot.lua): who in the party looted what, as floating text.
+local function LootFeedDB() return WA.db.lootfeed or {} end
+local function GroupLoot(c)
+  Section(c, L"Group loot")
+  CheckRow(c, L"Show who looted what as floating text",
+    function() return not LootFeedDB().off end,
+    function(on) Run("lootfeed " .. (on and "on" or "off")) end,
+    L"In a party or raid, each item a member loots rises on the screen, the name in its class color.",
+    "/wa lootfeed on | off")
+  CheckRow(c, L"Your own loot too",
+    function() return LootFeedDB().self end,
+    function(on) Run("lootfeed self " .. (on and "on" or "off")) end,
+    L"Also the items you loot yourself.", "/wa lootfeed self on | off")
+  DropRow(c, L"From quality", 150, function()
+      local t = {}
+      for q = 0, 4 do t[#t + 1] = { q, WA.Loot.QualityName(q) } end
+      return t
+    end,
+    function() return LootFeedDB().quality or 1 end,
+    function(v) Run("lootfeed quality " .. tostring(v)) end,
+    L"Items below this quality are not shown.", "/wa lootfeed quality 0-4")
+  ButtonRow(c, nil, {
+    { L"Test", function() Run("lootfeed test") end, L"Two example lines where the feed shows.", "/wa lootfeed test" },
+    { L"Move", function() Run("lootfeed move") end, L"Shows the feed's box to drag; click again to lock it.", "/wa lootfeed move" },
+    { L"Farming page", function() Run("loot") end, L"What you looted, where and from what.", "/wa loot" },
+  })
+end
+
 local function SessionBar(c)
   Section(c, L"Session bar")
   CheckRow(c, L"Show the session bar",
@@ -245,6 +273,11 @@ local function SessionBar(c)
     function() return SessionDB().summary ~= false end,
     function(on) Run("sbar autosummary " .. (on and "on" or "off")) end,
     L"The last session's summary when you log in.", "/wa sbar autosummary on | off")
+  CheckRow(c, L"Detailed dropdown",
+    function() return SessionDB().detail end,
+    function(on) Run("sbar detail " .. (on and "on" or "off")) end,
+    L"The expanded bar lists every number, as before 2.38.0. Off: the numbers you play by and this session's loot by mob; the rest is on the Farming page.",
+    "/wa sbar detail on | off")
 
   -- scale: 0.5 to 2 in steps of 0.1
   Label(c, L"Scale")
@@ -380,6 +413,8 @@ local function Build()
   General(left)
   left.y = left.y - 8
   Chronicle(left)
+  left.y = left.y - 8
+  GroupLoot(left)
   local right = Column(child)
   SessionBar(right)
   right.y = right.y - 8

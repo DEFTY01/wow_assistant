@@ -84,6 +84,7 @@ local PAGES = WA.LR {
   { "pet", "Pet", "Interface\\Icons\\Ability_Hunter_BeastTaming", class = "HUNTER" },
   { "prof", L"Professions", "Interface\\Icons\\Trade_Engineering" },
   { "talent", L"Talents", "Interface\\Icons\\Ability_Marksmanship" },
+  { "farm", L"Farming", "Interface\\Icons\\INV_Misc_Coin_01" },
 }
 local WINDOWS = WA.LR {
   { L"AH → vendor", "Interface\\Icons\\INV_Misc_Coin_02", function() if WA.Vendor then WA.Vendor.Toggle() end end },
@@ -952,6 +953,7 @@ end
 
 function UI.Show(tab)
   frame = frame or Build()
+  if tab == "farm" then UI.cache.farm = nil end -- the loot log moves on while the window is closed
   if tab and tab ~= UI.tab then
     UI.tab = tab
     frame.scroll.ScrollTo(0)
@@ -2495,6 +2497,169 @@ function UI.pages.talent()
   return out
 end
 
+
+---------------------------------------------------------------------------
+-- Farming (2.38.0): what the session bar and the loot log (Loot.lua) collected. Per zone the
+-- coin and the merchant price of the loot over every saved session; the mobs and objects that
+-- dropped it and what they dropped (the loot log, from 2.38.0 on); the last loot windows; this
+-- session's income and spending; the earlier sessions' rates and the advice. The session bar's
+-- dropdown keeps only the numbers you play by.
+---------------------------------------------------------------------------
+local function Dur(sec)
+  sec = math.floor(sec or 0)
+  local h, m = math.floor(sec / 3600), math.floor(sec % 3600 / 60)
+  if h > 0 then return ("%dh %02dm"):format(h, m) end
+  return ("%dm"):format(m)
+end
+local function Short(n)
+  n = n or 0
+  if n >= 1e6 then return ("%.1fM"):format(n / 1e6) end
+  if n >= 1e4 then return ("%.1fk"):format(n / 1e3) end
+  return tostring(math.floor(n + 0.5))
+end
+
+local function SourceRows(LT, list)
+  local rows = {}
+  for _, m in ipairs(list) do
+    local total = m.coin + m.value
+    local best = m.best and (LT.Link(m.best) .. Muted("  " .. Money(m.bestValue))) or ""
+    local parts = {}
+    for id, qty in pairs(m.items) do parts[#parts + 1] = { id = id, qty = qty } end
+    table.sort(parts, function(x, y) return x.qty > y.qty end)
+    local tip = {}
+    for i = 1, math.min(12, #parts) do tip[#tip + 1] = parts[i].qty .. "× " .. LT.Link(parts[i].id) end
+    rows[#rows + 1] = { cells = {
+      Cell(m.name .. (m.guess and Muted(L" (name from the kill)") or ""), m.name), Cell(m.zone or "", m.zone or ""),
+      Cell(m.n, m.n), Cell(Money(m.coin), m.coin), Cell(Money(m.value), m.value), Cell(Money(total), total),
+      Cell(m.n > 0 and Money(total / m.n) or "", m.n > 0 and total / m.n or 0), best },
+      tip = table.concat(tip, "\n") }
+  end
+  return rows
+end
+local SOURCE_COLS = WA.LR { { L"Source", 0, flex = true }, { L"Zone", 130, extra = true }, { L"Looted", 56, "RIGHT" },
+  { L"Coin", 84, "RIGHT" }, { L"Items", 84, "RIGHT" }, { L"Total", 84, "RIGHT" }, { L"Each", 76, "RIGHT", extra = true },
+  { L"Best drop", 190, extra = true } }
+
+function UI.pages.farm()
+  local out = {}
+  UI.head.farm = { L"Farming", L"What you looted, where and from what: coin, items and their merchant price" }
+  local D = WA.Session and WA.Session.Data and WA.Session.Data()
+  local LT = WA.Loot
+  local store = LT and LT.Store()
+  if not D or not store then
+    out[#out + 1] = { empty = { L"Still loading", L"The session data is not ready yet: try again in a few seconds." } }
+    return out
+  end
+  local s = D.session
+  local a = s.active or 0
+  local function PerHour(v) return D.Rate(v, a, 60) end
+  local sess = LT.Sess()
+
+  out[#out + 1] = { cards = {
+    { label = L"Farmed / hour", value = Money(PerHour(D.farm) or 0), sub = (L"active %s"):format(Dur(a)),
+      tip = L"Coin looted, quest money and the merchant price of the grey and white loot, per active hour. Green and better drops are counted apart, so one lucky drop does not skew it." },
+    { label = L"Coin looted", value = Money(s.income.loot or 0), sub = (L"%d kills"):format(s.kills or 0),
+      tip = L"The money that came while a loot window was open." },
+    { label = L"Loot value", value = Money((s.lootItems or 0) + (s.lootLuck or 0)),
+      sub = (L"green and better: %s"):format(Money(s.lootLuck or 0)),
+      tip = L"The merchant price of the items you looted (the client's sell price)." },
+    { label = L"Net this session", value = Money(D.net), sub = (L"%s / hour"):format(Money(PerHour(D.net) or 0)),
+      tip = L"All income less all spending: the session bar's number." },
+  } }
+  out[#out + 1] = { p = (L"The loot log started on %s; the zone table counts every saved session."):format(date(L"%m/%d %H:%M", store.since or time())), muted = true }
+
+  -- this session's sources, then every source
+  local mobs = LT.Mobs(sess.mobs)
+  out[#out + 1] = Section("farm.sess", L"This session's loot by source", { { table = { id = "farm.sess", cols = SOURCE_COLS,
+    rows = SourceRows(LT, mobs), limit = 12, empty = L"Nothing looted in this session yet." } } }, true, #mobs)
+
+  -- items: where each dropped and from what
+  local items = LT.Items(store.items, store.mobs)
+  local ah = WA.char and WA.char.ah and WA.char.ah.prices
+  local irows = {}
+  for _, it in ipairs(items) do
+    local ahp = ah and ah[it.id]
+    irows[#irows + 1] = { cells = { Cell(LT.Link(it.id), Plain(LT.Link(it.id))), Cell(it.n, it.n), Cell(Money(it.value), it.value),
+      Cell(ahp and Money(ahp) or Muted("–"), ahp or 0), Cell(it.zone or "", it.zone or ""), Cell(it.from or "", it.from or "") }, itemId = it.id }
+  end
+  out[#out + 1] = Section("farm.items", L"Items that dropped", { { table = { id = "farm.items",
+    cols = { { L"Item", 0, flex = true }, { L"Qty", 50, "RIGHT" }, { L"Merchant", 84, "RIGHT" }, { L"AH / ea", 84, "RIGHT", extra = true },
+      { L"Where most", 140 }, { L"From", 150, extra = true } },
+    rows = irows, limit = 15, empty = L"No item logged yet." } },
+    { p = L"Merchant: the client's sell price for all of them. AH / ea: the cheapest auction in the last full scan (/wa ah).", muted = true } }, true, #irows)
+
+  local all = LT.Mobs(store.mobs)
+  out[#out + 1] = Section("farm.mobs", L"Every source since the log started", { { table = { id = "farm.mobs", cols = SOURCE_COLS,
+    rows = SourceRows(LT, all), limit = 15, empty = L"Nothing logged yet." } } }, false, #all)
+
+  -- zones over every saved session (the session bar's own data)
+  local zrows = {}
+  for _, z in ipairs(D.zones) do
+    local rate = z.active >= 60 and z.farm * 3600 / z.active or nil
+    local xph = z.active >= 60 and z.xp * 3600 / z.active or nil
+    zrows[#zrows + 1] = { cells = {
+      Cell(z.name == D.here and Color(HEX.good, z.name) or z.name, z.name), Cell(Dur(z.active), z.active), Cell(z.kills or 0, z.kills or 0),
+      Cell(Money(z.inc or 0), z.inc or 0), Cell(Money(z.items or 0), z.items or 0),
+      Cell((z.luckN or 0) > 0 and (Money(z.luck or 0) .. Muted((" (%d)"):format(z.luckN))) or "", z.luck or 0),
+      Cell(rate and Money(rate) or Muted(L"little data"), rate or 0), Cell(xph and Short(xph) or "", xph or 0) } }
+  end
+  out[#out + 1] = Section("farm.zones", L"Zones (every saved session)", { { table = { id = "farm.zones",
+    cols = { { L"Zone", 0, flex = true }, { L"Active", 70, "RIGHT" }, { L"Kills", 56, "RIGHT" }, { L"Coin + quests", 96, "RIGHT" },
+      { L"Grey / white", 90, "RIGHT" }, { L"Green+", 100, "RIGHT", extra = true }, { L"Farm / hour", 90, "RIGHT" }, { L"XP / hour", 76, "RIGHT", extra = true } },
+    rows = zrows, limit = 12, empty = L"No zone yet." } },
+    { p = L"Farm / hour: coin, quest money and grey / white loot per active hour. Green and better drops are apart.", muted = true } }, true, #zrows)
+
+  -- the loot log
+  local lrows = {}
+  local today = date("%m/%d")
+  for _, e in ipairs(store.log) do
+    local parts = {}
+    for _, it in ipairs(e.items) do parts[#parts + 1] = LT.Link(it[1]) .. (it[2] > 1 and (" ×" .. it[2]) or "") end
+    local when = date("%m/%d", e.t) == today and date("%H:%M", e.t) or date(L"%m/%d %H:%M", e.t)
+    lrows[#lrows + 1] = { cells = { Cell(when, e.t), Cell(e.name or "", e.name or ""), Cell(e.zone or "", e.zone or ""),
+      Cell(e.coin > 0 and Money(e.coin) or "", e.coin), table.concat(parts, ", ") }, tip = table.concat(parts, "\n") }
+  end
+  out[#out + 1] = Section("farm.log", L"Loot log", { { table = { id = "farm.log",
+    cols = { { L"Time", 74 }, { L"Source", 150 }, { L"Zone", 120, extra = true }, { L"Coin", 80, "RIGHT" }, { L"Items", 0, flex = true } },
+    rows = lrows, limit = 15, empty = L"No loot window logged yet." } } }, false, #lrows)
+
+  -- this session's money: where it came from and went
+  local crows = {}
+  for _, c in ipairs(D.cats) do
+    if c.inc > 0 or c.exp > 0 then
+      crows[#crows + 1] = { cells = { c.name, Cell(c.inc > 0 and Money(c.inc) or "", c.inc), Cell(c.exp > 0 and Money(c.exp) or "", c.exp) } }
+    end
+  end
+  out[#out + 1] = Section("farm.money", L"Income and spending (this session)", { { table = { id = "farm.money",
+    cols = { { L"Where", 0, flex = true }, { L"Income", 96, "RIGHT" }, { L"Spending", 96, "RIGHT" } },
+    rows = crows, limit = 12, empty = L"No money moved in this session yet." } } }, false, #crows)
+
+  -- the earlier sessions
+  local h = D.hist
+  if h and h.n > 0 then
+    local rows = {}
+    if not D.maxed and h.avgXph then
+      local cx = D.Rate(s.xp, a, D.minRate)
+      rows[#rows + 1] = { cells = { L"XP / hour", cx and Short(cx) or "–", Short(h.avgXph), Short(h.bestXph or 0) } }
+    end
+    if h.avgGph then
+      local cg = D.Rate(D.net, a, D.minRate)
+      rows[#rows + 1] = { cells = { L"Net gold / hour", cg and Money(cg) or "–", Money(h.avgGph), Money(h.bestGph or 0) } }
+    end
+    out[#out + 1] = Section("farm.hist", (L"Earlier sessions (%d)"):format(h.n), { { table = { id = "farm.hist",
+      cols = { { L"What", 0, flex = true }, { L"Now", 96, "RIGHT" }, { L"Average", 96, "RIGHT" }, { L"Best", 96, "RIGHT" } }, rows = rows } } }, false)
+  end
+
+  -- advice from these numbers (the session bar's own)
+  local tips = {}
+  for i, t in ipairs(D.advice or {}) do if i <= 4 then tips[#tips + 1] = { level = "info", text = t } end end
+  for _, t in ipairs(D.levelAdvice or {}) do tips[#tips + 1] = { level = "info", text = t } end
+  if #tips > 0 then out[#out + 1] = Section("farm.advice", L"Advice", { { tips = tips } }, false, #tips) end
+
+  UI.status = (L"%d loot windows logged · %d items · %d sources"):format(#store.log, #items, #all)
+  return out
+end
+
 ---------------------------------------------------------------------------
 -- events: keep the open page current
 ---------------------------------------------------------------------------
@@ -2507,6 +2672,13 @@ local function Soon()
     pending = false
     if frame and frame:IsShown() then UI.Refresh() end
   end)
+end
+-- a new loot: the Farming page, when it is the one open
+if WA.Loot then
+  WA.Loot.onChange = function()
+    UI.cache.farm = nil
+    if frame and frame:IsShown() and UI.tab == "farm" then Soon() end
+  end
 end
 -- Item data: once the wave is over (a full scan loads thousands of items, a redraw each second
 -- would stutter the game meanwhile).
@@ -2531,7 +2703,7 @@ for _, e in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "CHARACTER_P
   pcall(ev.RegisterEvent, ev, e)
 end
 
-WA.Command("plan", function() UI.Show("plan") end, L"/wa – main window · /wa plan | combat | gear | prof | pet – one of its pages")
+WA.Command("plan", function() UI.Show("plan") end, L"/wa – main window · /wa plan | combat | gear | prof | pet | loot – one of its pages")
 WA.Command("combat", function() UI.Show("combat") end)
 WA.Command("harc", function() UI.Show("combat") end) -- old name
 WA.Command("gear", function() UI.Show("gear") end)
