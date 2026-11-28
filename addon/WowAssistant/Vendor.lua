@@ -8,13 +8,16 @@
 -- the server allows the next one.
 --
 -- /wa vendor and /wa flip open the window on their tab; at the auction house there is a button.
+-- The grip in the bottom right corner resizes it: the lists show as many rows as fit, and the
+-- wide columns take the room.
 
 local _, WA = ...
 local L = WA.L
 local V = {}
 WA.Vendor = V
 
-local W = 900
+local W = 900       -- the default width; the default height fits each tab's usual rows
+local MIN_W = 800   -- narrower, the filters of Craft & sell would run into each other
 local POLL = 0.5 -- seconds between looks at the scan while the window is open
 local TABS = WA.LR {
   { "craft", L"Craft & sell" },
@@ -23,6 +26,7 @@ local TABS = WA.LR {
 
 local host, tabs, current, entered
 local panels = {}
+local need, minH = 0, 0 -- the default height and the least one
 
 local function AHOpen() return WA.AHLine and WA.AHLine.IsOpen() end
 
@@ -74,6 +78,30 @@ function V.Update()
   host.scan:SetEnabled(can and true or false)
 end
 
+-- Lays both tabs out for the window's size (the hidden one too, so switching shows it right).
+local function Relayout(w, h)
+  w, h = tonumber(w) or W, tonumber(h) or need
+  host.size = { w = w, h = h }
+  for _, t in ipairs(TABS) do
+    local p = panels[t[1]]
+    if p and p.Layout then p.Layout(w, h) end
+  end
+end
+
+local function Bounds()
+  local sw, sh = tonumber(UIParent:GetWidth()) or 0, tonumber(UIParent:GetHeight()) or 0
+  return MIN_W, minH, math.max(MIN_W, sw), math.max(minH, sh)
+end
+
+-- The saved size, or the default one, kept within what fits.
+local function ApplySize(size)
+  local minW, minH2, maxW, maxH = Bounds()
+  local w = math.max(minW, math.min(maxW, size and tonumber(size.w) or W))
+  local h = math.max(minH2, math.min(maxH, size and tonumber(size.h) or need))
+  host:SetSize(w, h)
+  Relayout(w, h)
+end
+
 local BUILD = {
   craft = function(p) return WA.VC and WA.VC.BuildPanel and WA.VC.BuildPanel(p) end,
   flip = function(p) return WA.Flip and WA.Flip.BuildPanel and WA.Flip.BuildPanel(p) end,
@@ -106,17 +134,41 @@ local function Build()
   host.status:SetWordWrap(false)
   local body = y + math.max(tabs.height, 24) + 8
 
-  local need = 0
   for _, t in ipairs(TABS) do
     local p = CreateFrame("Frame", nil, host)
     p:SetAllPoints(host)
     p.inset, p.top, p.close, p.host = host.inset, body, host.close, host
     p:Hide()
     panels[t[1]] = p
-    need = math.max(need, body + (BUILD[t[1]](p) or 60))
+    local h = body + (BUILD[t[1]](p) or 60)
+    need = math.max(need, h)
+    minH = math.max(minH, tonumber(p.minHeight) and body + p.minHeight or h)
   end
-  host:SetHeight(need)
-  host:SetScript("OnHide", Leave)
+  -- resizing: from the bottom right corner, within the screen; the size is kept
+  local minW, minH2, maxW, maxH = Bounds()
+  if host.SetResizeBounds then
+    host:SetResizeBounds(minW, minH2, maxW, maxH)
+  elseif host.SetMinResize then
+    host:SetMinResize(minW, minH2)
+    host:SetMaxResize(maxW, maxH)
+  end
+  St.ResizeGrip(host, function()
+    if WA.db and host.size then
+      WA.db.vendorSize = { w = math.floor(host.size.w + 0.5), h = math.floor(host.size.h + 0.5) }
+    end
+  end, function()
+    if WA.db then WA.db.vendorSize = nil end
+    ApplySize(nil)
+  end)
+  host:SetScript("OnSizeChanged", function(_, w, h) Relayout(w, h) end)
+  ApplySize(WA.db and WA.db.vendorSize)
+  host:SetScript("OnHide", function()
+    if host.sizing == true then
+      host.sizing = nil
+      host:StopMovingOrSizing()
+    end
+    Leave()
+  end)
   local wait = 0
   host:SetScript("OnUpdate", function(_, elapsed)
     wait = wait + (elapsed or 0)
@@ -162,6 +214,9 @@ function V.IsOpen(id)
 end
 
 function V.Frame() Build() return host, panels end
+
+-- The default size and the least one.
+function V.Sizes() Build() return W, need, MIN_W, minH end
 
 ---------------------------------------------------------------------------
 -- the auction house: one button for the window, and the window moves next to it

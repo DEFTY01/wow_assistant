@@ -196,13 +196,16 @@ local function RuneFrame(f)
   local studs = CreateFrame("Frame", nil, f)
   studs:SetAllPoints()
   studs:SetFrameLevel(f.glow:GetFrameLevel() + 1)
+  f.studs = {} -- corner -> its textures (a resizable window gives the bottom right one to its grip)
   for _, p in ipairs({ { "TOPLEFT", 9, -9 }, { "TOPRIGHT", -9, -9 }, { "BOTTOMLEFT", 9, 9 }, { "BOTTOMRIGHT", -9, 9 } }) do
+    f.studs[p[1]] = {}
     for i, d in ipairs({ { 18, ac[1], ac[2], ac[3], 0.18 }, { 11, ac[1], ac[2], ac[3], 1 }, { 6, 0.055, 0.165, 0.21, 1 } }) do
       local t = studs:CreateTexture(nil, "OVERLAY", nil, i)
       t:SetSize(d[1], d[1])
       t:SetPoint("CENTER", f, p[1], p[2], p[3])
       t:SetColorTexture(d[2], d[3], d[4], d[5])
       if not Rotate(t, math.pi / 4) and i == 1 then t:Hide() end
+      f.studs[p[1]][i] = t
     end
   end
 end
@@ -486,6 +489,126 @@ function S.Scroll(f, left, top, right, bottom, width)
     end)
   end
   return scroll, child
+end
+
+S.BAR = 10 -- a list's scroll bar is this wide, 4 px right of the last column
+
+-- Where the columns of a table `width` wide go: { x, w } each. The columns marked to stretch
+-- (c[5]) share what the fixed ones leave, in proportion to their base width (c[2]), but keep at
+-- least half of it.
+function S.Columns(cols, width, gap)
+  local fixed, flex = 0, 0
+  for _, c in ipairs(cols) do
+    if c[5] then flex = flex + c[2] else fixed = fixed + c[2] end
+  end
+  local free = width - fixed - gap * (#cols - 1)
+  local out, x = {}, 0
+  for i, c in ipairs(cols) do
+    local w = c[2]
+    if c[5] and flex > 0 then w = math.max(math.floor(c[2] / 2), math.floor(free * c[2] / flex)) end
+    out[i] = { x = x, w = w }
+    x = x + w + gap
+  end
+  return out
+end
+
+-- A slim scroll bar for a list that shows `visible` of `total` entries from `offset`: drag the
+-- thumb or click the track. onChange(offset) when the user moves it; bar:Set(offset, total,
+-- visible) after each refresh. With nothing to scroll the thumb hides and clicks pass through.
+function S.ScrollBar(parent, onChange)
+  local bar = CreateFrame("Slider", nil, parent)
+  bar:SetWidth(S.BAR)
+  bar:SetOrientation("VERTICAL")
+  bar:SetValueStep(1)
+  if bar.SetObeyStepOnDrag then bar:SetObeyStepOnDrag(true) end
+  bar:SetMinMaxValues(0, 0)
+  bar:SetValue(0)
+  local track = bar:CreateTexture(nil, "BACKGROUND")
+  track:SetAllPoints()
+  S.Tint(track, "rule", 0.18)
+  local thumb = bar:CreateTexture(nil, "OVERLAY")
+  thumb:SetSize(S.BAR, 30)
+  S.Tint(thumb, "accent", 0.5)
+  bar:SetThumbTexture(thumb)
+  bar.thumb, bar.value, bar.setting = thumb, 0, false
+  bar:SetScript("OnEnter", function() S.Tint(thumb, "accent", 0.85) end)
+  bar:SetScript("OnLeave", function() S.Tint(thumb, "accent", 0.5) end)
+  bar:SetScript("OnValueChanged", function(self, v)
+    if self.setting then return end
+    v = math.floor((tonumber(v) or 0) + 0.5)
+    if v == self.value then return end
+    self.value = v
+    onChange(v)
+  end)
+  function bar:Set(offset, total, visible)
+    local max = math.max(0, total - visible)
+    offset = math.max(0, math.min(offset, max))
+    self.setting = true
+    self:SetMinMaxValues(0, max)
+    self:SetValue(offset)
+    self.setting = false
+    self.value = offset
+    local h = tonumber(self:GetHeight()) or 0
+    thumb:SetHeight(math.max(20, total > visible and math.floor(h * visible / total) or h))
+    thumb:SetAlpha(max > 0 and 1 or 0)
+    self:EnableMouse(max > 0)
+  end
+  return bar
+end
+
+-- The wheel over a list: five entries a notch, a page with Shift. Returns the new offset.
+function S.Wheel(offset, delta, total, visible)
+  local step = IsShiftKeyDown and IsShiftKeyDown() and math.max(1, visible - 1) or 5
+  return math.max(0, math.min(math.max(0, total - visible), offset - delta * step))
+end
+
+-- A grip in the bottom right corner that resizes the window: onDone() after a drag, onReset()
+-- on a right click (back to the default size).
+function S.ResizeGrip(f, onDone, onReset)
+  f:SetResizable(true)
+  local g = CreateFrame("Button", nil, f)
+  g:SetSize(16, 16)
+  g:SetFrameLevel((tonumber(f:GetFrameLevel()) or 1) + 20)
+  local corner = S.Rune() and 6 or S.Wow() and 7 or 2
+  g:SetPoint("BOTTOMRIGHT", -corner, corner)
+  g:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  g:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+  g:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+  if S.Rune() then
+    -- the grip takes the corner's stud, in the rune blue
+    for _, t in ipairs(type(f.studs) == "table" and f.studs.BOTTOMRIGHT or {}) do t:Hide() end
+    local ac = S.T.accent
+    for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture" }) do
+      local t = g[get] and g[get](g)
+      if t and t.SetDesaturated then
+        t:SetDesaturated(true)
+        t:SetVertexColor(ac[1], ac[2], ac[3])
+      end
+    end
+  end
+  g:SetScript("OnMouseDown", function(_, button)
+    if button ~= "LeftButton" then return end
+    f.sizing = true
+    f:StartSizing("BOTTOMRIGHT")
+  end)
+  g:SetScript("OnMouseUp", function(_, button)
+    if f.sizing == true then
+      f.sizing = nil
+      f:StopMovingOrSizing()
+      if onDone then onDone() end
+    elseif button == "RightButton" and onReset then
+      onReset()
+    end
+  end)
+  g:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(WA.Fix(L"Drag: resize the window."), 1, 1, 1)
+    if onReset then GameTooltip:AddLine(WA.Fix(L"Right-click: back to the default size."), 0.6, 0.8, 1) end
+    GameTooltip:Show()
+  end)
+  g:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  f.grip = g
+  return g
 end
 
 -- The setting; the windows change at the next /reload.

@@ -65,6 +65,7 @@ One window (`/wa vendor`, or the button at the auction house) with two tabs, bot
 auction house prices. The **Full AH scan** button on top runs the scan and shows where it stands.
 When another addon already downloaded the auction house, Waystone reads that list too.
 Merchant sell prices come straight from the game client, so they are always exact.
+Resize the window from its bottom right corner: the lists show as many rows as fit, with a scroll bar.
 
 **Craft & sell**: which craft brings the most gold when you sell it to a merchant?
 - Set how many times you craft (1, 5, 20 or **Best batch**). The costs, the vendor income and the net

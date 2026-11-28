@@ -24,7 +24,8 @@ WA.VC = VC
 
 local MAX_CRAFTS = 1000
 local GIVE_UP_AFTER = 25
-local ROWS = 14
+local ROWS = 14     -- rows at the default size; a bigger window shows more
+local MIN_ROWS = 5  -- the least the window shrinks to
 local SOURCE = WA.LR { ["2"] = "drop", ["4"] = "quest", ["5"] = L"recipe vendor", ["6"] = L"trainer", ["7"] = L"discovery" }
 
 local function Print(msg) WA.Print(msg) end
@@ -533,10 +534,11 @@ local function Signed(c)
   return c >= 0 and ("|cff40ff40+|r" .. Short(c)) or Short(c)
 end
 
--- { title, width, justify, tooltip }; the last two are what one trip to the vendor brings
+-- { title, width, justify, tooltip, stretches }; the last two are what one trip to the vendor
+-- brings. The stretching columns share the room a wider window gives (the width is their base).
 local COLS = WA.LR {
-  { L"Recipe", 222, "LEFT", L"The recipe, the profession and where you learn it." },
-  { L"Product", 150, "LEFT", L"What you craft and sell." },
+  { L"Recipe", 222, "LEFT", L"The recipe, the profession and where you learn it.", true },
+  { L"Product", 150, "LEFT", L"What you craft and sell.", true },
   { L"Vendor / ea", 70, "RIGHT", L"What the merchant pays for one (the game's own data)." },
   { L"Cost / ea", 74, "RIGHT", L"The materials' price for one, from the cheapest AH listings upward, without your own auctions. Orange *: the AH price is over an hour old." },
   { L"Profit / ea", 72, "RIGHT", L"Vendor price minus cost, per item." },
@@ -544,8 +546,9 @@ local COLS = WA.LR {
   { L"Sale", 80, "RIGHT", L"What the merchant pays for all of it." },
   { L"Net profit", 90, "RIGHT", L"Sale minus the materials' price: this much more money." },
 }
-local W = 900
 local ROW_H = 20
+local HEAD = 136   -- the column headers, below the tab's top
+local BOTTOM = 106 -- under the rows: the selected recipe, its buttons and the note
 
 -- Dropdown choices.
 local function ProfItems()
@@ -588,12 +591,10 @@ local function Build(f)
 
   -- the three numbers that matter, as cards
   f.cards = {}
-  local cw = math.floor((W - 2 * inset - 20) / 3)
   for i = 1, 3 do
     local c = CreateFrame("Frame", nil, f, "BackdropTemplate")
     St.Panel(c, St.C.card, St.C.edge, 0.4)
-    c:SetSize(cw, 60)
-    c:SetPoint("TOPLEFT", inset + (i - 1) * (cw + 10), y0 - 34)
+    c:SetHeight(60)
     c.label = c:CreateFontString(nil, "OVERLAY", "WowAssistantFontDisableSmall")
     c.label:SetPoint("TOPLEFT", 10, -7)
     c.value = c:CreateFontString(nil, "OVERLAY", "WowAssistantFontHeader")
@@ -664,13 +665,11 @@ local function Build(f)
   f.status:SetWordWrap(false)
 
   -- column headers: click to sort
-  local x = inset
-  local headY = y0 - 136
+  local headY = y0 - HEAD
   f.heads = {}
   for i, c in ipairs(COLS) do
     local h = CreateFrame("Button", nil, f)
-    h:SetSize(c[2], 18)
-    h:SetPoint("TOPLEFT", x, headY)
+    h:SetHeight(18)
     local t = h:CreateFontString(nil, "OVERLAY", "WowAssistantFontDisableSmall")
     t:SetAllPoints()
     t:SetJustifyH(c[3])
@@ -690,14 +689,13 @@ local function Build(f)
     end)
     h:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.heads[i] = h
-    x = x + c[2] + 4
   end
 
-  f.rows = {}
-  for i = 1, ROWS do
+  -- the rows: as many as the window's height holds (Layout makes them), with a scroll bar
+  f.rows, f.visible = {}, ROWS
+  local function NewRow(i)
     local row = CreateFrame("Button", nil, f)
-    row:SetSize(W - 2 * inset, ROW_H)
-    row:SetPoint("TOPLEFT", inset, headY - 22 - (i - 1) * ROW_H)
+    row:SetHeight(ROW_H)
     local zebra = row:CreateTexture(nil, "BACKGROUND", nil, -1)
     zebra:SetAllPoints()
     WA.Style.Tint(zebra, "hover", i % 2 == 0 and 0.035 or 0)
@@ -708,29 +706,28 @@ local function Build(f)
     row.sel:SetAllPoints()
     WA.Style.Tint(row.sel, "accent", 0.16)
     row.cells = {}
-    local cx = 0
     for k, c in ipairs(COLS) do
       local t = row:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-      t:SetPoint("LEFT", cx, 0)
-      t:SetWidth(c[2])
       t:SetJustifyH(c[3])
       t:SetWordWrap(false)
       row.cells[k] = t
-      cx = cx + c[2] + 4
     end
     row:SetScript("OnClick", function(b) if b.res then f.sel = b.res.r.spell VC.Refresh() end end)
     f.rows[i] = row
+    return row
   end
+  f.bar = St.ScrollBar(f, function(v)
+    f.offset = v
+    VC.Refresh()
+  end)
   f:EnableMouseWheel(true)
   f:SetScript("OnMouseWheel", function(_, delta)
-    f.offset = math.max(0, math.min(math.max(0, #results - ROWS), f.offset - delta * 3))
+    f.offset = St.Wheel(f.offset, delta, #results, f.visible)
     VC.Refresh()
   end)
 
-  -- details of the selected recipe, and the price buttons on the right
-  local top = headY - 32 - ROWS * ROW_H
+  -- details of the selected recipe, and the price buttons on the right (Layout places them)
   f.detail = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-  f.detail:SetPoint("TOPLEFT", inset, top)
   f.detail:SetPoint("RIGHT", -(inset + 236), 0)
   f.detail:SetJustifyH("LEFT")
   f.detail:SetJustifyV("TOP")
@@ -742,15 +739,51 @@ local function Build(f)
     for i = 1, #res.r.reagents, 2 do if not R.vendor[res.r.reagents[i]] then ids[#ids + 1] = res.r.reagents[i] end end
     VC.RequestPrices(ids)
   end)
-  f.refresh:SetPoint("TOPRIGHT", -inset, top)
   f.topBtn = St.Button(f, L"Live prices of the best 10 per profession", 230, function() VC.RefreshTop(false) end)
-  f.topBtn:SetPoint("TOPRIGHT", -inset, top - 26)
   f.note = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontDisableSmall")
   f.note:SetPoint("BOTTOMLEFT", inset, St.Wow() and 16 or 8)
-  f.note:SetPoint("RIGHT", -inset, 0)
+  f.note:SetPoint("RIGHT", -(inset + 12), 0) -- clear of the resize grip
   f.note:SetJustifyH("LEFT")
   f.note:SetText(L"Type how many times you craft, and every row counts with that. Best batch: per recipe, as many as still make a profit from the cheapest listings. Shift + –/+: by tens. Click a row for the shopping list. Orange *: the price is over an hour old. No fees: the AH buyout is all you pay, and the merchant pays the full price.")
-  return 150 + ROWS * ROW_H + 124
+
+  -- the window's size: the cards and the columns share the width, the rows fill the height
+  local rowsTop = f.top + HEAD + 22 -- the first row, from the top
+  function f.Layout(w, h)
+    local inner = w - 2 * inset
+    local cw = math.floor((inner - 20) / 3)
+    for i, c in ipairs(f.cards) do
+      c:SetWidth(cw)
+      c:SetPoint("TOPLEFT", inset + (i - 1) * (cw + 10), y0 - 34)
+    end
+    local listW = inner - St.BAR - 4
+    local cols = St.Columns(COLS, listW, 4)
+    for i, hd in ipairs(f.heads) do
+      hd:SetWidth(cols[i].w)
+      hd:SetPoint("TOPLEFT", inset + cols[i].x, headY)
+    end
+    local before = f.visible
+    f.visible = math.max(1, math.floor((h - rowsTop - 10 - BOTTOM) / ROW_H))
+    for i = 1, f.visible do
+      local row = f.rows[i] or NewRow(i)
+      row:SetWidth(listW)
+      row:SetPoint("TOPLEFT", inset, -(rowsTop + (i - 1) * ROW_H))
+      for k, t in ipairs(row.cells) do
+        t:SetPoint("LEFT", cols[k].x, 0)
+        t:SetWidth(cols[k].w)
+      end
+    end
+    for i = f.visible + 1, #f.rows do f.rows[i]:Hide() end
+    f.bar:SetPoint("TOPRIGHT", -inset, -rowsTop)
+    f.bar:SetHeight(f.visible * ROW_H)
+    local top = rowsTop + f.visible * ROW_H + 10
+    f.detail:SetPoint("TOPLEFT", inset, -top)
+    f.refresh:SetPoint("TOPRIGHT", -inset, -top)
+    f.topBtn:SetPoint("TOPRIGHT", -inset, -top - 26)
+    -- while the grip is dragged this runs every frame: fill the rows only when their number changes
+    if f.visible ~= before then VC.Refresh() end
+  end
+  f.minHeight = HEAD + 22 + MIN_ROWS * ROW_H + 10 + BOTTOM
+  return HEAD + 22 + ROWS * ROW_H + 10 + BOTTOM
 end
 
 local function Open() return frame ~= nil and WA.Vendor ~= nil and WA.Vendor.IsOpen("craft") end
@@ -832,9 +865,11 @@ function VC.Refresh()
   c3.label:SetText(L"PRICES")
   c3.value:SetText(m.at and date(L"%m/%d %H:%M", m.at) or (L"|cffff9933no price|r"))
   c3.sub:SetText(m.at and ((m.src == "web" and (L"web app AH data") or (L"own AH scan")) .. (live > 0 and (L" · live: " .. live) or "")) or (L"run the uploader, or /wa ah"))
-  frame.offset = math.min(frame.offset, math.max(0, #results - ROWS))
+  frame.offset = math.min(frame.offset, math.max(0, #results - frame.visible))
   local selRes
-  for i, row in ipairs(frame.rows) do
+  for i = 1, frame.visible do
+    local row = frame.rows[i]
+    if not row then break end
     local res = results[frame.offset + i]
     row.res = res
     if res then
@@ -856,6 +891,7 @@ function VC.Refresh()
       row:Hide()
     end
   end
+  frame.bar:Set(frame.offset, #results, frame.visible)
   if not selRes then
     for _, x in ipairs(results) do if x.r.spell == frame.sel then selRes = x end end
   end

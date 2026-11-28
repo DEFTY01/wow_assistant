@@ -2148,4 +2148,6 @@ WA.HU = {
   ["AH → vendor: what is worth crafting for a merchant."] = "AH → vendor: mit érdemes kereskedőnek gyártani.",
   ["AH → vendor: auctions below the merchant price."] = "AH → vendor: aukciók a kereskedői ár alatt.",
   ["Scans gear item by item, for when the full scan is not allowed yet. AH → vendor needs the full scan."] = "Tárgyanként szkenneli a felszereléseket, amikor a teljes szken még nem engedélyezett. Az AH → vendorhoz a teljes szken kell.",
+  ["Drag: resize the window."] = "Húzás: az ablak átméretezése.",
+  ["Right-click: back to the default size."] = "Jobb klikk: vissza az alapméretre.",
 }

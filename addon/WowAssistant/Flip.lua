@@ -25,9 +25,11 @@ local L = WA.L
 local F = {}
 WA.Flip = F
 
-local ROWS = 15
+local ROWS = 15     -- rows at the default size; a bigger window shows more
+local MIN_ROWS = 5  -- the least the window shrinks to
 local ROW_H = 20
-local W = 900
+local HEAD = 70     -- the column headers, below the tab's top
+local BOTTOM = 144  -- under the rows: the selected item, the buttons and the note
 local RESOLVE_STALLS = 2     -- rounds without a newly loaded item before the scan is stored
 local RESOLVE_MAX = 40       -- rounds at most (2 s each)
 local BUY_WAIT = 10          -- seconds for a purchase's answer
@@ -699,7 +701,7 @@ F.ReadInbox, F.Reconcile = ReadInbox, Reconcile
 -- window
 ---------------------------------------------------------------------------
 local COLS = WA.LR {
-  { L"Item", 410, "LEFT", L"The item, and how many auctions of it are below the merchant price." },
+  { L"Item", 410, "LEFT", L"The item, and how many auctions of it are below the merchant price.", true },
   { L"Units", 50, "RIGHT", L"How many items those auctions hold." },
   { L"Cost", 90, "RIGHT", L"Their buyouts together. Buying on the AH has no fee." },
   { L"Merchant pays", 100, "RIGHT", L"The merchant price the client reports, for all of them." },
@@ -715,12 +717,10 @@ local function Build(f)
   local inset, y0 = f.inset, -f.top
 
   f.cards = {}
-  local cw = math.floor((W - 2 * inset - 20) / 3)
   for i = 1, 3 do
     local c = CreateFrame("Frame", nil, f, "BackdropTemplate")
     St.Panel(c, St.C.card, St.C.edge, 0.4)
-    c:SetSize(cw, 56)
-    c:SetPoint("TOPLEFT", inset + (i - 1) * (cw + 10), y0)
+    c:SetHeight(56)
     c.label = c:CreateFontString(nil, "OVERLAY", "WowAssistantFontDisableSmall")
     c.label:SetPoint("TOPLEFT", 10, -7)
     c.value = c:CreateFontString(nil, "OVERLAY", "WowAssistantFontHeader")
@@ -736,12 +736,11 @@ local function Build(f)
     f.cards[i] = c
   end
 
-  local x, headY = inset, y0 - 70
+  local headY = y0 - HEAD
   f.heads = {}
   for i, c in ipairs(COLS) do
     local h = CreateFrame("Button", nil, f)
-    h:SetSize(c[2], 18)
-    h:SetPoint("TOPLEFT", x, headY)
+    h:SetHeight(18)
     local t = h:CreateFontString(nil, "OVERLAY", "WowAssistantFontDisableSmall")
     t:SetAllPoints()
     t:SetJustifyH(c[3])
@@ -754,14 +753,13 @@ local function Build(f)
     end)
     h:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.heads[i] = h
-    x = x + c[2] + 4
   end
 
-  f.rows = {}
-  for i = 1, ROWS do
+  -- the rows: as many as the window's height holds (Layout makes them), with a scroll bar
+  f.rows, f.visible = {}, ROWS
+  local function NewRow(i)
     local row = CreateFrame("Button", nil, f)
-    row:SetSize(W - 2 * inset, ROW_H)
-    row:SetPoint("TOPLEFT", inset, headY - 22 - (i - 1) * ROW_H)
+    row:SetHeight(ROW_H)
     local zebra = row:CreateTexture(nil, "BACKGROUND", nil, -1)
     zebra:SetAllPoints()
     WA.Style.Tint(zebra, "hover", i % 2 == 0 and 0.035 or 0)
@@ -772,15 +770,11 @@ local function Build(f)
     row.sel:SetAllPoints()
     WA.Style.Tint(row.sel, "accent", 0.16)
     row.cells = {}
-    local cx = 0
     for k, c in ipairs(COLS) do
       local t = row:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-      t:SetPoint("LEFT", cx, 0)
-      t:SetWidth(c[2])
       t:SetJustifyH(c[3])
       t:SetWordWrap(false)
       row.cells[k] = t
-      cx = cx + c[2] + 4
     end
     row:SetScript("OnClick", function(b)
       if not b.data or Busy() and state.phase ~= "confirm" then return end
@@ -797,26 +791,28 @@ local function Build(f)
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.rows[i] = row
+    return row
   end
+  f.bar = St.ScrollBar(f, function(v)
+    offset = v
+    F.Refresh()
+  end)
   f:EnableMouseWheel(true)
   f:SetScript("OnMouseWheel", function(_, delta)
-    offset = math.max(0, math.min(math.max(0, #rows - ROWS), offset - delta * 3))
+    offset = St.Wheel(offset, delta, #rows, f.visible)
     F.Refresh()
   end)
 
-  local top = headY - 32 - ROWS * ROW_H
+  -- the selected item and its buttons (Layout places them)
   f.detail = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-  f.detail:SetPoint("TOPLEFT", inset, top)
   f.detail:SetPoint("RIGHT", -(inset + 246), 0)
   f.detail:SetJustifyH("LEFT")
   f.detail:SetJustifyV("TOP")
   f.check = St.Button(f, L"Check live", 240, function() if selected and not Busy() then F.Check(selected) end end)
-  f.check:SetPoint("TOPRIGHT", -inset, top)
   f.buy = St.Button(f, L"Buy", 240, function() F.Buy() end)
-  f.buy:SetPoint("TOPRIGHT", -inset, top - 26)
   f.note = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontDisableSmall")
   f.note:SetPoint("BOTTOMLEFT", inset, St.Wow() and 16 or 8)
-  f.note:SetPoint("RIGHT", -inset, 0)
+  f.note:SetPoint("RIGHT", -(inset + 12), 0) -- clear of the resize grip
   f.note:SetJustifyH("LEFT")
   f.note:SetText(L"Auctions cheaper than what a merchant pays, from the full AH scan (the button above, or /wa ah). Click a row: the item is searched again, and Buy takes only what is still there and still pays. Bought items arrive in your mailbox; at a merchant, \"Sell AH buys\" sells exactly what you bought here.")
   -- while you buy, background price searches wait; leaving the tab lets them go
@@ -828,7 +824,45 @@ local function Build(f)
     F.Cancel()
     if WA.AHLine then WA.AHLine.SetPaused(false) end
   end
-  return 96 + ROWS * ROW_H + 150
+
+  -- the window's size: the cards and the columns share the width, the rows fill the height
+  local rowsTop = f.top + HEAD + 22 -- the first row, from the top
+  function f.Layout(w, h)
+    local inner = w - 2 * inset
+    local cw = math.floor((inner - 20) / 3)
+    for i, c in ipairs(f.cards) do
+      c:SetWidth(cw)
+      c:SetPoint("TOPLEFT", inset + (i - 1) * (cw + 10), y0)
+    end
+    local listW = inner - St.BAR - 4
+    local cols = St.Columns(COLS, listW, 4)
+    for i, hd in ipairs(f.heads) do
+      hd:SetWidth(cols[i].w)
+      hd:SetPoint("TOPLEFT", inset + cols[i].x, headY)
+    end
+    local before = f.visible
+    f.visible = math.max(1, math.floor((h - rowsTop - 10 - BOTTOM) / ROW_H))
+    for i = 1, f.visible do
+      local row = f.rows[i] or NewRow(i)
+      row:SetWidth(listW)
+      row:SetPoint("TOPLEFT", inset, -(rowsTop + (i - 1) * ROW_H))
+      for k, t in ipairs(row.cells) do
+        t:SetPoint("LEFT", cols[k].x, 0)
+        t:SetWidth(cols[k].w)
+      end
+    end
+    for i = f.visible + 1, #f.rows do f.rows[i]:Hide() end
+    f.bar:SetPoint("TOPRIGHT", -inset, -rowsTop)
+    f.bar:SetHeight(f.visible * ROW_H)
+    local top = rowsTop + f.visible * ROW_H + 10
+    f.detail:SetPoint("TOPLEFT", inset, -top)
+    f.check:SetPoint("TOPRIGHT", -inset, -top)
+    f.buy:SetPoint("TOPRIGHT", -inset, -top - 26)
+    -- while the grip is dragged this runs every frame: fill the rows only when their number changes
+    if f.visible ~= before then F.Refresh() end
+  end
+  f.minHeight = HEAD + 22 + MIN_ROWS * ROW_H + 10 + BOTTOM
+  return HEAD + 22 + ROWS * ROW_H + 10 + BOTTOM
 end
 
 local function Open() return frame ~= nil and WA.Vendor ~= nil and WA.Vendor.IsOpen("flip") end
@@ -908,9 +942,11 @@ function F.Refresh()
     .. (loading and (L", items loading: %d"):format(loading)
       or (d.unresolved or 0) > 0 and (L", %d items unknown"):format(d.unresolved) or "")
     .. (d.partial and L", partial" or "")) or (L"Full AH scan, at the auction house"))
-  offset = math.min(offset, math.max(0, #rows - ROWS))
+  offset = math.min(offset, math.max(0, #rows - frame.visible))
   local sel
-  for i, row in ipairs(frame.rows) do
+  for i = 1, frame.visible do
+    local row = frame.rows[i]
+    if not row then break end
     local r = rows[offset + i]
     row.data = r
     if r then
@@ -928,6 +964,7 @@ function F.Refresh()
     end
     if r and r.id == selected then sel = r end
   end
+  frame.bar:Set(offset, #rows, frame.visible)
   if not sel and selected then for _, r in ipairs(rows) do if r.id == selected then sel = r end end end
   if sel then
     frame.detail:SetText(Detail(sel))
