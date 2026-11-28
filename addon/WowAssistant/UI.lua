@@ -23,7 +23,8 @@ local ROW_H = 20
 local GAP = 8          -- between table columns
 local ROWS_SHOWN = 8   -- rows before "Mutasd mind"
 local ROWS_MAX = 200
-local CONTENT_W = 700  -- set by Build
+local CONTENT_W = 700  -- the page's width: set by the window's size
+local CONTENT_MIN = 570 -- narrower, the talent trees would not fit side by side
 
 ---------------------------------------------------------------------------
 -- formatting
@@ -280,8 +281,35 @@ local function Build()
   headRule:SetPoint("TOPRIGHT", -(inset + 4), -(top + 52))
 
   local scrollTop = top + 62
-  CONTENT_W = W - left - inset - 32
+  CONTENT_W = W - left - inset - 24
   f.scroll, f.child = St.Scroll(f, left, scrollTop, inset + 4, inset + 2, CONTENT_W)
+
+  -- resizing: the page takes the width (it is drawn again), the scroll area the height; the side
+  -- menu's last button sets the least height, and the note under it shows when there is room
+  local navNeed = top + inset - y + 4
+  local dirty, wait = false, 0
+  St.Resizable(f, "main", {
+    w = W, h = H,
+    minW = left + inset + 24 + CONTENT_MIN, minH = navNeed,
+    onSize = function(w, h)
+      f.note:SetShown(h >= navNeed + 28)
+      local cw = math.floor(w - left - inset - 24)
+      if cw ~= CONTENT_W then
+        CONTENT_W = cw
+        f.child:SetWidth(cw)
+        if f.sizing == true then dirty = true else UI.Draw() end
+      end
+      f.scroll.Update()
+    end,
+  })
+  -- while the corner is dragged, the page is drawn again at most ten times a second
+  f:SetScript("OnUpdate", function(_, elapsed)
+    if not dirty then return end
+    wait = wait + (elapsed or 0)
+    if f.sizing == true and wait < 0.1 then return end
+    dirty, wait = false, 0
+    UI.Draw()
+  end)
   f:Hide()
   return f
 end
@@ -343,8 +371,19 @@ local function Layout(cols, w, detail)
       if c.flex then flex = flex + 1 else fixed = fixed + c[2] end
     end
   end
-  local rest = math.max(80, w - fixed - (#vis - 1) * GAP)
-  for _, v in ipairs(vis) do v.w = v.c.flex and math.floor(rest / math.max(1, flex)) or v.c[2] end
+  local gaps = (#vis - 1) * GAP
+  -- too narrow (a small window): the fixed columns give up width in proportion, down to half
+  local scale = 1
+  if fixed > 0 and fixed + gaps + 80 * flex > w then scale = math.max(0.5, (w - gaps - 80 * flex) / fixed) end
+  local used = 0
+  for _, v in ipairs(vis) do
+    if not v.c.flex then
+      v.w = math.floor(v.c[2] * scale)
+      used = used + v.w
+    end
+  end
+  local rest = math.max(80 * flex, w - used - gaps)
+  for _, v in ipairs(vis) do if v.c.flex then v.w = math.floor(rest / math.max(1, flex)) end end
   return vis
 end
 
@@ -650,9 +689,10 @@ local function DrawTalents(child, b, x, y, w)
     panel.title:SetText(tab.name or "")
     local pts, ptsNow = WA.Talent.TabPoints(tab, tb.ranks), WA.Talent.TabPoints(tab, tb.cur)
     panel.points:SetText(pts ~= ptsNow and (L"%d points (now %d)"):format(pts, ptsNow) or (L"%d points"):format(pts))
-    -- where a talent sits inside the panel
-    local left = math.floor((tw - 4 * TCX) / 2) + math.floor((TCX - TICON) / 2)
-    local function At(t) return left + (t.col - 1) * TCX, THEAD + (t.tier - 1) * TCY end
+    -- where a talent sits inside the panel (in a narrow window the columns move closer)
+    local cx = math.max(TICON + 6, math.min(TCX, math.floor((tw - 16) / 4)))
+    local left = math.floor((tw - 4 * cx) / 2) + math.floor((cx - TICON) / 2)
+    local function At(t) return left + (t.col - 1) * cx, THEAD + (t.tier - 1) * TCY end
     -- prerequisite lines: from the required talent across to the column, then down to the talent
     local nl = 0
     local function Line(lx, ly, lw, lh, on)
@@ -886,6 +926,7 @@ function UI.Draw()
   end
   child.h = y + 10
   child:SetHeight(math.max(10, y + 10))
+  frame.scroll.Update()
 
   for id, b in pairs(frame.nav) do b:SetSelected(id == UI.tab) end
   local head = UI.head[UI.tab] or {}
@@ -909,7 +950,7 @@ function UI.Show(tab)
   frame = frame or Build()
   if tab and tab ~= UI.tab then
     UI.tab = tab
-    frame.scroll:SetVerticalScroll(0)
+    frame.scroll.ScrollTo(0)
   end
   frame:Show()
   UI.Draw()

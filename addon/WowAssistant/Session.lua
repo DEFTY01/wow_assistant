@@ -1096,8 +1096,46 @@ local function UpdatePanel()
   panel.spark:SetPoint("TOPLEFT", 0, -(y + 2))
   UpdateSpark(panel.spark)
   y = y + 2 + SPARK_HEIGHT
-  panel:SetSize(width, y + 4)
+  panel:SetSize(width, y + 14) -- room for the grip in the corner
   AnchorPanel()
+end
+
+-- The grip in the expanded panel's corner sizes the bar and the panel together: the same
+-- setting as /sbar scale (0.5-2). Dragged, the corner follows the mouse sideways; a right click
+-- brings back 1.
+local function SetScale(v)
+  db.scale = math.floor(math.min(2, math.max(0.5, v)) * 100 + 0.5) / 100
+  bar:SetScale(db.scale)
+  AnchorPanel()
+  if WA.Options then WA.Options.Refresh() end
+end
+
+local function MakeGrip()
+  local g = WA.Style.Grip(panel, L"Drag: resize the session bar.", true, 1)
+  local start, x0, left0
+  local function Stop()
+    g:SetScript("OnUpdate", nil)
+    panel.sizing = nil
+    SetScale(bar:GetScale())
+  end
+  g:SetScript("OnMouseDown", function(_, button)
+    if button ~= "LeftButton" then return end
+    x0 = GetCursorPosition()
+    left0 = (tonumber(panel:GetLeft()) or 0) * (tonumber(panel:GetEffectiveScale()) or 1)
+    start = tonumber(bar:GetScale()) or 1
+    if x0 - left0 < 20 then return end
+    panel.sizing = true
+    g:SetScript("OnUpdate", function()
+      local x = GetCursorPosition()
+      bar:SetScale(math.min(2, math.max(0.5, start * (x - left0) / (x0 - left0))))
+    end)
+  end)
+  g:SetScript("OnMouseUp", function(_, button)
+    if panel.sizing == true then Stop()
+    elseif button == "RightButton" then SetScale(1) end
+  end)
+  g:SetScript("OnHide", function() if panel.sizing == true then Stop() end end)
+  panel.grip = g
 end
 
 local function SetExpanded(on)
@@ -1319,6 +1357,7 @@ WA.onLoad[#WA.onLoad + 1] = function()
   WA.Style.Skin(bar, 0.85)
   WA.Style.Skin(panel, 0.92)
   WA.Style.Skin(tipSpark, 0.92)
+  MakeGrip()
   if db.scale then bar:SetScale(db.scale) end
   bar:ClearAllPoints()
   if db.pos then

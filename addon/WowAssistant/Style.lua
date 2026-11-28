@@ -471,26 +471,6 @@ function S.Tabs(f, list, onSelect)
   return T
 end
 
--- A scroll area with a scroll bar (when the game has the template). Returns scroll, child.
-function S.Scroll(f, left, top, right, bottom, width)
-  local scroll = Try("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-  local bar = scroll ~= nil
-  scroll = scroll or CreateFrame("ScrollFrame", nil, f)
-  scroll:SetPoint("TOPLEFT", left, -top)
-  scroll:SetPoint("BOTTOMRIGHT", -(right + (bar and 24 or 0)), bottom)
-  local child = CreateFrame("Frame", nil, scroll)
-  child:SetSize(width, 10)
-  scroll:SetScrollChild(child)
-  if not bar then
-    scroll:EnableMouseWheel(true)
-    scroll:SetScript("OnMouseWheel", function(s, delta)
-      local max = math.max(0, (child.h or 0) - (tonumber(s:GetHeight()) or 0))
-      s:SetVerticalScroll(math.max(0, math.min(max, (tonumber(s:GetVerticalScroll()) or 0) - delta * 48)))
-    end)
-  end
-  return scroll, child
-end
-
 S.BAR = 10 -- a list's scroll bar is this wide, 4 px right of the last column
 
 -- Where the columns of a table `width` wide go: { x, w } each. The columns marked to stretch
@@ -556,20 +536,59 @@ function S.ScrollBar(parent, onChange)
   return bar
 end
 
+-- A scroll area with the slim scroll bar on its right; the bar hides while everything fits.
+-- Returns scroll, child: set child.h to the content's height, then call scroll.Update(). The
+-- wheel moves a quarter of the view a notch, a page with Shift.
+function S.Scroll(f, left, top, right, bottom, width)
+  local scroll = CreateFrame("ScrollFrame", nil, f)
+  scroll:SetPoint("TOPLEFT", left, -top)
+  scroll:SetPoint("BOTTOMRIGHT", -(right + S.BAR + 6), bottom)
+  local child = CreateFrame("Frame", nil, scroll)
+  child:SetSize(width, 10)
+  scroll:SetScrollChild(child)
+  local function Range()
+    local total = math.floor(tonumber(child.h) or 0)
+    local visible = math.floor(tonumber(scroll:GetHeight()) or 0)
+    return total, visible, math.max(0, total - visible)
+  end
+  local bar = S.ScrollBar(scroll, function(v) scroll.ScrollTo(v) end)
+  bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 6, 0)
+  bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 6, 0)
+  scroll.bar, scroll.offset = bar, 0
+  function scroll.ScrollTo(px)
+    local total, visible, max = Range()
+    local v = math.max(0, math.min(max, math.floor((tonumber(px) or 0) + 0.5)))
+    scroll.offset = v
+    scroll:SetVerticalScroll(v)
+    bar:Set(v, total, visible)
+    bar:SetShown(max > 0)
+  end
+  function scroll.Update() scroll.ScrollTo(scroll.offset) end
+  scroll:EnableMouseWheel(true)
+  scroll:SetScript("OnMouseWheel", function(_, delta)
+    local _, visible = Range()
+    local step = IsShiftKeyDown and IsShiftKeyDown() and math.max(20, visible - 40) or math.max(40, math.floor(visible / 4))
+    scroll.ScrollTo(scroll.offset - delta * step)
+  end)
+  scroll:SetScript("OnSizeChanged", function() scroll.Update() end)
+  scroll:SetScript("OnScrollRangeChanged", function() scroll.Update() end)
+  return scroll, child
+end
+
 -- The wheel over a list: five entries a notch, a page with Shift. Returns the new offset.
 function S.Wheel(offset, delta, total, visible)
   local step = IsShiftKeyDown and IsShiftKeyDown() and math.max(1, visible - 1) or 5
   return math.max(0, math.min(math.max(0, total - visible), offset - delta * step))
 end
 
--- A grip in the bottom right corner that resizes the window: onDone() after a drag, onReset()
--- on a right click (back to the default size).
-function S.ResizeGrip(f, onDone, onReset)
-  f:SetResizable(true)
+-- The grip in the bottom right corner of f (`corner` px in; by default where the window's border
+-- ends), with its tooltip: `text`, and with reset the right click line. The rune style tints it
+-- and gives it the corner's stud.
+function S.Grip(f, text, reset, corner)
   local g = CreateFrame("Button", nil, f)
   g:SetSize(16, 16)
   g:SetFrameLevel((tonumber(f:GetFrameLevel()) or 1) + 20)
-  local corner = S.Rune() and 6 or S.Wow() and 7 or 2
+  corner = corner or (S.Rune() and 6 or S.Wow() and 7 or 2)
   g:SetPoint("BOTTOMRIGHT", -corner, corner)
   g:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
   g:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
@@ -586,29 +605,90 @@ function S.ResizeGrip(f, onDone, onReset)
       end
     end
   end
+  g:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(WA.Fix(text), 1, 1, 1)
+    if reset then GameTooltip:AddLine(WA.Fix(L"Right-click: back to the default size."), 0.6, 0.8, 1) end
+    GameTooltip:Show()
+  end)
+  g:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  return g
+end
+
+-- A grip in the bottom right corner that resizes the window: onStart() before a drag, onDone()
+-- after it, onReset() on a right click (back to the default size).
+function S.ResizeGrip(f, onDone, onReset, onStart)
+  f:SetResizable(true)
+  local g = S.Grip(f, L"Drag: resize the window.", onReset ~= nil)
   g:SetScript("OnMouseDown", function(_, button)
     if button ~= "LeftButton" then return end
+    if onStart then onStart() end
     f.sizing = true
     f:StartSizing("BOTTOMRIGHT")
   end)
+  local function Stop()
+    f.sizing = nil
+    f:StopMovingOrSizing()
+    if onDone then onDone() end
+  end
   g:SetScript("OnMouseUp", function(_, button)
     if f.sizing == true then
-      f.sizing = nil
-      f:StopMovingOrSizing()
-      if onDone then onDone() end
+      Stop()
     elseif button == "RightButton" and onReset then
       onReset()
     end
   end)
-  g:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(WA.Fix(L"Drag: resize the window."), 1, 1, 1)
-    if onReset then GameTooltip:AddLine(WA.Fix(L"Right-click: back to the default size."), 0.6, 0.8, 1) end
-    GameTooltip:Show()
-  end)
-  g:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  -- the window closes mid-drag (Escape): the drag ends there
+  g:SetScript("OnHide", function() if f.sizing == true then Stop() end end)
   f.grip = g
   return g
+end
+
+-- Makes window f resizable from its bottom right corner and keeps its size in WA.db.sizes[key].
+-- opt.w, opt.h: the default size; opt.minW, opt.minH: the least one (numbers, or functions that
+-- give one); opt.onSize(w, h) lays the window out, at once and after every change. The size
+-- stays within the screen; a right click on the grip brings back the default.
+function S.Resizable(f, key, opt)
+  local function N(v)
+    if type(v) == "function" then v = v() end
+    return tonumber(v) or 0
+  end
+  local function Bounds()
+    local minW, minH = N(opt.minW), N(opt.minH)
+    local maxW = math.max(minW, tonumber(UIParent:GetWidth()) or 0)
+    local maxH = math.max(minH, tonumber(UIParent:GetHeight()) or 0)
+    if f.SetResizeBounds then
+      f:SetResizeBounds(minW, minH, maxW, maxH)
+    elseif f.SetMinResize then
+      f:SetMinResize(minW, minH)
+      f:SetMaxResize(maxW, maxH)
+    end
+    return minW, minH, maxW, maxH
+  end
+  local function Layout(w, h)
+    w, h = tonumber(w) or N(opt.w), tonumber(h) or N(opt.h)
+    f.size = { w = w, h = h }
+    if opt.onSize then opt.onSize(w, h) end
+  end
+  local function Apply(size)
+    local minW, minH, maxW, maxH = Bounds()
+    local w = math.max(minW, math.min(maxW, size and tonumber(size.w) or N(opt.w)))
+    local h = math.max(minH, math.min(maxH, size and tonumber(size.h) or N(opt.h)))
+    f:SetSize(w, h)
+    Layout(w, h)
+  end
+  f.ApplySize = Apply
+  S.ResizeGrip(f, function()
+    if not WA.db or type(f.size) ~= "table" then return end
+    if type(WA.db.sizes) ~= "table" then WA.db.sizes = {} end
+    WA.db.sizes[key] = { w = math.floor(f.size.w + 0.5), h = math.floor(f.size.h + 0.5) }
+  end, function()
+    if WA.db and type(WA.db.sizes) == "table" then WA.db.sizes[key] = nil end
+    Apply(nil)
+  end, Bounds)
+  f:SetScript("OnSizeChanged", function(_, w, h) Layout(w, h) end)
+  local saved = WA.db and type(WA.db.sizes) == "table" and WA.db.sizes[key]
+  Apply(type(saved) == "table" and saved or nil)
 end
 
 -- The setting; the windows change at the next /reload.

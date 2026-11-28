@@ -2150,4 +2150,5 @@ WA.HU = {
   ["Scans gear item by item, for when the full scan is not allowed yet. AH → vendor needs the full scan."] = "Tárgyanként szkenneli a felszereléseket, amikor a teljes szken még nem engedélyezett. Az AH → vendorhoz a teljes szken kell.",
   ["Drag: resize the window."] = "Húzás: az ablak átméretezése.",
   ["Right-click: back to the default size."] = "Jobb klikk: vissza az alapméretre.",
+  ["Drag: resize the session bar."] = "Húzás: a session sáv átméretezése.",
 }

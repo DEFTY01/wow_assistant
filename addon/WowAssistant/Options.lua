@@ -13,6 +13,8 @@ WA.Options = O
 
 local W, H = 720, 500
 local LABEL_W, GAP = 110, 24
+local MIN_COL = 320 -- a column narrower than this cuts the button texts
+local MIN_BTN = 84  -- a row that wraps keeps its buttons at least this wide
 local frame
 local controls = {} -- everything with a :Refresh()
 local loadedStyle -- the style the windows were built in (a change shows after /reload)
@@ -49,9 +51,28 @@ local function Refreshing(w, fn)
 end
 
 ---------------------------------------------------------------------------
--- layout: a column fills from the top down
+-- layout: a column fills from the top down, in a box of its own, so the window can put the
+-- boxes side by side or one under the other. What depends on the width is laid out again by the
+-- box's fits: fit(w, shift) places its widgets `shift` lower (rows above it wrapped) and returns
+-- how much taller it got.
 ---------------------------------------------------------------------------
-local function Column(f, x, y, w) return { f = f, x = x, y = y, w = w } end
+local function Column(parent)
+  local box = CreateFrame("Frame", nil, parent)
+  box.fits = {}
+  return { f = box, x = 0, y = 0 }
+end
+
+local function Fit(c, fn) c.f.fits[#c.f.fits + 1] = fn end
+
+-- Lays a box out at width w; returns its height.
+local function LayoutBox(box, w)
+  box:SetWidth(w)
+  local shift = 0
+  for _, fn in ipairs(box.fits) do shift = shift + (fn(w, shift) or 0) end
+  box.h = box.base + shift
+  box:SetHeight(math.max(1, box.h))
+  return box.h
+end
 
 local function Section(c, title)
   local h = c.f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHeader")
@@ -59,8 +80,8 @@ local function Section(c, title)
   h:SetText(title)
   local rule = St().Tint(c.f:CreateTexture(nil, "ARTWORK"), "rule", 0.3)
   rule:SetHeight(1)
-  rule:SetWidth(c.w)
   rule:SetPoint("TOPLEFT", c.x, c.y - 20)
+  rule:SetPoint("TOPRIGHT", c.f, "TOPRIGHT", 0, c.y - 20)
   c.y = c.y - 28
 end
 
@@ -93,21 +114,37 @@ local function DropRow(c, label, w, items, get, set, tip, cmd)
   return dd
 end
 
--- A row of buttons sharing the width: list = { { text, onClick, tip, cmd }, ... }.
-local function ButtonRow(c, label, list)
-  local x, w = c.x, c.w
-  if label then
-    Label(c, label)
-    x, w = c.x + LABEL_W, c.w - LABEL_W
-  end
-  local bw = math.floor((w - (#list - 1) * 6) / #list)
+-- A row of buttons sharing the width: list = { { text, onClick, tip, cmd }, ... }. With wrap
+-- (true, or the least width its texts need), a narrow box puts them on more lines (only rows that
+-- wrap may follow it in its box).
+local function ButtonRow(c, label, list, wrap)
+  local fs = label and Label(c, label)
+  local x0, y0 = c.x + (label and LABEL_W or 0), c.y
   local out = {}
   for i, b in ipairs(list) do
-    local btn = St().Button(c.f, b[1], bw, b[2])
-    btn:SetPoint("TOPLEFT", x + (i - 1) * (bw + 6), c.y)
-    Tip(btn, b[3], b[4])
-    out[i] = btn
+    out[i] = St().Button(c.f, b[1], 80, b[2])
+    Tip(out[i], b[3], b[4])
   end
+  Fit(c, function(w, shift)
+    local avail = w - x0
+    local per = #list
+    if wrap then
+      local least = tonumber(wrap) or MIN_BTN
+      per = math.max(1, math.min(#list, math.floor((avail + 6) / (least + 6))))
+    end
+    local bw = math.floor((avail - (per - 1) * 6) / per)
+    if fs then
+      fs:ClearAllPoints()
+      fs:SetPoint("TOPLEFT", c.x, y0 - shift - 5)
+    end
+    for i, btn in ipairs(out) do
+      local col, line = (i - 1) % per, math.floor((i - 1) / per)
+      btn:SetWidth(bw)
+      btn:ClearAllPoints()
+      btn:SetPoint("TOPLEFT", x0 + col * (bw + 6), y0 - shift - line * 30)
+    end
+    return (math.ceil(#list / per) - 1) * 30
+  end)
   c.y = c.y - 30
   return out
 end
@@ -157,10 +194,11 @@ local function General(c)
     function(v) if v ~= St().Name() then Run("style " .. v) end end,
     L"Runestone: dark slate with the rune light. Game frame: the game's gold border. Flat: plain. Shown after a reload.",
     "/wa style rune | wow | flat")
-  local reload = St().Button(c.f, L"Reload", c.w - LABEL_W - 136, function()
+  local reload = St().Button(c.f, L"Reload", 80, function()
     if C_UI and C_UI.Reload then C_UI.Reload() elseif ReloadUI then ReloadUI() end
   end)
   reload:SetPoint("LEFT", style, "RIGHT", 6, 0)
+  Fit(c, function(w) reload:SetWidth(w - LABEL_W - 136) end)
   Tip(reload, L"Reloads the interface, so the windows are drawn in the chosen style.", "/reload")
   Refreshing(reload, function(self) self:SetEnabled(St().Name() ~= loadedStyle) end)
 
@@ -237,7 +275,7 @@ local function SessionBar(c)
       Run(("sbar goal %s %s%s"):format(kind, a, d ~= "" and (" " .. d) or ""))
     end
     local set = St().Button(c.f, L"Set", 60, function() Set() end)
-    set:SetPoint("TOPRIGHT", c.f, "TOPLEFT", c.x + c.w, c.y)
+    set:SetPoint("TOPRIGHT", c.f, "TOPRIGHT", 0, c.y)
     deadline = Edit(c.f, 46, Set)
     deadline:SetPoint("RIGHT", set, "LEFT", -8, 0)
     local untilText = c.f:CreateFontString(nil, "OVERLAY", "WowAssistantFontMuted")
@@ -258,7 +296,7 @@ local function SessionBar(c)
 
   local goals = c.f:CreateFontString(nil, "OVERLAY", "WowAssistantFontMuted")
   goals:SetPoint("TOPLEFT", c.x, c.y - 2)
-  goals:SetWidth(c.w)
+  goals:SetPoint("TOPRIGHT", c.f, "TOPRIGHT", 0, c.y - 2)
   goals:SetJustifyH("LEFT")
   goals:SetWordWrap(false)
   Refreshing(goals, function(self) self:SetText(GoalText()) end)
@@ -274,7 +312,7 @@ local function SessionBar(c)
   -- a new session takes two clicks: the current one goes to the history
   local armed = 0
   local reset
-  reset = St().Button(c.f, L"Start a new session", c.w - 106, function(self)
+  reset = St().Button(c.f, L"Start a new session", 200, function(self)
     if armed == 0 then
       local token = math.random(1, 2 ^ 30)
       armed = token
@@ -289,9 +327,10 @@ local function SessionBar(c)
     Run("sbar reset")
   end)
   reset:SetPoint("TOPLEFT", c.x, c.y)
+  Fit(c, function(w) reset:SetWidth(w - 106) end)
   Tip(reset, L"Closes this session (its summary goes to chat and the history) and starts a new one.", "/wa sbar reset")
   local clear = St().Button(c.f, L"Clear goals", 100, function() Run("sbar goal clear") end)
-  clear:SetPoint("TOPRIGHT", c.f, "TOPLEFT", c.x + c.w, c.y)
+  clear:SetPoint("TOPRIGHT", c.f, "TOPRIGHT", 0, c.y)
   Tip(clear, L"Removes the gold and level goals.", "/wa sbar goal clear [gold | level]")
   c.y = c.y - 30
 end
@@ -303,7 +342,7 @@ local function Tools(c)
     { L"Craft & sell", function() Run("vendor") end, L"AH → vendor: what is worth crafting for a merchant.", "/wa vendor" },
     { L"Buy & resell", function() Run("flip") end, L"AH → vendor: auctions below the merchant price.", "/wa flip" },
     { L"Talents", function() Run("talents") end, L"The talent calculator.", "/wa talents" },
-  })
+  }, 104) -- "Gyártás, eladás"
   ButtonRow(c, L"Tools", {
     { L"Status", function() Run("status") end, L"Gold, bags, trainer and combat log state, in chat.", "/wa status" },
     { L"Scan the AH", function() Run("ah") end, L"A full auction house scan (the auction house must be open).", "/wa ah" },
@@ -311,7 +350,7 @@ local function Tools(c)
     { L"Talent data", function() Run("talent") end, L"Your talent trees and whether Wowhead Forever's data matches the game, in chat.", "/wa talent" },
     { L"Meter data", function() Run("meter") end, L"What the client gave about the last fight (for debugging), in chat.", "/wa meter" },
     { L"Save", function() Run("save") end, L"Saves the addon's data now (reloads the interface).", "/wa save" },
-  })
+  }, true)
 end
 
 local function Build()
@@ -319,28 +358,64 @@ local function Build()
   local f = S.Window("WowAssistantOptionsFrame", W, H, L"Options")
   frame = f
   local inset, top = f.inset, f.top
-  local colW = math.floor((W - 2 * inset - GAP) / 2)
-  local y0 = -(top + 6)
+  -- the settings scroll when the window is low; the scroll bar sits in the right margin
+  local scroll, child = S.Scroll(f, inset, top + 6, inset - 6, inset + 30, W - 2 * inset - 10)
+  f.scroll, f.child = scroll, child
 
-  local left = Column(f, inset, y0, colW)
+  local left = Column(child)
   General(left)
   left.y = left.y - 8
   Chronicle(left)
-
-  local right = Column(f, inset + colW + GAP, y0, colW)
+  local right = Column(child)
   SessionBar(right)
-
-  local bottom = Column(f, inset, math.min(left.y, right.y) - 6, W - 2 * inset)
-  Tools(bottom)
+  local tools = Column(child)
+  Tools(tools)
+  for _, c in ipairs({ left, right, tools }) do c.f.base = -c.y end
 
   local note = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontDisableSmall")
   note:SetPoint("BOTTOMLEFT", inset, inset)
   note:SetPoint("RIGHT", f, "RIGHT", -(inset + 130), 0)
   note:SetJustifyH("LEFT")
+  note:SetWordWrap(false)
   note:SetText(L"Each option runs the same /wa command; the tooltip shows which.")
   local help = S.Button(f, L"All commands", 120, function() Run("help") end)
   help:SetPoint("BOTTOMRIGHT", -inset, inset - 4)
   Tip(help, L"Lists every /wa command in chat.", "/wa help")
+
+  -- wide: General and Chronicle on the left, the session bar on the right, the tools under
+  -- them; narrow: one column
+  local function Place(box, x, y)
+    box:ClearAllPoints()
+    box:SetPoint("TOPLEFT", child, "TOPLEFT", x, y)
+  end
+  local function Layout(w)
+    local cw = math.floor(w - 2 * inset - 10)
+    child:SetWidth(cw)
+    local y
+    if cw >= 2 * MIN_COL + GAP then
+      local colW = math.floor((cw - GAP) / 2)
+      Place(left.f, 0, 0)
+      Place(right.f, colW + GAP, 0)
+      y = math.max(LayoutBox(left.f, colW), LayoutBox(right.f, colW)) + 6
+    else
+      y = 0
+      for _, c in ipairs({ left, right }) do
+        Place(c.f, 0, -y)
+        y = y + LayoutBox(c.f, cw) + 8
+      end
+    end
+    Place(tools.f, 0, -y)
+    y = y + LayoutBox(tools.f, cw)
+    child.h = y + 4
+    child:SetHeight(child.h)
+    note:SetShown(w >= 600)
+    scroll.Update()
+  end
+  S.Resizable(f, "options", {
+    w = W, h = H,
+    minW = MIN_COL + 2 * inset + 10, minH = top + 6 + 150 + inset + 30,
+    onSize = Layout,
+  })
 
   f:SetScript("OnShow", O.Refresh)
   f:Hide()

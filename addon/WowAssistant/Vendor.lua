@@ -80,26 +80,10 @@ end
 
 -- Lays both tabs out for the window's size (the hidden one too, so switching shows it right).
 local function Relayout(w, h)
-  w, h = tonumber(w) or W, tonumber(h) or need
-  host.size = { w = w, h = h }
   for _, t in ipairs(TABS) do
     local p = panels[t[1]]
     if p and p.Layout then p.Layout(w, h) end
   end
-end
-
-local function Bounds()
-  local sw, sh = tonumber(UIParent:GetWidth()) or 0, tonumber(UIParent:GetHeight()) or 0
-  return MIN_W, minH, math.max(MIN_W, sw), math.max(minH, sh)
-end
-
--- The saved size, or the default one, kept within what fits.
-local function ApplySize(size)
-  local minW, minH2, maxW, maxH = Bounds()
-  local w = math.max(minW, math.min(maxW, size and tonumber(size.w) or W))
-  local h = math.max(minH2, math.min(maxH, size and tonumber(size.h) or need))
-  host:SetSize(w, h)
-  Relayout(w, h)
 end
 
 local BUILD = {
@@ -145,30 +129,12 @@ local function Build()
     minH = math.max(minH, tonumber(p.minHeight) and body + p.minHeight or h)
   end
   -- resizing: from the bottom right corner, within the screen; the size is kept
-  local minW, minH2, maxW, maxH = Bounds()
-  if host.SetResizeBounds then
-    host:SetResizeBounds(minW, minH2, maxW, maxH)
-  elseif host.SetMinResize then
-    host:SetMinResize(minW, minH2)
-    host:SetMaxResize(maxW, maxH)
-  end
-  St.ResizeGrip(host, function()
-    if WA.db and host.size then
-      WA.db.vendorSize = { w = math.floor(host.size.w + 0.5), h = math.floor(host.size.h + 0.5) }
-    end
-  end, function()
-    if WA.db then WA.db.vendorSize = nil end
-    ApplySize(nil)
-  end)
-  host:SetScript("OnSizeChanged", function(_, w, h) Relayout(w, h) end)
-  ApplySize(WA.db and WA.db.vendorSize)
-  host:SetScript("OnHide", function()
-    if host.sizing == true then
-      host.sizing = nil
-      host:StopMovingOrSizing()
-    end
-    Leave()
-  end)
+  St.Resizable(host, "vendor", {
+    w = W, h = function() return need end,
+    minW = MIN_W, minH = function() return minH end,
+    onSize = Relayout,
+  })
+  host:SetScript("OnHide", Leave)
   local wait = 0
   host:SetScript("OnUpdate", function(_, elapsed)
     wait = wait + (elapsed or 0)

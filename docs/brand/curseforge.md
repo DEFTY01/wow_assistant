@@ -65,7 +65,7 @@ One window (`/wa vendor`, or the button at the auction house) with two tabs, bot
 auction house prices. The **Full AH scan** button on top runs the scan and shows where it stands.
 When another addon already downloaded the auction house, Waystone reads that list too.
 Merchant sell prices come straight from the game client, so they are always exact.
-Resize the window from its bottom right corner: the lists show as many rows as fit, with a scroll bar.
+The lists show as many rows as fit the window, with a scroll bar.
 
 **Craft & sell**: which craft brings the most gold when you sell it to a merchant?
 - Set how many times you craft (1, 5, 20 or **Best batch**). The costs, the vendor income and the net
@@ -112,6 +112,7 @@ and the tools. Each control's tooltip names its command.
 - Minimap button (left click: main window, right click: AH → vendor, Shift-click: session bar,
   Ctrl-click: options). It is listed in the addon compartment too.
 - Search box on every page.
+- Every window resizes from its bottom right corner and keeps its size; long pages and lists scroll.
 - Three window styles: **Runestone** (the default), the game's gold frames, or a plain flat look
   (`/wa style rune | wow | flat`).
 

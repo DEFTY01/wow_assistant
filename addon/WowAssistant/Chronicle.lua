@@ -265,7 +265,9 @@ end
 ---------------------------------------------------------------------------
 -- panel
 ---------------------------------------------------------------------------
-local ROWS = 15
+local ROWS = 15     -- the rows the default size shows; a taller window shows more
+local MIN_ROWS = 8
+local ROW_H = 18
 
 local function Value(e, cat)
   if cat == "survivor" then return e.xp end
@@ -287,6 +289,7 @@ local function BuildPanel()
   local inset = f.inset
   f.cat = db.lastCategory or "xp"
   f.view = "guild"
+  f.list, f.rows, f.offset, f.visible = {}, {}, 0, 0
 
   f.sub = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontNormal")
   f.sub:SetPoint("TOPLEFT", inset, -f.top)
@@ -296,23 +299,22 @@ local function BuildPanel()
 
   -- category buttons, spread over the full width (the addon font has ő, the game's does not)
   local n, gap = #CATEGORIES, 4
-  local bw = math.floor((W - 2 * inset - (n - 1) * gap) / n)
   local tabY = -(f.top + 20)
   f.tabs = {}
-  for i, c in ipairs(CATEGORIES) do
-    local b = St.Button(f, c.label, bw, function()
+  for _, c in ipairs(CATEGORIES) do
+    f.tabs[c.id] = St.Button(f, c.label, 60, function()
       f.cat = c.id
       f.view = "guild"
+      f.offset = 0
       db.lastCategory = c.id
       f:Refresh()
     end)
-    b:SetPoint("TOPLEFT", inset + (i - 1) * (bw + gap), tabY)
-    f.tabs[c.id] = b
   end
 
   local bottom = inset - 4
   local mine = St.Button(f, L"My characters", 110, function()
     f.view = f.view == "mine" and "guild" or "mine"
+    f.offset = 0
     f:Refresh()
   end)
   mine:SetPoint("BOTTOMLEFT", inset, bottom)
@@ -328,42 +330,87 @@ local function BuildPanel()
   f.footer:SetJustifyH("RIGHT")
   f.footer:SetWordWrap(false)
 
-  local rowsTop = -(f.top + 52)
-  f.rows = {}
-  for i = 1, ROWS do
+  -- the list: as many rows as fit, a scroll bar on the right, the wheel moves it
+  local rowsTop = f.top + 52
+  local KEYS = { "rank", "name", "level", "value" }
+  local function Row(i)
+    if f.rows[i] then return f.rows[i] end
     local r = {}
-    local y = rowsTop - (i - 1) * 18
-    r.rank = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-    r.rank:SetPoint("TOPLEFT", inset, y)
+    for _, k in ipairs(KEYS) do r[k] = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall") end
     r.rank:SetWidth(24)
     r.rank:SetJustifyH("RIGHT")
-    r.name = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-    r.name:SetPoint("TOPLEFT", inset + 32, y)
-    r.name:SetWidth(210)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
-    r.level = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-    r.level:SetPoint("TOPLEFT", inset + 250, y)
-    r.value = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-    r.value:SetPoint("TOPRIGHT", -inset, y)
     r.value:SetJustifyH("RIGHT")
     f.rows[i] = r
+    return r
   end
-  f:SetHeight(f.top + 52 + ROWS * 18 + 40)
+  f.bar = St.ScrollBar(f, function(v)
+    f.offset = v
+    f:Draw()
+  end)
+  f:EnableMouseWheel(true)
+  f:SetScript("OnMouseWheel", function(self, delta)
+    self.offset = St.Wheel(self.offset, delta, #self.list, self.visible)
+    self:Draw()
+  end)
 
   -- shown in the middle of the list when there is nothing to list
   f.empty = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontMuted")
-  f.empty:SetPoint("TOP", f, "TOP", 0, rowsTop - 60)
-  f.empty:SetWidth(W - 4 * inset)
+  f.empty:SetPoint("TOP", f, "TOP", 0, -(rowsTop + 60))
   f.empty:SetJustifyH("CENTER")
 
-  function f:SetRow(i, rank, name, level, value)
-    local r = self.rows[i]
-    r.rank:SetText(rank or "")
-    r.name:SetText(name or "")
-    r.level:SetText(level or "")
-    r.value:SetText(value or "")
+  -- The rows from the offset; each entry of f.list is { rank, name, level, value }.
+  function f:Draw()
+    local list, vis = self.list, self.visible
+    self.offset = math.max(0, math.min(self.offset, math.max(0, #list - vis)))
+    for i = 1, vis do
+      local e, r = list[self.offset + i] or {}, self.rows[i]
+      for k, key in ipairs(KEYS) do r[key]:SetText(e[k] or "") end
+    end
+    self.bar:Set(self.offset, #list, vis)
   end
+
+  -- The layout for a size: the buttons share the width, the name column takes what is left,
+  -- the rows fill the height.
+  local function Layout(w, h)
+    local inner = w - 2 * inset
+    local bw = math.floor((inner - (n - 1) * gap) / n)
+    for i, c in ipairs(CATEGORIES) do
+      local b = f.tabs[c.id]
+      b:SetWidth(bw)
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", inset + (i - 1) * (bw + gap), tabY)
+    end
+    local listW = inner - St.BAR - 4
+    local levelX = listW - 170
+    local vis = math.max(1, math.floor((h - rowsTop - 40) / ROW_H))
+    for i = 1, math.max(vis, #f.rows) do
+      local r = i <= vis and Row(i) or f.rows[i]
+      local y = -(rowsTop + (i - 1) * ROW_H)
+      r.rank:ClearAllPoints()
+      r.rank:SetPoint("TOPLEFT", inset, y)
+      r.name:ClearAllPoints()
+      r.name:SetPoint("TOPLEFT", inset + 32, y)
+      r.name:SetWidth(levelX - 40)
+      r.level:ClearAllPoints()
+      r.level:SetPoint("TOPLEFT", inset + levelX, y)
+      r.value:ClearAllPoints()
+      r.value:SetPoint("TOPRIGHT", f, "TOPLEFT", inset + listW, y)
+      for _, k in ipairs(KEYS) do r[k]:SetShown(i <= vis) end
+    end
+    f.bar:ClearAllPoints()
+    f.bar:SetPoint("TOPLEFT", f, "TOPLEFT", inset + listW + 4, -rowsTop)
+    f.bar:SetHeight(vis * ROW_H)
+    f.empty:SetWidth(inner - 2 * inset)
+    f.visible = vis
+    f:Draw()
+  end
+  St.Resizable(f, "chronicle", {
+    w = W, h = rowsTop + ROWS * ROW_H + 40,
+    minW = W, minH = rowsTop + MIN_ROWS * ROW_H + 40, -- narrower, "Profession" would not fit its button
+    onSize = Layout,
+  })
 
   function f:Refresh()
     local wk = WeekKey()
@@ -371,24 +418,25 @@ local function BuildPanel()
     for id, b in pairs(self.tabs) do
       if id == self.cat and self.view == "guild" then b:LockHighlight() else b:UnlockHighlight() end
     end
-    for i = 1, ROWS do self:SetRow(i) end
+    local list = {}
+    self.list = list
     self.empty:SetText("")
 
     if self.view == "mine" then
       self.sub:SetText((L"My characters – this week (since %s)"):format(from))
-      local list = {}
+      local mine = {}
       for key, c in pairs(db.chars) do
         local g = Gains(c, wk)
-        if g then list[#list + 1] = { key = key, c = c, g = g } end
+        if g then mine[#mine + 1] = { key = key, c = c, g = g } end
       end
-      table.sort(list, function(a, b) return a.g.xp > b.g.xp end)
-      for i, e in ipairs(list) do
-        if i > ROWS then break end
-        self:SetRow(i, "", ClassColor(e.c.class) .. DisplayName(e.key) .. "|r", "Lv " .. (e.g.level or "?"),
-          ("+%s XP  %s  +%d q"):format(Abbrev(e.g.xp), Money(e.g.money), e.g.quests))
+      table.sort(mine, function(a, b) return a.g.xp > b.g.xp end)
+      for i, e in ipairs(mine) do
+        list[i] = { "", ClassColor(e.c.class) .. DisplayName(e.key) .. "|r", "Lv " .. (e.g.level or "?"),
+          ("+%s XP  %s  +%d q"):format(Abbrev(e.g.xp), Money(e.g.money), e.g.quests) }
       end
       self.footer:SetText("")
       if #list == 0 then self.empty:SetText(L"No weekly data yet.") end
+      self:Draw()
       return
     end
 
@@ -403,20 +451,20 @@ local function BuildPanel()
       self.footer:SetText(L"Self-reported data · /azc help")
     end
     local week = guild and db.guild[guild] and db.guild[guild][wk] or {}
-    local list = {}
+    local members = {}
     for member, e in pairs(week) do
       if cat ~= "survivor" or ((e.deaths or 0) == 0 and (e.xp or 0) > 0) then
-        list[#list + 1] = { member = member, e = e }
+        members[#members + 1] = { member = member, e = e }
       end
     end
-    table.sort(list, function(a, b) return Value(a.e, cat) > Value(b.e, cat) end)
-    for i, x in ipairs(list) do
-      if i > ROWS then break end
+    table.sort(members, function(a, b) return Value(a.e, cat) > Value(b.e, cat) end)
+    for i, x in ipairs(members) do
       local name = ClassColor(x.e.class) .. DisplayName(x.member) .. "|r"
       if x.member == GuildName() then name = name .. " |cff00ff00(te)|r" end
-      self:SetRow(i, i .. ".", name, x.e.level and ("Lv " .. x.e.level) or "", FormatValue(cat, Value(x.e, cat)))
+      list[i] = { i .. ".", name, x.e.level and ("Lv " .. x.e.level) or "", FormatValue(cat, Value(x.e, cat)) }
     end
     if #list == 0 then self.empty:SetText(L"No data in this category yet.") end
+    self:Draw()
   end
 
   f:Hide()

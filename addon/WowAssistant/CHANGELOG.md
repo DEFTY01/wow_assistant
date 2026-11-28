@@ -1,10 +1,17 @@
 ## 2.37.1
 
-Vendor crafting and AH → vendor are one window now, resizable and with scroll bars, and AH → vendor fills up reliably.
+Every window resizes from its corner and scrolls where it runs long. Vendor crafting and AH → vendor are one window now, and AH → vendor fills up reliably.
+
+- **Every window resizes**: drag the grip in the bottom right corner of the main window, AH → vendor, the weekly contest or Options. The size is kept between sessions; right-click the grip for the default size. A window never gets bigger than the screen, nor smaller than its content needs.
+  - **Main window**: the page takes the width and is laid out again; wide tables give their columns more room, and in a narrow window the columns shrink together instead of running off the edge. The talent trees stay side by side down to the least width.
+  - **Weekly contest**: as many rows as fit, and it lists everyone now: it used to stop at 15. The wheel and a scroll bar move the list.
+  - **Options**: side by side when wide, one column when narrow; the tool buttons wrap onto more lines.
+  - **Session bar**: the grip in the corner of the opened panel sizes the bar and the panel together, the same setting as Scale in Options and `/wa sbar scale`. Right-click: back to 1.
+- **Scroll bars**: the main window's pages and Options have a slim scroll bar in the window's colours, shown when the content is taller than the window. The wheel moves a quarter of the view a notch, a page with Shift.
 
 - **One window, AH → vendor**, with two tabs: **Craft & sell** (what used to be Vendor crafting: buy the materials, craft, sell to a merchant) and **Buy & resell** (an auction below the merchant price, sold as it is). Both live on the same auction house prices. It opens on the tab you used last; `/wa vendor` and `/wa flip` open it on their tab. The auction house has one button for it, the main window's side menu one entry, and the minimap button's right click opens it.
 - **Full AH scan in the window**: the row on top starts the scan and says where it stands: downloading, reading the auctions, loading the merchant prices (with how many items are left), or how many minutes until the server allows the next one.
-- **Resizable window**: drag the grip in its bottom right corner. The lists show as many rows as fit, and the recipe, product and item columns take the extra width. The size is kept; right-click the grip for the default size.
+- In AH → vendor the lists show as many rows as fit, and the recipe, product and item columns take the extra width.
 - **Scroll bar** on both lists: drag it or click the track. The mouse wheel moves five rows a notch (it was three), a page with Shift.
 - **Fix: AH → vendor could stay empty.** The server allows one full auction house download every 15 minutes, for every addon together. When another addon took it first (for example one that scans by itself when the auction house opens), Waystone's own request got no answer. Now Waystone reads the list that is already in the game, whoever asked for it: when another addon downloads it, Waystone reads it too, and the button reads the list that is here instead of asking again.
 - AH → vendor shows what it found while the rest of the merchant prices are still loading, and fills up as they arrive. It used to show nothing until the last one, up to a minute and a half after the scan.
