@@ -282,6 +282,50 @@ M.WEAPON_SKILLS = { [0] = "Axes", [1] = "Two-Handed Axes", [2] = "Bows", [3] = "
   [7] = "Swords", [8] = "Two-Handed Swords", [10] = "Staves", [13] = "Fist Weapons", [15] = "Daggers", [16] = "Thrown",
   [18] = "Crossbows" }
 local WEAPON_SKILLS = M.WEAPON_SKILLS
+-- The weapon skill spells by subclass, with their Wowhead Forever names (spell=196 "One-Handed
+-- Axes"): Forever has no skill lines, the spells and the trainer window tell what is known.
+M.WEAPON_SPELLS = { [0] = { 196, "One-Handed Axes" }, [1] = { 197, "Two-Handed Axes" }, [2] = { 264, "Bows" }, [3] = { 266, "Guns" },
+  [4] = { 198, "One-Handed Maces" }, [5] = { 199, "Two-Handed Maces" }, [6] = { 200, "Polearms" }, [7] = { 201, "One-Handed Swords" },
+  [8] = { 202, "Two-Handed Swords" }, [10] = { 227, "Staves" }, [13] = { 15590, "Fist Weapons" }, [15] = { 1180, "Daggers" },
+  [16] = { 2567, "Thrown" }, [18] = { 5011, "Crossbows" } }
+-- Who teaches them: the Weapon Masters of Wowhead Forever (search "weapon master", each NPC's
+-- "Teaches" tab), with their city (the NPC's location) and side.
+M.WEAPON_MASTERS = {
+  { npc = 11867, name = "Woo Ping", city = "Stormwind City", side = "Alliance", teaches = { 6, 7, 8, 10, 15, 18 } },
+  { npc = 11865, name = "Buliwyf Stonehand", city = "Ironforge", side = "Alliance", teaches = { 0, 1, 3, 4, 5, 13 } },
+  { npc = 13084, name = "Bixi Wobblebonk", city = "Ironforge", side = "Alliance", teaches = { 15, 16, 18 } },
+  { npc = 11866, name = "Ilyenia Moonfire", city = "Darnassus", side = "Alliance", teaches = { 2, 10, 13, 15, 16 } },
+  { npc = 11868, name = "Sayoc", city = "Orgrimmar", side = "Horde", teaches = { 0, 1, 2, 13, 15, 16 } },
+  { npc = 2704, name = "Hanashi", city = "Orgrimmar", side = "Horde", teaches = { 0, 1, 2, 10, 16 } },
+  { npc = 11869, name = "Ansekhwa", city = "Thunder Bluff", side = "Horde", teaches = { 3, 4, 5, 10 } },
+  { npc = 11870, name = "Archibald", city = "Undercity", side = "Horde", teaches = { 6, 7, 8, 15, 18 } },
+}
+
+-- Where a weapon skill is learned: the weapon masters of this side who teach it.
+function M.WeaponMasters(sub, side)
+  local out = {}
+  for _, w in ipairs(M.WEAPON_MASTERS) do
+    if not side or w.side == side then
+      for _, s in ipairs(w.teaches) do
+        if s == sub then out[#out + 1] = w break end
+      end
+    end
+  end
+  return out
+end
+
+-- "One-Handed Swords is not trained yet: learn it from a weapon master: Woo Ping (Stormwind City)".
+-- weapons: { [subclass] = true known / false not known }, nil or a missing entry: not known
+-- whether it is (no warning then).
+function M.TrainingNote(weapons, itemClass, sub, side)
+  if itemClass ~= 2 or type(weapons) ~= "table" or weapons[sub] ~= false then return nil end
+  local spell = M.WEAPON_SPELLS[sub]
+  if not spell then return nil end
+  local where = {}
+  for _, w in ipairs(M.WeaponMasters(sub, side)) do where[#where + 1] = ("%s (%s)"):format(w.name, w.city) end
+  if #where == 0 then return (L"%s is not trained yet"):format(spell[2]) end
+  return (L"%s is not trained yet: learn it from a weapon master: %s"):format(spell[2], table.concat(where, L" or "))
+end
 M.SLOT_HU = WA.LR {
   HEAD = L"head", NECK = L"neck", SHOULDER = L"shoulder", BACK = L"back", CHEST = L"chest", WRIST = L"wrist", HANDS = L"hands",
   WAIST = L"waist", LEGS = L"legs", FEET = L"feet", FINGER_1 = L"ring", FINGER_2 = L"ring", TRINKET_1 = "trinket",
@@ -297,6 +341,47 @@ function M.Usable(class, item, level)
   return item.itemClass == 4
 end
 function M.RogueUsable(item) return M.Usable("ROGUE", item) end
+
+-- An item only some classes may use: Wowhead Forever's "Classes:" line, in GameData.lua's loot
+-- rows as field 26 ("WARRIOR" or "PRIEST,MAGE,WARLOCK"; "" any class). Not a string: not known,
+-- allowed (the armor and weapon type rules still apply).
+function M.ClassAllowed(class, classes)
+  if type(classes) ~= "string" or classes == "" or not class then return true end
+  for c in classes:gmatch("[^,]+") do
+    if c == class then return true end
+  end
+  return false
+end
+
+-- The level a dungeon is meant for: Wowhead Forever's level range ("Level: 42 - 52" on the zone
+-- page). Forever's own dungeons have none there: then the median required level of its drops,
+-- marked as such. Returns the level and whether it came from the drops.
+local dungeonLevels = setmetatable({}, { __mode = "k" })
+function M.DungeonLevel(D, zoneId)
+  local d = D and D.dungeons and D.dungeons[zoneId]
+  if not d then return nil end
+  if (d[2] or 0) > 0 then return d[2], false end
+  local cache = dungeonLevels[D]
+  if not cache then
+    local reqs = {}
+    for _, r in ipairs(D.loot or {}) do
+      if r[12] == "dungeon" and (r[6] or 0) > 0 then
+        local list = reqs[r[2]]
+        if not list then list = {} reqs[r[2]] = list end
+        list[#list + 1] = r[6]
+      end
+    end
+    cache = {}
+    for zone, list in pairs(reqs) do
+      table.sort(list)
+      cache[zone] = list[math.floor(#list / 2) + 1]
+    end
+    dungeonLevels[D] = cache
+  end
+  local lvl = cache[zoneId]
+  if lvl then return lvl, true end
+  return (d[4] or 0) > 0 and d[4] or nil, false
+end
 
 ---------------------------------------------------------------------------
 -- buffs (src/buffs.ts)
@@ -377,7 +462,20 @@ end
 -- input.spec (M.Spec) goes with the context, so every page can say which spec the model counts for.
 function M.Context(input)
   local ctx = ClassContext(input)
-  if ctx then ctx.spec = input.spec end
+  if ctx then
+    ctx.spec = input.spec
+    -- Forever has no skill lines, so the class's own check stays silent: then the weapon skills
+    -- the game reports (input.weapons) say whether a weapon type still has to be learned, and where
+    local own = ctx.weaponWarning
+    function ctx.weaponWarning(itemClass, sub)
+      local w = own and own(itemClass, sub)
+      if w then return w end
+      return M.TrainingNote(input.weapons, itemClass, sub, input.faction)
+    end
+    function ctx.weaponUntrained(itemClass, sub)
+      return itemClass == 2 and type(input.weapons) == "table" and input.weapons[sub] == false
+    end
+  end
   return ctx
 end
 
@@ -717,13 +815,22 @@ function M.GearReport(ctx, lookahead, D)
   lookahead = lookahead or 3
   D = D or WowAssistantData or {}
   local level, baseline = ctx.level, ctx.baseline
-  local rows = {}
+  -- an item counts from the level it can be worn at and its dungeon is meant for: a level 36
+  -- character gets nothing from Uldaman (42–52), those go under "later"
+  local rows, from = {}, {}
   for _, r in ipairs(D.loot or {}) do
-    if r[12] == "dungeon" and (r[6] or 0) <= level + lookahead and D.dungeons[r[2]] then rows[#rows + 1] = r end
+    if r[12] == "dungeon" and D.dungeons[r[2]] and M.ClassAllowed(ctx.class, r[26]) then
+      local f = math.max(r[6] or 0, M.DungeonLevel(D, r[2]) or 0)
+      if f <= level + lookahead then
+        rows[#rows + 1] = r
+        from[r] = f
+      end
+    end
   end
   local upgrades = {}
   for _, r in ipairs(rows) do
     local id, cls, sub = r[1], r[8], r[9]
+    local dLevel, fromDrops = M.DungeonLevel(D, r[2])
     -- mail is checked a few levels ahead: a hunter's mail shows under "later" from 37
     local ok = not ctx.equippedIds[id] and ctx.usableAt(cls, sub, level + lookahead)
     local slots, twoHand
@@ -736,9 +843,11 @@ function M.GearReport(ctx, lookahead, D)
       upgrades[#upgrades + 1] = {
         itemId = id, name = r[3], quality = r[4], itemLevel = r[5], reqLevel = r[6], slot = best.slot,
         replaces = eq and eq.name or nil, boss = r[10], dropPct = r[11], dungeon = D.dungeons[r[2]][1], zoneId = r[2],
-        gain = best.gain, gainPct = best.gain / baseline * 100,
-        usableNow = (r[6] or 0) <= level and ctx.usableAt(cls, sub, level),
+        gain = best.gain, gainPct = best.gain / baseline * 100, fromLevel = from[r],
+        dungeonLevel = dLevel, dungeonLevelFromDrops = fromDrops or nil, tooHard = (dLevel or 0) > level or nil,
+        usableNow = from[r] <= level and ctx.usableAt(cls, sub, level),
         detail = ctx.describe(add, sub), warning = ctx.weaponWarning(cls, sub),
+        untrained = ctx.weaponUntrained and ctx.weaponUntrained(cls, sub) or nil,
       }
     end
   end
@@ -770,8 +879,9 @@ function M.GearReport(ctx, lookahead, D)
       if u.dropPct then known = known + 1 perRun = perRun + u.gain * (u.dropPct / 100) end
     end
     local d = D.dungeons[zoneId]
+    local dLevel = M.DungeonLevel(D, zoneId)
     dungeons[#dungeons + 1] = {
-      zoneId = zoneId, name = d[1], levels = (d[2] and d[2] > 0) and (d[2] .. "–" .. d[3]) or "?",
+      zoneId = zoneId, name = d[1], levels = (d[2] and d[2] > 0) and (d[2] .. "–" .. d[3]) or (dLevel and ("~" .. dLevel)) or "?",
       gain = gain, perRun = known > 0 and perRun or nil, gainPct = gain / baseline * 100, upgrades = ups,
     }
   end

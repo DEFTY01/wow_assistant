@@ -52,12 +52,14 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
 - An **in-game talent calculator** (`/wa talents`): your trees, a plan, and what every talent is
   worth in DPS with your current gear.
 - The most valuable next point, and how your plan compares with your current talents.
+- Dual spec: load either talent set into the plan.
 - Checks that the talent data matches the game (`/wa talent`).
 
 ### Plan and gear
 - **Plan**: what to buy and what to do next, from your level, gold, skills and class.
 - **Gear**: what is worth replacing and which dungeon or quest drops the upgrade, scored with your
-  class's damage model.
+  class's damage model. Only what your class may use, from dungeons meant for your level; a weapon
+  type you have not learned yet comes with the weapon master who teaches it.
 - **Enchants** that suit your role, for every class.
 
 ### AH → vendor: gold from merchants

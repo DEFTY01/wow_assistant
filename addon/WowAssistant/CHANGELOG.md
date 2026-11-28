@@ -1,3 +1,14 @@
+## 2.37.2
+
+Gear suggests only what your class may use, from dungeons meant for your level. The talent calculator reads your talents in Forever, both sets with dual spec. The Plan page lists each profession once.
+
+- **Fix: Gear suggested items for other classes.** A druid was offered The Shoveler, a mace only warriors may use. Every dungeon and quest drop now carries Wowhead Forever's "Classes:" line, and items for other classes are left out. Auction house offers and crafted gear are checked on the item's own tooltip in the game.
+- **Fix: Gear suggested dungeons too hard for your level.** At level 36 it sent you to Uldaman, a dungeon for level 42 to 52. An item now counts from the level its dungeon is meant for (Wowhead Forever's level range). Forever's own dungeons have no range there, so they count from the usual required level of their drops, shown as "~40". A dungeon still too hard goes under "A few levels later", from the level it is meant for, and its tooltip says why. Dungeon quests on the Plan page follow the same rule.
+- **A weapon type not learned yet**: the item is marked "(learn the weapon type)", and its tooltip names the weapon masters of your side who teach it, for example "Daggers is not trained yet: learn it from a weapon master: Sayoc (Orgrimmar) or Archibald (Undercity)". Waystone knows what you have learned from the game's weapon skill spells, or from what the weapon master's window showed. The weapon masters and what each teaches come from Wowhead Forever.
+- **Fix: "Current talents" loaded nothing.** Forever keeps talents in a different kind of tree than Classic, which Waystone could not read, so the calculator, the damage model and the spec got no talents at all. Waystone reads Forever's talent tree now: your points, the ranks you have applied (not the ones still pending in the talent window), and which talent opens which.
+- **Dual spec**: with two talent sets the talent page has a button for each, "Set 1 (active)" and "Set 2", and either loads its current talents into the plan. A set never used says so. Switching sets, or changing a talent, updates the windows.
+- **Fix: the Plan page listed professions twice.** Each profession shows once now, even when the game reports one in two places.
+
 ## 2.37.1
 
 The full AH scan no longer slows the game down. Every window resizes from its corner and scrolls where it runs long. Vendor crafting and AH → vendor are one window now, and AH → vendor fills up reliably.

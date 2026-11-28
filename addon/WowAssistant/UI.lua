@@ -2098,7 +2098,9 @@ function UI.pages.gear()
   local rows = {}
   for _, s in ipairs(g.bySlot) do
     for i, u in ipairs(s.best) do
-      rows[#rows + 1] = { cells = { Cell(WA.Model.SLOT_HU[s.slot] or s.slot, s.slot .. i), Cell(Item(u.name, u.quality), u.name),
+      -- a weapon type not learned yet is marked; the tooltip says which weapon master teaches it
+      local name = Item(u.name, u.quality) .. (u.untrained and (" |cffff9933" .. L"(learn the weapon type)" .. "|r") or "")
+      rows[#rows + 1] = { cells = { Cell(WA.Model.SLOT_HU[s.slot] or s.slot, s.slot .. i), Cell(name, u.name),
         Cell(Gain(u.gain), u.gain), u.dungeon .. (u.boss and (" · " .. u.boss) or ""), i == 1 and (s.current or "–") or "",
         Cell(Pct(u.gainPct), u.gainPct), Cell(u.dropPct and Pct(u.dropPct) or "–", u.dropPct or 0) },
         itemId = u.itemId, tip = u.detail .. (u.warning and ("\n" .. u.warning) or ""), first = i == 1 }
@@ -2144,8 +2146,13 @@ function UI.pages.gear()
   if #g.later > 0 then
     local lrows = {}
     for _, u in ipairs(g.later) do
-      lrows[#lrows + 1] = { cells = { Cell(u.reqLevel, u.reqLevel), Cell(Item(u.name, u.quality), u.name), WA.Model.SLOT_HU[u.slot] or u.slot,
-        Cell(Gain(u.gain), u.gain), u.dungeon .. (u.boss and (" · " .. u.boss) or "") }, itemId = u.itemId, tip = u.detail }
+      local lvl = u.fromLevel or u.reqLevel
+      -- why later: the item's own level, or the dungeon is too hard for now
+      local why = u.tooHard and (u.dungeonLevelFromDrops and (L"%s: by its drops, a dungeon for level %d or so"):format(u.dungeon, u.dungeonLevel)
+        or (L"%s is meant for level %d and up (Wowhead Forever)"):format(u.dungeon, u.dungeonLevel)) or nil
+      lrows[#lrows + 1] = { cells = { Cell(lvl, lvl), Cell(Item(u.name, u.quality), u.name), WA.Model.SLOT_HU[u.slot] or u.slot,
+        Cell(Gain(u.gain), u.gain), u.dungeon .. (u.boss and (" · " .. u.boss) or "") }, itemId = u.itemId,
+        tip = u.detail .. (why and ("\n" .. why) or "") .. (u.warning and ("\n" .. u.warning) or "") }
     end
     out[#out + 1] = Section("gear.later", L"A few levels later", { { table = { id = "gear.later", cols = { { L"Level", 50 },
       { L"Item", 0, flex = true }, { L"Slot", 100 }, { "DPS", 56, "RIGHT" }, { L"Source", 240, extra = true } }, rows = lrows } } }, false, #lrows)
@@ -2293,9 +2300,24 @@ function UI.pages.talent()
     { label = L"Saved plans", value = tostring(#plans), sub = st.saved and plans[st.saved] and (L"loaded: " .. plans[st.saved].name) or (L"the current plan is not saved") },
   } })
 
-  -- what to do with the plan
-  Add(out, { buttons = {
-    { label = L"Current talents", width = 130, onClick = function() st.ranks, st.saved = CopyRanks(cur), nil TalentRedraw() end },
+  -- what to do with the plan; with two talent sets (dual spec) the current talents of either
+  local load = {}
+  if (tree.groups or 1) >= 2 then
+    for g = 1, tree.groups do
+      load[#load + 1] = { label = (g == tree.active and L"Set %d (active)" or L"Set %d"):format(g), width = 120, onClick = function()
+        local tg = g == tree.active and tree or T.ReadTree(g)
+        if not (tg.tabs and #tg.tabs > 0) then
+          return TalentRedraw({ level = "warn", title = (L"Talent set %d:"):format(g), text = L"the game gives no talents for it (never used yet?)." })
+        end
+        local ranksOf = g == tree.active and cur or T.PlanCurrent(T.PlanTrees(class, tg))
+        st.ranks, st.saved = CopyRanks(ranksOf), nil
+        TalentRedraw({ level = "info", title = (L"Talent set %d:"):format(g), text = L"its current talents are loaded into the plan." })
+      end }
+    end
+  else
+    load[1] = { label = L"Current talents", width = 130, onClick = function() st.ranks, st.saved = CopyRanks(cur), nil TalentRedraw() end }
+  end
+  local actions = {
     { label = L"Empty plan", width = 100, onClick = function() st.ranks, st.saved = {}, nil TalentRedraw() end },
     { label = L"Save", width = 90, onClick = function()
       local name = st.saved and plans[st.saved] and plans[st.saved].name or L("Plan %d"):format(#plans + 1)
@@ -2314,7 +2336,14 @@ function UI.pages.talent()
       st.saved = nil
       TalentRedraw({ level = "info", title = L"Deleted:", text = name })
     end },
-  } })
+  }
+  if #load == 1 then
+    table.insert(actions, 1, load[1])
+    Add(out, { buttons = actions })
+  else
+    Add(out, { buttons = load })
+    Add(out, { buttons = actions })
+  end
   if #plans > 0 then
     local line = {}
     for i, p in ipairs(plans) do
@@ -2438,8 +2467,12 @@ end
 -- Item data: once the wave is over (a full scan loads thousands of items, a redraw each second
 -- would stutter the game meanwhile).
 local function ItemsArrived() if frame and frame:IsShown() then UI.Refresh() end end
+-- talent changes: Forever's trait events, the Classic ones, a switch between the two talent sets
+local TALENT_EVENTS = { TRAIT_CONFIG_UPDATED = true, TRAIT_NODE_CHANGED = true, TRAIT_TREE_CURRENCY_INFO_UPDATED = true,
+  ACTIVE_TALENT_GROUP_CHANGED = true, PLAYER_TALENT_UPDATE = true, CHARACTER_POINTS_CHANGED = true, PLAYER_LEVEL_UP = true }
 ev:SetScript("OnEvent", function(_, event)
-  if event == "PLAYER_EQUIPMENT_CHANGED" or event == "PLAYER_LEVEL_UP" or event == "CHARACTER_POINTS_CHANGED" then
+  if TALENT_EVENTS[event] and WA.Talent and WA.Talent.Invalidate then WA.Talent.Invalidate() end
+  if event == "PLAYER_EQUIPMENT_CHANGED" or TALENT_EVENTS[event] then
     Soon()
   elseif event == "GET_ITEM_INFO_RECEIVED" then
     -- names and gear stats arrive late; recompute only when the window is open
@@ -2449,7 +2482,8 @@ ev:SetScript("OnEvent", function(_, event)
   end
 end)
 for _, e in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "CHARACTER_POINTS_CHANGED", "GET_ITEM_INFO_RECEIVED",
-  "BAG_UPDATE_DELAYED", "PLAYER_MONEY" }) do
+  "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED", "TRAIT_TREE_CURRENCY_INFO_UPDATED",
+  "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 

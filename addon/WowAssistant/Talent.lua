@@ -5,8 +5,9 @@
 -- not know, another rank count or place) the client wins and the difference is reported, so a
 -- Forever patch that changes a talent shows up instead of being calculated wrong.
 --
---   T.ReadTree()        -> { tabs = { { name, icon, points, talents = { { name, icon, tier, col, rank, max, req } } } },
---                            spent, unspent, level }
+--   T.ReadTree(group)   -> { tabs = { { name, icon, points, talents = { { name, icon, tier, col, rank, max, req } } } },
+--                            spent, unspent, level, group, groups, active } for a talent set (nil: the active one)
+--   T.SpecGroups()      -> how many talent sets (dual spec: 2), the active one
 --   T.Data(class)       -> the generated data for a class, or nil
 --   T.Match(tree, data) -> per tab: the data's tree, matched / missing / differs; and a talent's data by name
 --   T.Effects(class, ranks) -> the model's talent input: each counted talent's numbers from the data,
@@ -31,17 +32,237 @@ function T.Data(class)
   return all and class and all[class] or nil
 end
 
--- The client's trees. GetTalentPrereqs gives the required talent's tier and column; it is turned
--- into that talent's name.
-function T.ReadTree()
+-- Talent sets (dual spec): how many, and which one is active. Forever: the global
+-- GetNumSpecGroups (its C_SpecializationInfo has none) and C_SpecializationInfo.GetActiveSpecGroup;
+-- the Classic API (GetNumTalentGroups, GetActiveTalentGroup) elsewhere. -> count, active
+function T.SpecGroups()
+  local S = C_SpecializationInfo
+  local n = tonumber(Try(GetNumSpecGroups)) or (S and tonumber(Try(S.GetNumSpecGroups))) or tonumber(Try(GetNumTalentGroups)) or 1
+  local active = (S and tonumber(Try(S.GetActiveSpecGroup))) or tonumber(Try(GetActiveTalentGroup)) or 1
+  return math.max(1, n), active
+end
+
+-- The trait config that holds a talent set: the set's combat config (what Forever's talent window
+-- shows), else, for the active set, C_ClassTalents.GetActiveConfigID. nil for a set never used.
+local function TraitConfig(group)
+  local S = C_SpecializationInfo
+  local c = S and group and Try(S.GetCombatConfigIDForSpecGroup, group)
+  if type(c) == "number" then return c end
+  local _, active = T.SpecGroups()
+  if group and group ~= active then return nil end
+  c = C_ClassTalents and Try(C_ClassTalents.GetActiveConfigID)
+  return type(c) == "number" and c or nil
+end
+
+-- A talent's spell, name and icon from its trait entry (the client's language).
+local function TraitSpell(C, config, n)
+  local entry = (type(n.activeEntry) == "table" and n.activeEntry.entryID) or (type(n.entryIDs) == "table" and n.entryIDs[1]) or nil
+  local e = entry and Try(C.GetEntryInfo, config, entry)
+  local d = type(e) == "table" and e.definitionID and Try(C.GetDefinitionInfo, e.definitionID) or nil
+  if type(d) ~= "table" then return nil end
+  local spell = d.spellID or d.overriddenSpellID
+  local name = type(d.overrideName) == "string" and d.overrideName ~= "" and d.overrideName or nil
+  if not name and spell then
+    name = (C_Spell and C_Spell.GetSpellName and Try(C_Spell.GetSpellName, spell)) or (GetSpellInfo and Try(GetSpellInfo, spell))
+  end
+  local icon
+  if spell then
+    if C_Spell and C_Spell.GetSpellTexture then
+      local now, own = Try(C_Spell.GetSpellTexture, spell)
+      icon = own or now
+    elseif GetSpellTexture then
+      icon = Try(GetSpellTexture, spell)
+    end
+  end
+  return spell, name, icon
+end
+
+-- The smallest gap between distinct values (the grid step), nil when there is none.
+local function Step(values)
+  table.sort(values)
+  local step
+  for i = 2, #values do
+    local d = values[i] - values[i - 1]
+    if d > 0 and (not step or d < step) then step = d end
+  end
+  return step
+end
+
+local function Median(values)
+  table.sort(values)
+  return values[math.floor((#values + 1) / 2)]
+end
+
+-- Forever's talents: one C_Traits tree per config, the class's three trees its display groups
+-- (C_Traits.GetGroupDisplayInfoByTreeID; a node's groupIDs name its tree). A node has a position
+-- on a grid shared by the three trees (rows from the top of all of them, columns from each tree's
+-- leftmost talent), its ranks (ranksPurchased; activeRank, what is applied now), its spell, and
+-- arrows to the talents it opens (visibleEdges). Retired talents are parked far off the board:
+-- anything more than 10 steps from its tree's middle is skipped. The free points: the tree's
+-- currency. -> tabs (in display order), unspent, or nil when the client has no trait tree.
+local function ReadTraits(group, isActive)
+  local C = C_Traits
+  local config = C and TraitConfig(group)
+  if not config then return nil end
+  local info = Try(C.GetConfigInfo, config)
+  local treeID = type(info) == "table" and type(info.treeIDs) == "table" and info.treeIDs[1] or nil
+  if not treeID then return nil end
+  local groups = Try(C.GetGroupDisplayInfoByTreeID, treeID)
+  local tabs, byGroup = {}, {}
+  for i, g in ipairs(type(groups) == "table" and groups or {}) do
+    if type(g) == "table" and g.groupID then
+      local t = { name = g.displayName or "", icon = g.icon, points = 0, talents = {}, order = tonumber(g.orderIndex) or i }
+      byGroup[g.groupID] = t
+      tabs[#tabs + 1] = t
+    end
+  end
+  if #tabs == 0 then return nil end
+  table.sort(tabs, function(a, b) return a.order < b.order end)
+  local nodes, xs, ys = {}, {}, {}
+  for _, id in ipairs(Try(C.GetTreeNodes, treeID) or {}) do
+    local n = Try(C.GetNodeInfo, config, id)
+    if type(n) == "table" and n.isVisible ~= false and type(n.posX) == "number" and type(n.posY) == "number" then
+      local t
+      for _, g in ipairs(type(n.groupIDs) == "table" and n.groupIDs or {}) do
+        if byGroup[g] then t = byGroup[g] break end
+      end
+      local spell, name, icon = TraitSpell(C, config, n)
+      if t and name then
+        local bought = tonumber(n.ranksPurchased)
+        local applied = tonumber(n.activeRank)
+        -- the active set: what is applied (not what is staged in the window); another set: what it holds
+        local rank = isActive and (applied or bought) or (bought or applied) or 0
+        local x = { node = id, spell = spell, name = name, icon = icon, px = n.posX, py = n.posY, rank = rank,
+          max = tonumber(n.maxRanks) or 1, to = {}, tab = t }
+        for _, ed in ipairs(type(n.visibleEdges) == "table" and n.visibleEdges or {}) do
+          if type(ed) == "table" and type(ed.targetNode) == "number" then x.to[#x.to + 1] = ed.targetNode end
+        end
+        nodes[#nodes + 1] = x
+        xs[#xs + 1], ys[#ys + 1] = n.posX, n.posY
+      end
+    end
+  end
+  if #nodes == 0 then return nil end
+  local step = Step(ys) or Step(xs) or 600
+  if step < 50 then step = 600 end
+  -- skip what is parked off the board, per tree
+  local byTab = {}
+  for _, x in ipairs(nodes) do
+    local l = byTab[x.tab]
+    if not l then l = { xs = {}, ys = {} } byTab[x.tab] = l end
+    l.xs[#l.xs + 1], l.ys[#l.ys + 1] = x.px, x.py
+  end
+  for _, l in pairs(byTab) do l.mx, l.my = Median(l.xs), Median(l.ys) end
+  local kept, top, left, byNode = {}, nil, {}, {}
+  for _, x in ipairs(nodes) do
+    local l = byTab[x.tab]
+    if math.abs(x.px - l.mx) <= 10 * step and math.abs(x.py - l.my) <= 10 * step then
+      kept[#kept + 1] = x
+      byNode[x.node] = x
+      if not top or x.py < top then top = x.py end
+      if not left[x.tab] or x.px < left[x.tab] then left[x.tab] = x.px end
+    end
+  end
+  for _, x in ipairs(kept) do
+    x.tier = math.floor((x.py - top) / step + 0.5) + 1
+    x.col = math.floor((x.px - left[x.tab]) / step + 0.5) + 1
+    x.tab.talents[#x.tab.talents + 1] = x
+    x.tab.points = x.tab.points + x.rank
+  end
+  -- an arrow from a talent opens the one it points to: that one needs it
+  for _, x in ipairs(kept) do
+    for _, to in ipairs(x.to) do
+      local y = byNode[to]
+      if y then y.req = x.name end
+    end
+  end
+  for _, x in ipairs(kept) do x.px, x.py, x.to, x.tab = nil, nil, nil, nil end
+  local out = {}
+  for _, t in ipairs(tabs) do if #t.talents > 0 then t.order = nil out[#out + 1] = t end end
+  local cur = Try(C.GetTreeCurrencyInfo, config, treeID, false)
+  local unspent = type(cur) == "table" and type(cur[1]) == "table" and tonumber(cur[1].quantity) or nil
+  return out, unspent
+end
+
+-- The tabs in the data's tree order (the Classic tab order: Assassination, Combat, Subtlety), each
+-- tab being the data tree most of its talents belong to; and the tier and column moved to the
+-- data's where every matched talent of a tab is off by the same step (a tree whose first column
+-- is empty starts one column right). Without the data the client's order stays.
+local function AlignToData(tabs, class)
+  local data = T.Data(class)
+  if not data then return tabs end
+  local byName, tabOf = {}, {}
+  for _, d in ipairs(data.talents or {}) do byName[d.name] = d end
+  for _, tr in ipairs(data.trees or {}) do tabOf[tr.id] = tr.tab end
+  for _, t in ipairs(tabs) do
+    local votes, dt, dc = {}, {}, {}
+    for _, x in ipairs(t.talents) do
+      local d = byName[x.name]
+      if d then
+        votes[d.tree] = (votes[d.tree] or 0) + 1
+        local kt, kc = d.tier - x.tier, d.col - x.col
+        dt[kt], dc[kc] = (dt[kt] or 0) + 1, (dc[kc] or 0) + 1
+      end
+    end
+    local best, n = nil, 0
+    for id, k in pairs(votes) do if k > n then best, n = id, k end end
+    t.dataTab = best and tabOf[best] or nil
+    local function Most(m) local v, c = 0, 0 for k, cnt in pairs(m) do if cnt > c then v, c = k, cnt end end return v, c end
+    local ot, nt = Most(dt)
+    local oc, nc = Most(dc)
+    if n > 0 and (ot ~= 0 or oc ~= 0) and nt == n and nc == n then
+      for _, x in ipairs(t.talents) do x.tier, x.col = x.tier + ot, x.col + oc end
+    end
+  end
+  local sorted = {}
+  for i, t in ipairs(tabs) do t.clientOrder = i sorted[#sorted + 1] = t end
+  table.sort(sorted, function(a, b)
+    local ka, kb = a.dataTab or (10 + a.clientOrder), b.dataTab or (10 + b.clientOrder)
+    if ka ~= kb then return ka < kb end
+    return a.clientOrder < b.clientOrder
+  end)
+  for _, t in ipairs(sorted) do t.dataTab, t.clientOrder = nil, nil end
+  return sorted
+end
+
+-- The client's trees for a talent set (nil: the active one). Forever's trait tree where the client
+-- has one, else the Classic talent API (GetTalentPrereqs gives the required talent's tier and
+-- column; it is turned into that talent's name). A trait tree (a few hundred client calls) is kept
+-- a few seconds, and the talent events clear it; the Classic API is cheap and read every time.
+local treeCache = {}
+function T.Invalidate() treeCache = {} end
+function T.ReadTree(group)
+  local count, active = T.SpecGroups()
+  group = group or active
+  local now = Try(GetTime)
+  local hit = treeCache[group]
+  if hit and now and hit.at and now - hit.at < 5 and hit.tree.traits then return hit.tree end
+  local tree = T.ReadTreeNow(group, group == active)
+  tree.group, tree.groups, tree.active = group, count, active
+  treeCache[group] = { at = now, tree = tree }
+  return tree
+end
+
+function T.ReadTreeNow(group, isActive)
   local tree = { tabs = {}, spent = 0, level = Try(UnitLevel, "player") or 0 }
   local n = Try(GetNumTalentTabs) or 0
+  if n == 0 then
+    local tabs, unspent = ReadTraits(group, isActive)
+    if tabs then
+      local class = select(2, Try(UnitClass, "player"))
+      tree.tabs = AlignToData(tabs, class)
+      for _, t in ipairs(tree.tabs) do tree.spent = tree.spent + t.points end
+      tree.unspent = unspent
+      tree.traits = true
+    end
+    return tree
+  end
   for tab = 1, n do
-    local name, icon, points = Try(GetTalentTabInfo, tab)
+    local name, icon, points = Try(GetTalentTabInfo, tab, false, false, group)
     local t = { name = name or ("Fa " .. tab), icon = icon, points = 0, talents = {} }
     local at = {}
     for i = 1, (Try(GetNumTalents, tab) or 0) do
-      local tname, ticon, tier, col, rank, max = Try(GetTalentInfo, tab, i)
+      local tname, ticon, tier, col, rank, max = Try(GetTalentInfo, tab, i, false, false, group)
       if tname then
         local x = { index = i, name = tname, icon = ticon, tier = tonumber(tier) or 0, col = tonumber(col) or 0,
           rank = tonumber(rank) or 0, max = tonumber(max) or 0 }
@@ -62,9 +283,9 @@ function T.ReadTree()
     tree.spent = tree.spent + t.points
     tree.tabs[tab] = t
   end
-  -- unspent points: UnitCharacterPoints where the client has it
+  -- unspent points: UnitCharacterPoints where the client has it (the active set's)
   local unspent = Try(UnitCharacterPoints, "player")
-  tree.unspent = tonumber(unspent)
+  tree.unspent = isActive and tonumber(unspent) or nil
   return tree
 end
 

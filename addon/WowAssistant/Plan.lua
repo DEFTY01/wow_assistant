@@ -662,7 +662,7 @@ function P.Build(input)
   for _, r in ipairs(input.questLoot or {}) do
     local slots, twoHand = ctx.lootSlots(r[7])
     local cls, sub = r[8], r[9]
-    local ok = slots and not ctx.equippedIds[r[1]] and ctx.usable(cls, sub)
+    local ok = slots and not ctx.equippedIds[r[1]] and ctx.usable(cls, sub) and M.ClassAllowed(ctx.class, r[26])
     local stats = ok and M.LootStats(r)
     if stats and cls == 2 and not stats.weapon then stats = nil end
     local s = stats and ctx.score(stats, slots, twoHand, sub)
@@ -757,16 +757,20 @@ function P.Build(input)
   local report = M.GearReport(ctx, 3, input.data)
   local farm = {}
   for i = 1, math.min(3, #report.dungeons) do farm[i] = report.dungeons[i] end
-  local professions = {}
+  local professions, profSeen = {}, {}
   for _, r in ipairs(input.routes or {}) do
     local first
     for _, s in ipairs(r.steps) do if s.from < r.cap then first = s break end end
-    professions[#professions + 1] = {
-      name = r.profession, skill = r.skill, cap = r.cap,
-      next = first and ("%s ×%d (%d → %d)"):format(first.recipe, first.crafts, first.from, math.min(first.to, r.cap)) or nil,
-      cost = first and M.Round(first.matsCost + first.trainingCost) or 0,
-      note = (r.cap - r.skill <= 25 and r.cap < 300) and ((L"you stop at %d: learn the next rank at the trainer"):format(r.cap)) or nil,
-    }
+    -- each profession once (Game.Professions already gives each once; this keeps the page safe)
+    if not profSeen[r.profession] then
+      profSeen[r.profession] = true
+      professions[#professions + 1] = {
+        name = r.profession, skill = r.skill, cap = r.cap,
+        next = first and ("%s ×%d (%d → %d)"):format(first.recipe, first.crafts, first.from, math.min(first.to, r.cap)) or nil,
+        cost = first and M.Round(first.matsCost + first.trainingCost) or 0,
+        note = (r.cap - r.skill <= 25 and r.cap < 300) and ((L"you stop at %d: learn the next rank at the trainer"):format(r.cap)) or nil,
+      }
+    end
   end
 
   -- consumables: what an hour of each buff costs at auction house prices

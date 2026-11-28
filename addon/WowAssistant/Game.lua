@@ -60,7 +60,7 @@ function G.GearItem(idOrLink)
       itemClass = classID, subclass = subID, reqLevel = minLevel or 0, itemLevel = ilvl or 0,
       quality = QUALITY[quality or 1] or "COMMON", stats = M.GameStats(st, dmg),
     }
-    if not M.Usable(G.Class(), item) then item = false end
+    if not M.Usable(G.Class(), item) or G.ClassLocked(link) then item = false end
   end
   gearCache[idOrLink] = item
   return item or nil
@@ -104,16 +104,8 @@ end
 -- talents for the proof, and the spec chosen by hand on the Harc page (WA.charDB.spec).
 function G.Spec()
   local pts, any = {}, false
-  if GetNumTalentTabs then
-    for tab = 1, GetNumTalentTabs() do
-      local p = 0
-      for i = 1, (GetNumTalents and GetNumTalents(tab) or 0) do
-        local _, _, _, _, rank = GetTalentInfo(tab, i)
-        p = p + (tonumber(rank) or 0)
-      end
-      pts[tab], any = p, true
-    end
-  end
+  local tree = WA.Talent and WA.Talent.ReadTree()
+  for tab, t in ipairs(tree and tree.tabs or {}) do pts[tab], any = t.points or 0, true end
   local tal = G.Talents()
   return M.Spec(G.Class(), any and pts or nil, tal and tal.list, WA.charDB and WA.charDB.spec)
 end
@@ -128,16 +120,12 @@ end
 -- numbers by Talent.lua (T.Effects: the rank's numbers from the Wowhead Forever data, and for each
 -- talent whether the model counts it, or why not).
 function G.Talents()
-  local ranks = {}
-  if GetNumTalentTabs then
-    for tab = 1, GetNumTalentTabs() do
-      for i = 1, (GetNumTalents and GetNumTalents(tab) or 0) do
-        local name, _, _, _, rank, max = GetTalentInfo(tab, i)
-        if name then ranks[#ranks + 1] = { name = name, tab = tab, rank = tonumber(rank) or 0, max = tonumber(max) } end
-      end
-    end
-  end
   if not WA.Talent then return { ranks = {}, status = {} } end
+  -- the active talent set: Forever's trait tree or the Classic talent API (Talent.lua T.ReadTree)
+  local ranks = {}
+  for tab, t in ipairs(WA.Talent.ReadTree().tabs or {}) do
+    for _, x in ipairs(t.talents) do ranks[#ranks + 1] = { name = x.name, tab = tab, rank = x.rank or 0, max = x.max } end
+  end
   return WA.Talent.Effects(G.Class(), ranks)
 end
 
@@ -145,19 +133,30 @@ end
 function G.Professions()
   local byName = {}
   for id, name in pairs(R() and R().professions or {}) do byName[name] = id end
-  local out = {}
+  -- each profession once: the profession API can give the same one in two of its slots
+  local out, seen = {}, {}
   if GetNumSkillLines then
     for i = 1, GetNumSkillLines() do
       local name, isHeader, _, rank, _, _, maxRank = GetSkillLineInfo(i)
-      if name and not isHeader and byName[name] then out[#out + 1] = { id = byName[name], name = name, skill = rank, cap = maxRank } end
+      local id = name and not isHeader and byName[name]
+      if id and not seen[id] then
+        seen[id] = true
+        out[#out + 1] = { id = id, name = name, skill = rank, cap = maxRank }
+      end
     end
   end
   if #out == 0 and GetProfessions and GetProfessionInfo then
-    for _, index in ipairs({ GetProfessions() }) do
+    -- prof1, prof2, archaeology, fishing, cooking, first aid: any of them can be empty (nil)
+    local slots = { GetProfessions() }
+    for i = 1, 10 do
+      local index = slots[i]
       if index then
         local name, _, rank, maxRank, _, _, skillLine = GetProfessionInfo(index)
         local id = (R() and R().professions[skillLine]) and skillLine or byName[name]
-        if id then out[#out + 1] = { id = id, name = R().professions[id] or name, skill = rank or 0, cap = maxRank or 0 } end
+        if id and not seen[id] then
+          seen[id] = true
+          out[#out + 1] = { id = id, name = R().professions[id] or name, skill = rank or 0, cap = maxRank or 0 }
+        end
       end
     end
   end
@@ -284,6 +283,41 @@ local function AmmoDps(link)
 end
 G.AmmoDps = AmmoDps
 
+-- An item only other classes may use: the tooltip's "Classes: Warrior" line (the client's
+-- ITEM_CLASSES_ALLOWED) without this character's class. Kept per item once the tooltip is whole.
+local classLocked = {}
+local function ClassesPattern()
+  local fmt = type(ITEM_CLASSES_ALLOWED) == "string" and ITEM_CLASSES_ALLOWED or "Classes: %s"
+  local p = fmt:gsub("%%s", "\1"):gsub("[%%%(%)%.%+%-%*%?%[%]%^%$]", "%%%0"):gsub("\1", "(.+)")
+  return "^" .. p .. "$"
+end
+function G.ClassLocked(idOrLink)
+  local key = type(idOrLink) == "string" and tonumber(idOrLink:match("item:(%d+)")) or idOrLink
+  if classLocked[key] ~= nil then return classLocked[key] end
+  if not (key and C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return false end
+  local ok, data = pcall(C_TooltipInfo.GetHyperlink, type(idOrLink) == "string" and idOrLink or ("item:" .. key))
+  if not ok or type(data) ~= "table" or type(data.lines) ~= "table" or #data.lines < 2 then return false end
+  -- this class's name as the client writes it: some languages have a male and a female form
+  local localName, classFile = UnitClass("player")
+  local mine = { [localName or ""] = true }
+  for _, names in ipairs({ LOCALIZED_CLASS_NAMES_MALE or {}, LOCALIZED_CLASS_NAMES_FEMALE or {} }) do
+    if classFile and names[classFile] then mine[names[classFile]] = true end
+  end
+  local pattern = ClassesPattern()
+  local locked = false
+  for _, line in ipairs(data.lines) do
+    local list = type(line.leftText) == "string" and line.leftText:match(pattern)
+    if list then
+      locked = true
+      for name in list:gmatch("[^,]+") do
+        if mine[name:match("^%s*(.-)%s*$")] then locked = false end
+      end
+    end
+  end
+  classLocked[key] = locked
+  return locked
+end
+
 -- Spells in the spellbook (Exporter's scan), by name; nil when the book was never read.
 local function KnownSpells()
   local list = WA.char and WA.char.spells
@@ -291,6 +325,47 @@ local function KnownSpells()
   local known = {}
   for _, s in ipairs(list) do known[s.name] = true end
   return known
+end
+
+-- Which weapon types this character has learned: { [subclass] = true / false }, nil when the
+-- game does not tell. With skill lines the class models check them themselves (nil here). Else:
+-- the weapon skill spells (IsPlayerSpell), trusted only when every weapon you wear reads as
+-- known (you cannot wear one you have not learned); else what the weapon master's window
+-- showed (Exporter's trainer list: "used" learned, "available" not yet). A worn weapon is known.
+function G.WeaponSkills(equipped)
+  local skills = WA.char and WA.char.skills
+  if type(skills) == "table" and next(skills) then return nil end
+  local worn = {}
+  for _, slot in ipairs({ "MAIN_HAND", "OFF_HAND", "RANGED" }) do
+    local e = equipped and equipped[slot]
+    if e and e.item and e.item.classID == 2 and e.sub and M.WEAPON_SPELLS[e.sub] then worn[e.sub] = true end
+  end
+  local out, any = {}, false
+  local isSpell = IsPlayerSpell or (IsSpellKnown and function(id) return IsSpellKnown(id) end)
+  if isSpell and next(worn) then
+    local trusted = true
+    for sub in pairs(worn) do
+      local ok, v = pcall(isSpell, M.WEAPON_SPELLS[sub][1])
+      if not (ok and v) then trusted = false end
+    end
+    if trusted then
+      for sub, s in pairs(M.WEAPON_SPELLS) do
+        local ok, v = pcall(isSpell, s[1])
+        if ok then out[sub] = v and true or false any = true end
+      end
+    end
+  end
+  if not any then
+    local byName = {}
+    for sub, s in pairs(M.WEAPON_SPELLS) do byName[s[2]] = sub end
+    for _, t in pairs(WA.char and WA.char.trainer or {}) do
+      local sub = byName[t.name or ""]
+      if sub and t.state == "used" then out[sub] = true any = true
+      elseif sub and t.state == "available" and out[sub] == nil then out[sub] = false any = true end
+    end
+  end
+  for sub in pairs(worn) do out[sub] = true any = true end
+  return any and out or nil
 end
 
 function G.Class() return select(2, UnitClass("player")) end
@@ -309,6 +384,7 @@ function G.ModelInput()
     crit = GetCritChance and GetCritChance() or 0, hit = GetHitModifier and (GetHitModifier() or 0) or 0,
     equipped = equipped, slotOrder = order, talents = G.Talents(), combat = G.CombatReport(true, UnitLevel("player")),
     buffs = WA.charDB and WA.charDB.buffs or {}, skills = WA.char and WA.char.skills,
+    weapons = G.WeaponSkills(equipped), faction = UnitFactionGroup and UnitFactionGroup("player") or nil,
   }
   if input.class == "HUNTER" then
     local rb, rp, rn = 0, 0, 0
@@ -503,7 +579,8 @@ function G.Offers()
       itemClass = it.cls or 0, subclass = it.sub or 0, reqLevel = it.req or 0, itemLevel = it.ilvl or 0,
       quality = QUALITY[it.q or 1] or "COMMON", stats = M.GameStats(it.st, it.dmg),
     }
-    if not (item.itemClass == 2 and not item.stats.weapon) and M.Usable(G.Class(), item) and (it.price or 0) > 0 then
+    if not (item.itemClass == 2 and not item.stats.weapon) and M.Usable(G.Class(), item) and (it.price or 0) > 0
+      and not G.ClassLocked(it.id) then
       out[#out + 1] = { item = item, price = it.price, listings = it.count or 0, where = L"Auction house (scanned in game)" }
     end
   end
@@ -538,8 +615,11 @@ function G.PlanInput(ctx)
   local quest = {}
   local D = WowAssistantData or {}
   for _, r in ipairs(D.loot or {}) do
-    if r[12] == "quest" and (r[6] or 0) <= level and (r[14] or 0) <= level and (r[13] == 0 or r[13] == side) and D.dungeons[r[2]] then
-      local row = { unpack(r) }
+    -- a dungeon's quest only once the dungeon is meant for this level (Model.DungeonLevel)
+    if r[12] == "quest" and (r[6] or 0) <= level and (r[14] or 0) <= level and (r[13] == 0 or r[13] == side) and D.dungeons[r[2]]
+      and (M.DungeonLevel(D, r[2]) or 0) <= level then
+      local row = {}
+      for i = 1, 26 do row[i] = r[i] end
       row.zone = D.dungeons[r[2]][1]
       quest[#quest + 1] = row
     end
