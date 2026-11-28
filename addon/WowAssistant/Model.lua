@@ -383,6 +383,71 @@ M.WEAPON_SPELLS = { [0] = { 196, "One-Handed Axes" }, [1] = { 197, "Two-Handed A
   [4] = { 198, "One-Handed Maces" }, [5] = { 199, "Two-Handed Maces" }, [6] = { 200, "Polearms" }, [7] = { 201, "One-Handed Swords" },
   [8] = { 202, "Two-Handed Swords" }, [10] = { 227, "Staves" }, [13] = { 15590, "Fist Weapons" }, [15] = { 1180, "Daggers" },
   [16] = { 2567, "Thrown" }, [18] = { 5011, "Crossbows" } }
+M.WEAPON_SKILL_NAMES = {}
+for _, w in pairs(M.WEAPON_SPELLS) do M.WEAPON_SKILL_NAMES[w[2]] = true end
+
+-- Trainer lists (2.38.1). The trainer window's list is saved per character. A list from another
+-- class's trainer, or from a pet trainer, is not yours. Saves from before 2.38.1 could also hold
+-- another character's list (characters of the same name once shared one entry), which put a
+-- hunter's Aimed Shot on a rogue's Plan page. The verdict on one window's rows:
+--   "mine"     your class trainer: most of its spells are on your class's list (Wowhead Forever's
+--              abilities of your class); without that list, a spell on it is in your spellbook
+--   "foreign"  most of them are not on your class's list (another class's trainer, a pet trainer);
+--              without the list, more of its learned ("used") spells are missing from your
+--              spellbook than are in it: whoever learned them was not you
+--   "other"    no list, nothing on it in your spellbook, but something learnable (a weapon master)
+--   "none"     no list and nothing to judge it by (only spells for later levels)
+-- Weapon skills do not count: a weapon master teaches every class.
+-- rows: { { name, state } }; known: { [spell name] = true }, your spellbook; mine (optional):
+-- { [spell name] = true }, your class's spells.
+function M.TrainerVerdict(rows, known, mine)
+  local usedKnown, usedUnknown, knownName, open, inList, notInList = 0, 0, 0, 0, 0, 0
+  for _, r in ipairs(rows) do
+    if not M.WEAPON_SKILL_NAMES[r.name or ""] then
+      if known[r.name] then knownName = knownName + 1 end
+      if r.state == "used" then
+        if known[r.name] then usedKnown = usedKnown + 1 else usedUnknown = usedUnknown + 1 end
+      end
+      if mine then
+        if mine[r.name] then inList = inList + 1 else notInList = notInList + 1 end
+      end
+    end
+    if r.state == "used" or r.state == "available" then open = open + 1 end
+  end
+  if inList + notInList > 0 then return (inList > 0 and inList >= notInList) and "mine" or "foreign" end
+  if usedUnknown > usedKnown then return "foreign" end
+  if knownName > 0 then return "mine" end
+  if open > 0 then return "other" end
+  return "none"
+end
+
+-- The saved trainer rows that are not yours (a set of the trainer table's keys): rows saved for
+-- another class, and rows from before 2.38.1 (no class on them) whose list, judged as one window
+-- (scans a few seconds apart), is not your class trainer's. Weapon skills stay: the weapon
+-- master's list tells which you know. known: your spellbook's names; mine: your class's spells
+-- (optional). With neither, the old rows cannot be judged and stay.
+function M.ForeignTrainerKeys(trainer, known, class, mine)
+  local drop, old = {}, {}
+  for key, t in pairs(trainer or {}) do
+    if t.class and t.class ~= class then drop[key] = true
+    elseif not t.class and not t.tradeskill and not M.WEAPON_SKILL_NAMES[t.name or ""] then
+      old[#old + 1] = { key = key, at = t.at or 0, row = t }
+    end
+  end
+  if #old == 0 or (next(known or {}) == nil and not mine) then return drop end
+  table.sort(old, function(a, b) return a.at < b.at end)
+  local i = 1
+  while i <= #old do
+    local j, rows = i, { old[i].row }
+    while j < #old and old[j + 1].at - old[j].at <= 2 do j = j + 1 rows[#rows + 1] = old[j].row end
+    if M.TrainerVerdict(rows, known or {}, mine) ~= "mine" then
+      for k = i, j do drop[old[k].key] = true end
+    end
+    i = j + 1
+  end
+  return drop
+end
+
 -- Who teaches them: the Weapon Masters of Wowhead Forever (search "weapon master", each NPC's
 -- "Teaches" tab), with their city (the NPC's location) and side.
 M.WEAPON_MASTERS = {

@@ -130,11 +130,29 @@ local function ScanSpells()
   char.spells = spells
 end
 
+-- The names in this character's spellbook, to tell its trainer's list from another's.
+local function KnownSpells()
+  local known = {}
+  for _, sp in ipairs(char.spells or {}) do if sp.name then known[sp.name] = true end end
+  return known
+end
+-- Your class's spells from Wowhead Forever (LearnData.lua), when the addon has them.
+local function ClassNames()
+  local learn = WA.Game and WA.Game.ClassLearn and WA.Game.ClassLearn()
+  return learn and learn.names
+end
+
 -- Reads whatever the open trainer window lists. Tick every box in the trainer's
 -- "Filter" menu to export everything it can teach.
+-- Only your own: a list your class's spells do not match (another class's trainer, a pet trainer)
+-- is not saved, and each row carries your class. Your class trainer's list replaces the rows saved
+-- before 2.38.1 and the learnable or learned rows it no longer shows (M.TrainerVerdict).
 local function ScanTrainer()
   if not GetNumTrainerServices then return end
   char.trainer = char.trainer or {}
+  local class = select(2, UnitClass("player"))
+  local tradeskill = IsTradeskillTrainer and IsTradeskillTrainer() and true or false
+  local found, list = {}, {}
   for i = 1, GetNumTrainerServices() do
     -- Classic returns (name, rank text, category); the Forever client returns (name, category, icon).
     local name, a, b = GetTrainerServiceInfo(i)
@@ -144,17 +162,47 @@ local function ScanTrainer()
     end
     local level = GetTrainerServiceLevelReq and GetTrainerServiceLevelReq(i) or 0
     if name and category ~= "header" then
-      char.trainer[name .. "|" .. (sub or "") .. "|" .. level] = {
+      local row = {
         name = name,
         rank = sub or "",
         state = category, -- available / unavailable / used
         cost = GetTrainerServiceCost(i) or 0,
         level = level,
-        tradeskill = IsTradeskillTrainer and IsTradeskillTrainer() and true or false,
+        tradeskill = tradeskill,
+        class = class,
         at = time(),
       }
+      found[name .. "|" .. (sub or "") .. "|" .. level] = row
+      list[#list + 1] = row
     end
   end
+  if #list == 0 then return end
+  if not tradeskill then
+    local M = WA.Model
+    local names = ClassNames()
+    local verdict = M and M.TrainerVerdict(list, KnownSpells(), names) or "mine"
+    -- only your class's list rejects a window: the spellbook can lag behind what you just learned
+    if verdict == "foreign" and names then return end
+    local kind = verdict == "mine" and "class" or "other"
+    for _, row in pairs(found) do row.kind = kind end
+    if kind == "class" then
+      for key, t in pairs(char.trainer) do
+        if not t.tradeskill and not found[key] and not (M and M.WEAPON_SKILL_NAMES[t.name or ""])
+          and (not t.class or (t.kind == "class" and t.state ~= "unavailable")) then
+          char.trainer[key] = nil
+        end
+      end
+    end
+  end
+  for key, row in pairs(found) do char.trainer[key] = row end
+end
+
+-- Drops the saved trainer rows that are not this character's (M.ForeignTrainerKeys): another
+-- class's, or a list saved before 2.38.1 that this character's spellbook does not match.
+local function CleanTrainer()
+  if not char.trainer or not WA.Model then return end
+  local drop = WA.Model.ForeignTrainerKeys(char.trainer, KnownSpells(), select(2, UnitClass("player")), ClassNames())
+  for key in pairs(drop) do char.trainer[key] = nil end
 end
 
 -- Which client APIs exist, so the web app can tell "not supported" from "not scanned".
@@ -185,6 +233,7 @@ local function ScanAll()
   Safe("inventory", ScanInventory)
   Safe("skills", ScanSkills)
   Safe("spells", ScanSpells)
+  Safe("trainer", CleanTrainer)
   Safe("api", ScanApi)
 end
 
@@ -946,12 +995,19 @@ WA.onLogin[#WA.onLogin + 1] = function()
   local db = WA.db
   db.chars[WA.key] = db.chars[WA.key] or {}
   char = db.chars[WA.key]
+  -- The record belongs to the class the client reports, not to a name: one saved by another class
+  -- (characters of the same name once shared a record) is not this character's, so nothing in it
+  -- is kept.
+  local class = select(2, UnitClass("player"))
+  if char.class and char.class ~= class then
+    for k in pairs(char) do char[k] = nil end
+  end
   WA.char = char
   char.key = WA.key
   char.name = UnitName("player")
   char.realm = WA.RealmName()
   char.id = WA.charDB.id
-  char.class = select(2, UnitClass("player"))
+  char.class = class
   char.errors = nil
 end
 
@@ -979,6 +1035,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     Safe("skills", ScanSkills)
   elseif event == "SPELLS_CHANGED" then
     Safe("spells", ScanSpells)
+    Safe("trainer", CleanTrainer)
   elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
     Safe("trainer", ScanTrainer)
   elseif event == "PLAYER_XP_UPDATE" then

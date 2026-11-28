@@ -1,3 +1,7 @@
+## 2.38.1
+
+- **Fix: another class's spells on the Plan page.** A rogue's "The next levels" listed Aimed Shot, Aspect of the Wild and Mend Pet. Characters of the same name once shared one saved record, and a hunter's trainer list stayed in it. The Plan page now shows only your class's trainer rows, and the class comes from the game client, never from the character's name. Each trainer row saved from now on carries your class. A list saved before this version stays only if its spells match your spellbook; the rest is deleted from the saved data at login. A saved record that another class left under your character is not used.
+
 ## 2.38.0
 
 The session bar's dropdown keeps the numbers you play by and adds this session's loot by the mob that dropped it. A new Farming page shows what you looted, where and from what. In a party, who looted what rises on the screen. Gear and the Plan page put the armor type your class wears at its level first.
