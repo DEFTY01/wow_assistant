@@ -122,12 +122,25 @@ function changelog(version) {
   const own = join(src, "CHANGELOG.md");
   if (existsSync(own)) {
     const text = readFileSync(own, "utf8");
-    const first = text.split(/\n(?=## )/).find((s) => s.startsWith("## "));
+    const sections = text.split(/\n(?=## )/).filter((s) => s.startsWith("## "));
+    const first = sections[0];
     const title = first ? first.split("\n")[0] : "";
     if (first && !title.includes(version)) {
       throw new Error(`CHANGELOG.md starts with "${title}", not ${version}: add this version's section`);
     }
-    if (first) return first.trim();
+    if (first) {
+      // A version that was never uploaded (no wa-v tag) goes out with this one, down to the last
+      // released version, at most 5 sections.
+      const out = [first];
+      for (const s of sections.slice(1, 5)) {
+        const v = s.split("\n")[0].replace(/^##\s*/, "").trim().split(/\s/)[0];
+        let released = false;
+        try { git("rev-parse", "-q", "--verify", `refs/tags/wa-v${v}`); released = true; } catch {}
+        if (released) break;
+        out.push(s);
+      }
+      return out.map((s) => s.trim()).join("\n\n");
+    }
   }
   let since = "";
   try { since = git("describe", "--tags", "--abbrev=0", "--match", "wa-v*"); } catch {}
