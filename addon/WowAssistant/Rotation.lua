@@ -1,6 +1,7 @@
 -- WoW Assistant: the suggested rotation (WA-006): the rogue's Combat (WA-007b), Assassination
 -- (WA-007a) and Subtlety (WA-007c); the warrior's Arms (WA-008a) and Fury (WA-008b); the mage's
--- Arcane (WA-009a), Fire (WA-009b) and Frost (WA-009c).
+-- Arcane (WA-009a), Fire (WA-009b) and Frost (WA-009c); the hunter's Beast Mastery (WA-011a),
+-- Marksmanship (WA-011b) and Survival (WA-011c).
 --
 -- A rotation is a calculation, not a verdict: it says what order the class model expects the most
 -- damage from, with the numbers behind it, and sets your recorded fights beside it. A gap between
@@ -2383,6 +2384,335 @@ local function ArcaneMage(ctx)
     awCast = awCast, land = land, charges = chAvg, manaSp = manaSp, crit = { arcane = cArc, fire = cFire }, critMult = arcCritMult }
 end
 
+---------------------------------------------------------------------------
+-- Hunter: Beast Mastery (WA-011a), Marksmanship (WA-011b), Survival (WA-011c)
+---------------------------------------------------------------------------
+-- WoWSims Forever's spell rows (sim/core/spelldata/spells_auto_gen.go: level, base points, cast,
+-- cooldown) and its hunter code (sim/hunter/*.go). No hunter shot's rank grows with the level:
+-- the base points are flat.
+-- Arcane Shot { level, id, base }: base + 15% of ranged attack power (arcane_shot.go); instant,
+-- 6 s cooldown shared with Summon Hawk (category 1173)
+R.ARCANE_SHOT = { { 6, 3044, 25 }, { 12, 14281, 35 }, { 20, 14282, 50 }, { 28, 14283, 85 }, { 36, 14284, 120 },
+  { 44, 14285, 175 }, { 52, 14286, 220 }, { 60, 14287, 280 } }
+R.ARCANE_AP = 0.15
+-- Aimed Shot { level, id, base }: the ranged weapon's normalized damage + base + 9 (aimed_shot.go,
+-- hunter.go normalizedShotBonus); a 2 s cast that ranged haste shortens, 6 s cooldown shared with
+-- Multi-Shot (category 2)
+R.AIMED = { { 20, 19434, 40 }, { 28, 20900, 70 }, { 36, 20901, 115 }, { 44, 20902, 185 }, { 52, 20903, 260 }, { 60, 20904, 350 } }
+R.AIMED_CAST = 2
+R.SHOT_BONUS = 9
+R.SHOT_CD = 6
+-- a ranged weapon's normalized speed (core/attack.go): normalized damage = weapon + ammo + 2.8 × RAP / 14
+R.NORMALIZED_RANGED = 2.8
+-- Multi-Shot: one rank, normalized damage + 9 on up to 3 targets, a 0.5 s cast (multi_shot.go)
+R.MULTI = { id = 2643, level = 18, cast = 0.5 }
+-- Serpent Sting { level, id, a tick }: + 5% of ranged attack power a tick, 5 ticks over 15 s
+-- (serpent_sting.go); rank 9 is a book's
+R.SERPENT = { { 4, 1978, 3 }, { 10, 13549, 7 }, { 18, 13550, 14 }, { 26, 13551, 26 }, { 34, 13552, 40 }, { 42, 13553, 58 },
+  { 50, 13554, 75 }, { 58, 13555, 100 } }
+R.SERPENT_BOOK = { 60, 25295, 135 }
+R.SERPENT_AP, R.SERPENT_TICKS, R.SERPENT_DUR = 0.05, 5, 15
+-- Sniper Shot (talent) { level, id, base }: normalized damage + base, no +9 (sniper_shot.go); a 4 s
+-- cast that ranged haste shortens, 15 s cooldown
+R.SNIPER = { { 40, 1310687, 320 }, { 48, 1310785, 450 }, { 58, 1310786, 590 } }
+R.SNIPER_CAST, R.SNIPER_CD = 4, 15
+-- Summon Hawk (talent) { level, id, base }: the dive does base + 5% of ranged attack power, it
+-- cannot miss (OutcomeRangedCritOnly), and leaves 2 hawks for 18 s (summon_hawk.go)
+R.HAWK = { { 25, 1293241, 32 }, { 36, 1293525, 47 }, { 48, 1293526, 85 }, { 60, 1293527, 108 } }
+R.HAWK_AP = 0.05
+R.HAWK_PETS = { n = 2, dur = 18, id = 1293248 }
+-- Hunter's Mark { level, id, ranged attack power against the marked target }: 2 min
+R.MARK = { { 6, 1130, 26 }, { 22, 14323, 59 }, { 40, 14324, 98 }, { 58, 14325, 143 } }
+R.RAPID_FIRE = { id = 3045, level = 26, haste = 40, dur = 15, cd = 300 }
+R.AUTO_SHOT = 75
+local HAPL = SIM .. "ui/specs/hunter/dps/apls/"
+R.HUNTER_APL = { turret = HAPL .. "turret.apl.siml", hawk = HAPL .. "turret_hawk.apl.siml", multi = HAPL .. "turret_multi.apl.siml",
+  weave = HAPL .. "default.apl.siml" }
+
+local function HunterRotation(ctx, tab)
+  local p, sh = ctx.params, ctx.sheet
+  if not (p and sh and p.critMult) then return nil, L"the model gave no numbers" end
+  local w = sh.ranged
+  if not w then return nil, L"you have no ranged weapon: the WoWSims hunter lists are built on shooting" end
+  local input = ctx.input or {}
+  local tal = input.talents or {}
+  local level = ctx.level or input.level or 0
+  local known = input.known or {}
+  local function T(name) return Talent(ctx, name) end
+  local tSniper, tHawk, tImpArc = T("Sniper Shot"), T("Summon Hawk"), T("Improved Arcane Shot")
+  local notes, tips = {}, {}
+  local specName = ({ "Beast Mastery", "Marksmanship", "Survival" })[tab]
+
+  -- what the level and the talents give; the list: Beast Mastery's turret_hawk (Summon Hawk and
+  -- Arcane Shot, no Sniper Shot), the others' turret (Arcane Shot, Sniper Shot as the filler)
+  local arc = known["Arcane Shot"] ~= false and Rank(R.ARCANE_SHOT, level) or nil
+  local aimed = Rank(R.AIMED, level)
+  local sting, stingBook = Rank(R.SERPENT, level), false
+  if level >= R.SERPENT_BOOK[1] and input.knownIds and input.knownIds[R.SERPENT_BOOK[2]] then sting, stingBook = R.SERPENT_BOOK, true end
+  local hawk = tab == 1 and tHawk and Rank(R.HAWK, level) or nil
+  local sniper = tab ~= 1 and tSniper and Rank(R.SNIPER, level) or nil
+  local mark = Rank(R.MARK, level)
+  local rapid = level >= R.RAPID_FIRE.level
+  local listKey = tab == 1 and "hawk" or "turret"
+
+  -- the numbers of one shot
+  local markRap = mark and mark[3] or 0
+  local rap = (sh.rap or 0) + markRap
+  local ammo = (w.ammo ~= false) and (sh.ammo or 0) or 0
+  local wAvg = (w.min + w.max) / 2 + ammo * w.speed
+  local norm = wAvg + R.NORMALIZED_RANGED * rap / 14
+  local autoAvg = wAvg + w.speed * rap / 14
+  local haste = sh.haste or 1
+  local land = math.max(0, 1 - math.max(0, (p.rangedMissBase or 5) - (sh.hit or 0)) / 100 - (p.rangedDodge or 5) / 100)
+  local critPct = math.max(0, math.min(sh.crit or 0, 100))
+  local critF = 1 + critPct / 100 * ((p.critMult or 2) - 1)
+  local all, rw, bar = p.allMult or 1, p.rangedMult or 1, p.barrageMult or 1
+  local impStings = 1 + (tal.impStings or 0) / 100
+  local arcCd = R.SHOT_CD - (tImpArc and tImpArc.vals[1] or 0)
+  local aimedCast, sniperCast = R.AIMED_CAST / haste, R.SNIPER_CAST / haste
+  local each = {
+    auto = land * critF * autoAvg * all * rw,
+    sting = sting and land * R.SERPENT_TICKS * (sting[3] + R.SERPENT_AP * rap) * all * impStings or 0,
+    hawk = hawk and critF * (hawk[3] + R.HAWK_AP * rap) * all or 0,
+    arcane = arc and land * critF * (arc[3] + R.ARCANE_AP * rap) * all or 0,
+    aimed = aimed and land * critF * (norm + aimed[3] + R.SHOT_BONUS) * all * rw * bar or 0,
+    sniper = sniper and land * critF * (norm + sniper[3]) * all * rw or 0,
+  }
+
+  -- the list played out for 5 minutes (after 30 s to settle); Auto Shot keeps shooting through the
+  -- casts (core/attack.go: a ranged auto's wind-up runs through casts); a cast's cooldown starts
+  -- when it ends (core/cast.go)
+  local WARM, SPAN = 30, 300
+  local keys = { "sting", "hawk", "arcane", "aimed", "sniper" }
+  local n = {}
+  for _, k in ipairs(keys) do n[k] = 0 end
+  local t, stingEnd, arcReady, hawkReady, aimedReady, sniperReady, seq = 0, -1, 0, 0, 0, 0, 0
+  local function Count(k, at) if at >= WARM and at < WARM + SPAN then n[k] = n[k] + 1 end end
+  local function Shared(k)
+    if k == "arcane" then arcReady, hawkReady = t + arcCd, math.max(hawkReady, t + R.SHOT_CD)
+    else hawkReady, arcReady = t + R.SHOT_CD, math.max(arcReady, t + R.SHOT_CD) end
+  end
+  while t < WARM + SPAN do
+    local slot
+    if hawk and arc then slot = seq < 2 and "hawk" or "arcane"
+    elseif hawk then slot = "hawk" elseif arc then slot = "arcane" end
+    local slotReady = slot == "hawk" and hawkReady or arcReady
+    if sting and t >= stingEnd then
+      Count("sting", t)
+      stingEnd = t + R.SERPENT_DUR
+      t = t + R.GCD
+    elseif slot and t >= slotReady then
+      Count(slot, t)
+      Shared(slot)
+      if hawk and arc then seq = (seq + 1) % 3 end
+      t = t + R.GCD
+    elseif aimed and t >= aimedReady then
+      local done = t + aimedCast
+      Count("aimed", done)
+      aimedReady = done + R.SHOT_CD
+      t = t + math.max(R.GCD, aimedCast)
+    elseif sniper and t >= sniperReady then
+      local done = t + sniperCast
+      Count("sniper", done)
+      sniperReady = done + R.SNIPER_CD
+      t = t + math.max(R.GCD, sniperCast)
+    else
+      local nxt = math.huge
+      if sting then nxt = math.min(nxt, stingEnd) end
+      if slot then nxt = math.min(nxt, slotReady) end
+      if aimed then nxt = math.min(nxt, aimedReady) end
+      if sniper then nxt = math.min(nxt, sniperReady) end
+      if nxt == math.huge or nxt <= t then break end
+      t = nxt
+    end
+  end
+  local pr = { auto = haste / w.speed }
+  for _, k in ipairs(keys) do pr[k] = n[k] / SPAN end
+  local rotDps = 0
+  for k, r in pairs(pr) do rotDps = rotDps + r * (each[k] or 0) end
+
+  -- your fights: what the list counts, what it gives its time to (other casts, melee), and the
+  -- rest, in both columns (the pet, the hawks' swings, procs)
+  local combat = ctx.combat
+  local secs = combat and combat.seconds or 0
+  local measured = secs > 0
+  local castN = combat and combat.casts or {}
+  local function Ab(name)
+    for _, a in ipairs(combat and combat.abilities or {}) do if a.name == name then return a end end
+    return nil
+  end
+  local function Rate(name)
+    if not measured then return 0 end
+    local c = castN[name]
+    if c and c > 0 then return c / secs end
+    local a = Ab(name)
+    return a and a.n / secs or 0
+  end
+  local function StingRate()
+    if not measured then return 0 end
+    local c = castN["Serpent Sting"]
+    if c and c > 0 then return c / secs end
+    local a = Ab("Serpent Sting (dot)") or Ab("Serpent Sting")
+    return a and a.n / R.SERPENT_TICKS / secs or 0
+  end
+  local own = { ["Auto Shot"] = true, ["Serpent Sting"] = true, ["Serpent Sting (dot)"] = true, ["Arcane Shot"] = true,
+    ["Aimed Shot"] = true, ["Sniper Shot"] = true, ["Summon Hawk"] = true }
+  local off, proc = 0, 0
+  if measured then
+    local H = WA.Hunter
+    for _, a in ipairs(combat.abilities or {}) do
+      if not own[a.name] then
+        local nm = a.name or ""
+        if (H and H.IsPet and H.IsPet(nm)) or nm:find("^Hawk") then proc = proc + (a.dmg or 0) else off = off + (a.dmg or 0) end
+      end
+    end
+    off, proc = off / secs, proc / secs
+  end
+  local dps = rotDps + proc
+  local nowR, now
+  if measured then
+    nowR = { auto = Rate("Auto Shot"), sting = sting and StingRate() or nil, hawk = hawk and Rate("Summon Hawk") or nil,
+      arcane = arc and Rate("Arcane Shot") or nil, aimed = aimed and Rate("Aimed Shot") or nil, sniper = sniper and Rate("Sniper Shot") or nil }
+    now = proc + off
+    for k, r in pairs(nowR) do now = now + r * (each[k] or 0) end
+  end
+  local fights = measured and math.max(1, combat.fights or 1) or nil
+  local function PerMin(x) return F1(x * 60) .. L"/min" end
+  local function Used(name) return fights and (F1((castN[name] or 0) / fights) .. L" per fight") or nil end
+
+  -- per ability
+  local rows = {}
+  local function Row(key, name, when, from)
+    local p0, nr = pr[key] or 0, nowR and nowR[key] or nil
+    if p0 <= 0 and not (nr and nr > 0) then return end
+    rows[#rows + 1] = { name = name, plan = p0 > 0 and (when):format(PerMin(p0)) or L"not suggested",
+      measured = nr and PerMin(nr) or nil, diff = nr and (p0 - nr) * (each[key] or 0) or nil,
+      from = from .. (L". %s damage per cast"):format(F1(each[key] or 0)) }
+  end
+  local out = (L"%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(critPct), F1(p.critMult or 2))
+  local rapText = (L"%d ranged attack power%s"):format(Round(rap), markRap > 0 and (L" (with Hunter's Mark's +%d)"):format(markRap) or "")
+  Row("auto", "Auto Shot", L"%s, all the time",
+    (L"%s%d: the weapon (%s–%s, %s s) + ammo %s a second × its speed + %s × speed / 14; every %s s with your %s%% ranged haste; it shoots through your casts; %s"):format(
+      WH, R.AUTO_SHOT, Num(w.min), Num(w.max), F1(w.speed), F1(ammo), rapText, F1(w.speed / haste), Round((haste - 1) * 100), out))
+  if sting then
+    Row("sting", "Serpent Sting", L"%s, whenever it is not on the target",
+      (L"%s%d (from level %d%s): %d ticks of %d + 5%% of ranged attack power over %d s%s; it lands like a shot (%d%%) and does not crit"):format(
+        WH, sting[2], sting[1], stingBook and L", a book" or "", R.SERPENT_TICKS, sting[3], R.SERPENT_DUR,
+        impStings > 1 and (L", +%d%% (Improved Stings)"):format(Round((impStings - 1) * 100)) or "", Round(land * 100)))
+  end
+  if hawk then
+    Row("hawk", "Summon Hawk", hawk and arc and L"%s, twice, then Arcane Shot" or L"%s, whenever it is ready",
+      (L"%s%d (from level %d): the dive does %d + 5%% of ranged attack power, it cannot miss; it shares Arcane Shot's 6 s cooldown and leaves %d hawks for %d s (their swings are not in this column); %s"):format(
+        WH, hawk[2], hawk[1], hawk[3], R.HAWK_PETS.n, R.HAWK_PETS.dur, out))
+  end
+  if arc then
+    Row("arcane", "Arcane Shot", hawk and L"%s, after two Summon Hawks" or L"%s, whenever it is ready",
+      (L"%s%d (from level %d): %d + 15%% of ranged attack power; instant, %s s cooldown%s; %s"):format(
+        WH, arc[2], arc[1], arc[3], F1(arcCd), tImpArc and (L" (Improved Arcane Shot rank %s: −%s s)"):format(tImpArc.rank, F1(tImpArc.vals[1] or 0)) or "", out))
+  end
+  if aimed then
+    Row("aimed", "Aimed Shot", L"%s, whenever it is ready",
+      (L"%s%d (from level %d): the weapon's normalized damage (%s, speed 2.8) + %d + 9; a %s s cast, 6 s cooldown shared with Multi-Shot%s; %s"):format(
+        WH, aimed[2], aimed[1], F1(norm), aimed[3], F1(aimedCast), bar > 1 and (L", +%d%% (Barrage)"):format(Round((bar - 1) * 100)) or "", out))
+  end
+  if sniper then
+    Row("sniper", "Sniper Shot", L"%s, when nothing above is ready",
+      (L"%s%d (from level %d): the weapon's normalized damage (%s) + %d; a %s s cast, %d s cooldown; %s"):format(
+        WH, sniper[2], sniper[1], F1(norm), sniper[3], F1(sniperCast), R.SNIPER_CD, out))
+  end
+  if measured and off > 0.05 then
+    rows[#rows + 1] = { name = L"Other casts", plan = L"none on one target", measured = F1(off) .. L" DPS", diff = -off,
+      from = L"shots off the WoWSims list, melee and traps, measured (several targets, running, mana): the suggestion gives their time to its own list" }
+  end
+
+  -- cooldowns
+  local cooldowns = {}
+  if rapid then
+    local gain = R.RAPID_FIRE.dur * R.RAPID_FIRE.haste / 100 * pr.auto * each.auto
+    cooldowns[#cooldowns + 1] = { name = "Rapid Fire", value = gain, plan = L"after the first 5 s, whenever it is ready" .. (L": +%d damage"):format(Round(gain)),
+      measured = Used("Rapid Fire"),
+      from = (L"%s%d: +%d%% ranged haste for %d s, 5 min cooldown. Worth the Auto Shots it adds (%s DPS of Auto Shot); the shorter casts are not counted"):format(
+        WH, R.RAPID_FIRE.id, R.RAPID_FIRE.haste, R.RAPID_FIRE.dur, F1(pr.auto * each.auto)) }
+  end
+
+  -- the order to press things in (the WoWSims Forever turret lists)
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  P("Auto Shot", L"on all the time: it shoots through your casts")
+  if rapid then P("Rapid Fire", L"after the first 5 s, whenever it is ready") end
+  if mark then P("Hunter's Mark", L"when it is not on the target") end
+  if sting then P("Serpent Sting", L"when it is not on the target") end
+  if hawk and arc then
+    P("Summon Hawk", L"twice in a row, then Arcane Shot (they share a 6 s cooldown)")
+    P("Arcane Shot", L"after two Summon Hawks")
+  elseif hawk then P("Summon Hawk", L"whenever it is ready")
+  elseif arc then P("Arcane Shot", L"whenever it is ready") end
+  if aimed then P("Aimed Shot", L"whenever it is ready") end
+  if sniper then P("Sniper Shot", L"when nothing above is ready") end
+
+  -- the notes
+  notes[#notes + 1] = (L"How: the WoWSims %s list is played out for %d minutes on one target: Auto Shot all the time, the shots by the global cooldown, their casts and their cooldowns."):format(
+    listKey == "hawk" and "turret_hawk" or "turret", SPAN / 60)
+  notes[#notes + 1] = L"A calculation, not a mistake: the measured column is the average of your fights (several targets, running, mana and short fights are in it), the suggested one is the model's best order on one target."
+  notes[#notes + 1] = (L"Hit and crit from the hunter model: %d%% of shots land (%s%% base miss, %s%% dodge, your %s%% hit), %s%% ranged crit, a crit does %s×."):format(
+    Round(land * 100), F1(p.rangedMissBase or 5), F1(p.rangedDodge or 5), F1(sh.hit or 0), F1(critPct), F1(p.critMult or 2))
+  if all > 1.001 then notes[#notes + 1] = (L"All your damage +%d%% (Lone Wolf without a pet, Focused Fire with one)."):format(Round((all - 1) * 100)) end
+  if rw > 1.001 then notes[#notes + 1] = (L"Ranged Weapon Specialization: Auto Shot, Aimed Shot and Sniper Shot +%d%%."):format(Round((rw - 1) * 100)) end
+  if tab == 1 and not tHawk then notes[#notes + 1] = L"Without the Summon Hawk talent the turret_hawk list is Arcane Shot and Aimed Shot." end
+  if tab ~= 1 and not tSniper and level >= R.SNIPER[1][1] then notes[#notes + 1] = L"Without the Sniper Shot talent the turret list has no filler: the time between the shots is Auto Shot alone." end
+  if hawk then notes[#notes + 1] = (L"Summon Hawk leaves %d hawks for %d s (%s%d): WoWSims fits their swings to combat logs, so they are not in the suggested DPS; with fights they are in both columns."):format(R.HAWK_PETS.n, R.HAWK_PETS.dur, WH, R.HAWK_PETS.id) end
+  notes[#notes + 1] = L"The pet is not in the suggested DPS: with fights its damage is in both columns."
+  if level >= R.MULTI.level then notes[#notes + 1] = (L"Multi-Shot (%s%d) shares Aimed Shot's cooldown: the turret lists use it only on several targets (turret_multi)."):format(WH, R.MULTI.id) end
+  if level >= R.SERPENT_BOOK[1] then
+    notes[#notes + 1] = stingBook and (L"Serpent Sting rank 9 (%s%d) is from a book: it counts because your spellbook has it."):format(WH, R.SERPENT_BOOK[2])
+      or (L"Serpent Sting rank 9 (%s%d) is from a book: it counts once your spellbook has it."):format(WH, R.SERPENT_BOOK[2])
+  end
+  notes[#notes + 1] = L"The calculation does not count mana: long fights can run dry, and Aspect of the Viper is not in it."
+  notes[#notes + 1] = L"WoWSims also has melee lists for Survival (default: weaving Raptor Strike and Mongoose Bite, melee); they are not modelled here."
+  notes[#notes + 1] = (L"Order: the WoWSims Forever %s list (%s)."):format(listKey == "hawk" and "turret_hawk" or "turret", R.HUNTER_APL[listKey])
+
+  local parts = { "Auto Shot" }
+  if sting then parts[#parts + 1] = L"Serpent Sting up" end
+  if hawk and arc then parts[#parts + 1] = L"Summon Hawk, Summon Hawk, Arcane Shot"
+  elseif arc then parts[#parts + 1] = L"Arcane Shot on cooldown" end
+  if aimed then parts[#parts + 1] = L"Aimed Shot on cooldown" end
+  if sniper then parts[#parts + 1] = L"Sniper Shot between them" end
+  local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
+
+  -- pro tips
+  if w.ammo ~= false and (sh.ammo or 0) <= 0 then
+    tips[#tips + 1] = { level = "warn", title = L"No ammo", text = L"Auto Shot does not fire without arrows or bullets in the ammo slot: buy them at a vendor." }
+  end
+  tips[#tips + 1] = { title = L"Auto Shot never stops",
+    text = (L"%s%% of the suggested damage is Auto Shot: it shoots through Aimed Shot's cast in WoWSims, so do not move while it fires. Faster ranged attacks (a quiver, Rapid Fire) mean more of it."):format(
+      Round(pr.auto * each.auto / math.max(0.01, rotDps) * 100)) }
+  if sting then
+    tips[#tips + 1] = { title = L"Keep Serpent Sting up",
+      text = (L"%d damage a sting over %d s: renew it when it runs out, before the other shots."):format(Round(each.sting), R.SERPENT_DUR) }
+  end
+  if hawk and arc then
+    tips[#tips + 1] = { title = L"Hawk, hawk, Arcane Shot",
+      text = (L"Summon Hawk and Arcane Shot share a 6 s cooldown: the turret_hawk list casts Summon Hawk twice, then Arcane Shot. A dive does %d, an Arcane Shot %d, and every dive leaves %d hawks for %d s."):format(
+        Round(each.hawk), Round(each.arcane), R.HAWK_PETS.n, R.HAWK_PETS.dur) }
+  end
+  if aimed then
+    tips[#tips + 1] = { title = L"Aimed Shot on cooldown",
+      text = (L"%d damage a shot, a %s s cast: cast it as soon as its 6 s cooldown ends. Multi-Shot shares that cooldown, so on one target Aimed Shot wins."):format(Round(each.aimed), F1(aimedCast)) }
+  end
+  if sniper then
+    tips[#tips + 1] = { title = L"Sniper Shot fills the gaps",
+      text = (L"%d damage, a %s s cast, %d s cooldown: the turret list casts it only when nothing above is ready."):format(Round(each.sniper), F1(sniperCast), R.SNIPER_CD) }
+  end
+  if mark then
+    tips[#tips + 1] = { title = L"Hunter's Mark first",
+      text = (L"+%d ranged attack power against the marked target (%s%d) for 2 minutes: every shot and Serpent Sting grows with it."):format(markRap, WH, mark[2]) }
+  end
+
+  return { spec = specName, dps = dps, now = now, fightSecs = fights and secs / fights or nil, priority = priority, tips = tips, rows = rows,
+    cooldowns = cooldowns, notes = notes, summary = summary, plan = pr, each = each, rotDps = rotDps, other = proc, off = off, nowRates = nowR,
+    land = land, rap = rap, norm = norm, list = listKey, arcCd = arcCd }
+end
+
 -- The rotations' spells by name: { a spell id (the first rank), its icon } from Wowhead Forever
 -- (nether.wowhead.com/forever/tooltip/spell/<id>, read 2026-11-29: the name and the icon). The
 -- icon draws the chain on the Combat page, the id gives the game's own tooltip.
@@ -2429,6 +2759,15 @@ R.SPELL = {
   ["Arcane Wrath"] = { 1326079, "ability_mage_netherwindpresence" },
   ["Combustion"] = { 11129, "spell_fire_sealoffire" },
   ["Evocation"] = { 12051, "spell_nature_purge" },
+  ["Auto Shot"] = { 75, "ability_whirlwind" },
+  ["Arcane Shot"] = { 3044, "ability_impalingbolt" },
+  ["Aimed Shot"] = { 19434, "inv_spear_07" },
+  ["Multi-Shot"] = { 2643, "ability_upgrademoonglaive" },
+  ["Serpent Sting"] = { 1978, "ability_hunter_quickshot" },
+  ["Sniper Shot"] = { 1310687, "hunter_pvp_snipershot" },
+  ["Summon Hawk"] = { 1293241, "ability_hunter_animalhandler" },
+  ["Hunter's Mark"] = { 1130, "ability_hunter_snipershot" },
+  ["Rapid Fire"] = { 3045, "ability_hunter_runningshot" },
 }
 
 -- A priority entry's spells: "Presence of Mind, Arcane Power" is two, each with its id and icon.
@@ -2466,7 +2805,9 @@ end
 R.SPECS = { ROGUE = { [1] = function(ctx) return RogueRotation(ctx, 1) end, [2] = CombatRogue,
   [3] = function(ctx) return RogueRotation(ctx, 3) end },
   WARRIOR = { [1] = function(ctx) return WarriorRotation(ctx, 1) end, [2] = function(ctx) return WarriorRotation(ctx, 2) end },
-  MAGE = { [1] = ArcaneMage, [2] = FireMage, [3] = FrostMage } }
+  MAGE = { [1] = ArcaneMage, [2] = FireMage, [3] = FrostMage },
+  HUNTER = { [1] = function(ctx) return HunterRotation(ctx, 1) end, [2] = function(ctx) return HunterRotation(ctx, 2) end,
+    [3] = function(ctx) return HunterRotation(ctx, 3) end } }
 
 -- The rotation for the context's class and spec; nil and why when there is none (yet).
 function R.Build(ctx)
