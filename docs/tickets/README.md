@@ -57,8 +57,8 @@ Méret: **S** néhány óra, **M** egy-két munkamenet, **L** több munkamenet.
 | [WA-007a](WA-007a-rotacio-rogue-assassination.md) | Rotációs javaslat: Rogue – Assassination (kész, 2.41.0) | M | közepes | WA-006, WA-032a |
 | [WA-007b](WA-007b-rotacio-rogue-combat.md) | Rotációs javaslat: Rogue – Combat (kész, 2.34.0) | M | közepes | WA-006, WA-032a |
 | [WA-007c](WA-007c-rotacio-rogue-subtlety.md) | Rotációs javaslat: Rogue – Subtlety (kész, 2.41.0) | M | közepes | WA-006, WA-032a |
-| [WA-008a](WA-008a-rotacio-warrior-arms.md) | Rotációs javaslat: Warrior – Arms | M | közepes | WA-006, WA-032b |
-| [WA-008b](WA-008b-rotacio-warrior-fury.md) | Rotációs javaslat: Warrior – Fury | M | közepes | WA-006, WA-032b |
+| [WA-008a](WA-008a-rotacio-warrior-arms.md) | Rotációs javaslat: Warrior – Arms (kész, 2.41.0) | M | közepes | WA-006, WA-032b |
+| [WA-008b](WA-008b-rotacio-warrior-fury.md) | Rotációs javaslat: Warrior – Fury (kész, 2.41.0) | M | közepes | WA-006, WA-032b |
 | [WA-009a](WA-009a-rotacio-mage-arcane.md) | Rotációs javaslat: Mage – Arcane | M | közepes | WA-006, WA-032c |
 | [WA-009b](WA-009b-rotacio-mage-fire.md) | Rotációs javaslat: Mage – Fire | M | közepes | WA-006, WA-032c |
 | [WA-009c](WA-009c-rotacio-mage-frost.md) | Rotációs javaslat: Mage – Frost | M | közepes | WA-006, WA-032c |

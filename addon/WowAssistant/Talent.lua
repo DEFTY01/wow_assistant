@@ -355,7 +355,6 @@ local UTILITY = L"not damage: movement, stealth, control or a defensive cooldown
 local POISON = L"the model measures poison damage from your fights (other sources), it does not count it separately"
 local MULTI = L"several targets: the model counts one target"
 local THREAT = L"threat: goes into the tank model (WA-024)"
-local RAGE = L"rage: the model does not simulate rage; it measures how often Heroic Strike and the specials go from your fights (rage comes in the rotation tickets: WA-008a, WA-008b)"
 local MANA = L"mana: the model does not count mana (mana and resting come in the rotation ticket)"
 local RESIST = L"the model does not count the target's resistance"
 local DEMON = L"depends on the demon type; the model measures the demon's damage from your fights"
@@ -381,65 +380,65 @@ local function COOLDOWN(ticket)
 end
 T.EFFECTS = WA.LR {
   -- Warrior (WA-032b): white swings, Heroic Strike and the weapon specials, the rest measured
-  -- (Warrior.lua); rage is not simulated, so the talents that only give rage have that reason.
+  -- (Warrior.lua). The rage talents are counted by the Suggested rotation (Rotation.lua, WA-008a/b).
   WARRIOR = {
     -- Arms
-    ["Improved Heroic Strike"] = { reason = RAGE },
+    ["Improved Heroic Strike"] = { reason = IN_ROTATION(L"Heroic Strike's rage", "WA-008a, WA-008b") },
     Deflection = { reason = SURVIVAL },
-    ["Improved Rend"] = { reason = ROTATION("Rend", "WA-008a") },
-    ["Improved Charge"] = { reason = RAGE },
-    ["Improved Tactical Mastery"] = { reason = RAGE },
-    ["Improved Overpower"] = { reason = ROTATION(L"Overpower (among the weapon specials, measured together)", "WA-008a") },
-    ["Anger Management"] = { reason = RAGE },
+    ["Improved Rend"] = { reason = IN_ROTATION("Rend", "WA-008a") },
+    ["Improved Charge"] = { reason = L"Charge's rage: the Suggested rotation starts in combat, without Charge" },
+    ["Improved Tactical Mastery"] = { reason = L"stance changes: the Suggested rotation stays in one stance (Battle Stance for Arms, Berserker Stance for Fury); the WoWSims list's stance weaving is not in it" },
+    ["Improved Overpower"] = { reason = IN_ROTATION("Overpower", "WA-008a") },
+    ["Anger Management"] = { reason = IN_ROTATION(L"its rage", "WA-008a, WA-008b") },
     ["Deep Wounds"] = { reason = L"the model measures its damage from your fights (Deep Wounds dot, other sources); there is no Forever source on whether a new crit restarts or stacks it, so it is not counted separately" },
-    ["Spearing Strike"] = { reason = ROTATION("Spearing Strike", "WA-008a") },
+    ["Spearing Strike"] = { reason = IN_ROTATION(L"Spearing Strike; +75% against Giants and Dragonkin is not in it", "WA-008a") },
     ["Two-Handed Weapon Specialization"] = { { key = "twoHandSpec", val = 1, what = L"two-handed weapon damage %" } },
     Impale = { { key = "impale", val = 1, what = L"ability crit damage bonus %" } },
-    Bloodthrill = { reason = ROTATION("Overpower", "WA-008a") },
+    Bloodthrill = { reason = IN_ROTATION(L"Overpower's windows", "WA-008a") },
     ["Sweeping Strikes"] = { reason = MULTI },
     Weaponmaster = { { key = "weaponmaster", val = 3, what = L"extra attack chance % (sword)" },
       partial = L"the axe/polearm crit part and the mace/staff armor penetration are not in the model" },
-    ["Improved Slam"] = { reason = ROTATION("Slam", "WA-008a") },
+    ["Improved Slam"] = { reason = IN_ROTATION("Slam", "WA-008a") },
     ["Improved Hamstring"] = { reason = UTILITY },
-    ["Mortal Strike"] = { reason = L"measured from your fights among the weapon specials (rate and damage); comes separately in the rotation ticket (WA-008a)" },
+    ["Mortal Strike"] = { reason = L"the gear model measures it from your fights among the weapon specials; the Suggested rotation section of the Combat page counts it on its own (WA-008a)" },
     -- Protection
-    ["Improved Bloodrage"] = { reason = RAGE },
+    ["Improved Bloodrage"] = { reason = IN_ROTATION(L"Bloodrage's rage", "WA-008a, WA-008b") },
     ["Shield Specialization"] = { reason = SURVIVAL },
     ["Iron Will"] = { reason = UTILITY },
     Anticipation = { reason = SURVIVAL },
     ["Improved Revenge"] = { reason = ROTATION("Revenge", "WA-024") },
-    ["Improved Thunder Clap"] = { reason = RAGE },
+    ["Improved Thunder Clap"] = { reason = NOT_IN_LIST("Thunder Clap") },
     ["Last Stand"] = { reason = SURVIVAL },
     ["Master of Defense"] = { reason = SURVIVAL },
     ["Improved Disarm"] = { reason = UTILITY },
     Defiance = { reason = THREAT },
-    ["Improved Sunder Armor"] = { reason = RAGE },
+    ["Improved Sunder Armor"] = { reason = L"Sunder Armor is not in the DPS of the Suggested rotation: the model does not count the target's armor" },
     Vanguard = { reason = UTILITY },
     ["Improved Shield Bash"] = { reason = UTILITY },
     ["Improved Shield Wall"] = { reason = SURVIVAL },
     ["Concussion Blow"] = { reason = UTILITY },
-    ["Focused Rage"] = { reason = RAGE },
+    ["Focused Rage"] = { reason = L"which abilities are offensive is not in its Wowhead Forever text, and WoWSims Forever does not use it: not in the Suggested rotation's rage" },
     Bastion = { { key = "bastion", val = 1, what = L"damage % with a shield" } },
     ["Shield Slam"] = { reason = ROTATION("Shield Slam", "WA-024") },
     -- Fury
-    ["Booming Voice"] = { reason = RAGE },
+    ["Booming Voice"] = { reason = L"Battle Shout's rage and reach: Battle Shout is not in the DPS of the Suggested rotation" },
     Cruelty = { { key = "cruelty", val = 1, what = "crit %", stat = { "crit" } }, sheet = L"the game's character sheet (GetCritChance) already includes it" },
-    ["Lingering Rage"] = { reason = RAGE },
-    ["Unbridled Wrath"] = { reason = RAGE },
+    ["Lingering Rage"] = { reason = L"rage after combat: the Suggested rotation starts every fight at 0 rage" },
+    ["Unbridled Wrath"] = { reason = IN_ROTATION(L"its rage", "WA-008a, WA-008b") },
     ["Furious Precision"] = { { key = "ohHit", val = 1, what = "off-hand hit %" } },
     ["Piercing Howl"] = { reason = UTILITY },
     ["Blood Craze"] = { reason = SURVIVAL },
     Enrage = { reason = L"depends on the hits you take: how often you get hit does not come from the combat data yet" },
-    ["Dual Wield Specialization"] = { { key = "dualWield", val = 1, what = L"off-hand damage %" }, partial = L"the off hand's part of rage (the model does not simulate rage)" },
-    ["Reckless Swings"] = { reason = RAGE },
-    ["Improved Execute"] = { reason = RAGE },
-    ["Improved Berserker Rage"] = { reason = RAGE },
-    ["Death Wish"] = { reason = COOLDOWN("WA-008b") },
+    ["Dual Wield Specialization"] = { { key = "dualWield", val = 1, what = L"off-hand damage %" }, partial = L"the off hand's part of rage is counted by the Suggested rotation (WA-008b), not by the gear model" },
+    ["Reckless Swings"] = { reason = IN_ROTATION(L"its rage", "WA-008a, WA-008b") },
+    ["Improved Execute"] = { reason = IN_ROTATION(L"Execute's rage", "WA-008a, WA-008b") },
+    ["Improved Berserker Rage"] = { reason = IN_ROTATION(L"Berserker Rage's rage", "WA-008b") },
+    ["Death Wish"] = { reason = IN_ROTATION(L"the value of one use", "WA-008b") },
     ["Gore Drinker"] = { reason = SURVIVAL },
     ["Improved Intercept"] = { reason = UTILITY },
-    ["Improved Whirlwind"] = { reason = ROTATION(L"Whirlwind (among the weapon specials, measured together)", "WA-008b") },
+    ["Improved Whirlwind"] = { reason = IN_ROTATION(L"Whirlwind's cooldown and damage", "WA-008b") },
     Flurry = { { key = "flurry", val = 1, what = L"attack speed % for the 3 swings after a crit" } },
-    Bloodthirst = { reason = L"measured from your fights (other sources); comes separately in the rotation ticket (WA-008b)" },
+    Bloodthirst = { reason = L"the gear model measures it from your fights (other sources); the Suggested rotation section of the Combat page counts it on its own (WA-008b)" },
   },
   -- Mage (WA-032c): the main nuke (Frostbolt or Fireball) and the wand, the rest measured (Mage.lua).
   MAGE = {

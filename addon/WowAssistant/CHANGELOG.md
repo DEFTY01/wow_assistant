@@ -1,11 +1,16 @@
 ## 2.41.0
 
-The Suggested rotation on the Combat page now covers all three rogue specs: Assassination and Subtlety join Combat.
+The Suggested rotation on the Combat page now covers all three rogue specs (Assassination and Subtlety join Combat) and the Arms and Fury warrior.
 
 - **Assassination**: Mutilate with a dagger in both hands (otherwise Sinister Strike, or Backstab when it gives more), Slice and Dice at the best number of points, Eviscerate at 3 or more points after Mutilate (5 after a one-point builder), Rupture where the WoWSims list uses it (with Blood Splatter), and what one Cold Blood is worth. Mutilate's +20% counts only when your fights show Deadly or Wound Poison.
 - **Subtlety**: Hemorrhage or Backstab, whichever gives more (Backstab needs a dagger and the target's back), Ghostly Strike on cooldown when it pays, Rupture with Hemorrhage's +15% and Serrated Blades, the combo points Boot Knife adds to Shank, and Death Mark: what it stores in its 6 seconds and its cap. With the Death Mark talent there is no Eviscerate, as in the WoWSims list.
+- **Arms and Fury warrior**: a rage budget. Rage comes in from your white hits (rage.go: 3.46 × weapon speed a landed hit, 4.5 × with a two-hander, a crit twice, the off hand half) and from Unbridled Wrath, Anger Management, Bloodrage, Reckless Swings and Improved Berserker Rage; the WoWSims list is played out every 0.1 s on that income, so the cheaper abilities fill the gaps while Mortal Strike or Bloodthirst waits for rage.
+- **Arms**: Overpower when the target dodged (or Bloodthrill opened it), Mortal Strike, Slam (with Improved Slam right after Mortal Strike and the swing not held; without it right after a swing, its held swing priced in), Rend kept up, Spearing Strike, Execute in the last 20%, Heroic Strike at 90 rage only without Improved Slam, as in the WoWSims list.
+- **Fury**: Execute first in the last 20%, then Whirlwind, Bloodthirst and Heroic Strike at 40 rage (70 with a two-hander, the fury_2h list); what one Death Wish is worth.
+- The rage note says where each point goes: the list's abilities, Heroic Strike (its cost and the white rage of the swing it replaces), and what goes over 100 and is lost.
 - Each row names its Wowhead Forever spell and the formula behind it (WoWSims Forever). With recorded fights the measured column sits beside the suggestion, and the per-ability gaps add up to the whole difference.
 - The talent calculator says which rogue talents the Suggested rotation counts: Puncturing Wounds, Opportunity, Blood Splatter, Serrated Blades (its Rupture part), Mutilate, Hemorrhage, Ghostly Strike, Boot Knife, Death Mark, Cold Blood and the Death Mark part of Coup de Grace. Openers from Stealth, Expose Armor, Kidney Shot, Premeditation and Preparation say why they are not in it.
+- The talent calculator says which warrior talents the Suggested rotation counts: Improved Heroic Strike, Improved Rend, Improved Overpower, Anger Management, Spearing Strike, Bloodthrill, Improved Slam, Mortal Strike, Improved Bloodrage, Unbridled Wrath, Reckless Swings, Improved Execute, Improved Berserker Rage, Death Wish, Improved Whirlwind, Bloodthirst and the rage part of Dual Wield Specialization. Charge, stance changes, Thunder Clap, Sunder Armor, Battle Shout, Lingering Rage and Focused Rage (its Wowhead Forever text does not say which abilities it covers) say why they are not in it.
 
 ## 2.40.0
 

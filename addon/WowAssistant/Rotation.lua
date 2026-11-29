@@ -1,5 +1,5 @@
 -- WoW Assistant: the suggested rotation (WA-006): the rogue's Combat (WA-007b), Assassination
--- (WA-007a) and Subtlety (WA-007c).
+-- (WA-007a) and Subtlety (WA-007c); the warrior's Arms (WA-008a) and Fury (WA-008b).
 --
 -- A rotation is a calculation, not a verdict: it says what order the class model expects the most
 -- damage from, with the numbers behind it, and sets your recorded fights beside it. A gap between
@@ -766,8 +766,495 @@ local function RogueRotation(ctx, tab)
     other = other, shank = shank, haste = haste, poisoned = poisoned }
 end
 
+---------------------------------------------------------------------------
+-- Warrior, Arms (WA-008a) and Fury (WA-008b): a rage budget
+---------------------------------------------------------------------------
+-- Wowhead Forever spell data (nether.wowhead.com/forever/tooltip/spell/<id>, read 2026-11-29); the
+-- rules from WoWSims Forever d5144855 sim/warrior (the file named on each line) and sim/core/rage.go.
+-- Mortal Strike (talent): { level, id, flat }; 30 rage, 6 s cooldown, normalized weapon damage + flat
+-- (talents_arms.go). Bloodthirst (talent): 30 rage, 6 s cooldown, 45% of attack power + flat
+-- (talents_fury.go).
+R.MORTAL = { { 40, 12294, 85 }, { 48, 21551, 110 }, { 54, 21552, 135 }, { 60, 21553, 160 } }
+R.BLOODTHIRST = { { 40, 23881, 30 }, { 48, 23892, 37 }, { 54, 23893, 43 }, { 60, 23894, 48 } }
+R.STRIKE_COST, R.STRIKE_CD, R.BT_AP = 30, 6, 0.45
+-- Slam: { level, id, flat }; 15 rage, 1.5 s cast, 15 s cooldown, weapon damage (not normalized) + flat (slam.go).
+R.SLAM = { { 20, 1240193, 16 }, { 30, 1464, 32 }, { 38, 8820, 43 }, { 46, 11604, 68 }, { 54, 11605, 87 } }
+R.SLAM_COST, R.SLAM_CD, R.SLAM_CAST = 15, 15, 1.5
+-- Rend: { level, id, damage, seconds }; 10 rage, a tick every 3 s + 2% of attack power a tick
+-- (rend.go); Battle or Defensive Stance.
+R.REND = { { 4, 772, 15, 9 }, { 10, 6546, 28, 12 }, { 20, 6547, 45, 15 }, { 30, 6548, 66, 18 }, { 40, 11572, 98, 21 },
+  { 50, 11573, 126, 21 }, { 60, 11574, 147, 21 } }
+R.REND_COST, R.REND_TICK, R.REND_AP = 10, 3, 0.02
+-- Overpower: { level, id, flat }; 5 rage, 5 s cooldown, normalized weapon damage + flat, only after the
+-- target dodges, cannot be dodged (overpower.go); Battle Stance.
+R.OVERPOWER = { { 12, 7384, 5 }, { 28, 7887, 15 }, { 44, 11584, 25 }, { 60, 11585, 35 } }
+R.OP_COST, R.OP_CD = 5, 5
+-- Execute: { level, id, damage, per extra rage }; 15 rage, a target at 20% health or less, and every
+-- rage point above the cost goes into it (execute.go).
+R.EXECUTE = { { 24, 5308, 125, 3 }, { 32, 20658, 200, 6 }, { 40, 20660, 325, 9 }, { 48, 20661, 450, 12 },
+  { 56, 20662, 600, 15 } }
+R.EXEC_COST, R.EXEC_PHASE = 15, 0.2
+-- Heroic Strike's ids by the level of Warrior.lua's ranks (WR.HS; the sim's ladder): 15 rage, on the next swing.
+R.HEROIC = { [1] = 78, [8] = 284, [16] = 285, [24] = 1608, [32] = 11564, [40] = 11565, [48] = 11566, [56] = 11567, [60] = 25286 }
+R.HS_COST = 15
+R.WHIRLWIND = { id = 1680, level = 36, cost = 25, cd = 10 }
+R.SPEARING = { id = 1310222, cost = 15, cd = 20, pct = 0.75 }
+R.BLOODRAGE = { id = 2687, level = 10, rage = 20, cd = 60 }
+R.BERSERKER = { id = 18499, level = 30, cd = 30 }
+R.RECKLESS = { id = 1329555, cd = 15 }
+R.DEATHWISH = { id = 12328, cost = 10, cd = 180 }
+R.GCD = 1.5
+R.WARRIOR_APL = { arms = SIM .. "ui/specs/warrior/dps/apls/arms.apl.json", fury = SIM .. "ui/specs/warrior/dps/apls/fury.apl.json",
+  fury2h = SIM .. "ui/specs/warrior/dps/apls/fury_2h.apl.json" }
+
+local function WarriorRotation(ctx, tab)
+  local WR, M = WA.Warrior, WA.Model
+  local p, sh, level = ctx.params, ctx.sheet, ctx.level or 0
+  if not (WR and p and sh and p.meleeUptime) then return nil, L"the model gave no numbers" end
+  if not sh.mh then return nil, L"no weapon in your main hand" end
+  local arms = tab == 1
+  local mh, oh = sh.mh, sh.oh
+  local combat = ctx.combat
+  local notes = {}
+
+  -- outcomes, as Warrior.lua counts them (WR.Dps)
+  local crit = math.max(0, math.min(sh.crit, 100)) / 100
+  local miss = math.max(0, 5 - sh.hit) / 100
+  local dodge = math.max(0, p.dodge - (p.expOver or 0) - (sh.exp or 0)) / 100
+  local land = math.max(0, 1 - miss - dodge)
+  local ohLand = math.max(0, 1 - math.min(1, miss + 0.19 - (p.ohHit or 0) / 100) - dodge)
+  local haste = WR.Haste(sh.crit, p)
+  local extra = WR.Extra(mh, p)
+  local mult = (mh.twoHand and 1 + (p.twoHandSpec or 0) / 100 or 1) * (sh.shield and 1 + (p.bastion or 0) / 100 or 1)
+  local normMh = mh.norm or mh.speed
+  local function NormAvg(w, norm) return (w.min + w.max) / 2 + (sh.ap / 14) * norm end
+  local function WeaponAvg(w) return (w.min + w.max) / 2 + (sh.ap / 14) * w.speed end
+
+  -- the model's damage, piece by piece (WR.Dps): the swings (white and Heroic Strike), one yellow hit
+  local function Q(t)
+    local q = Copy(p)
+    q.meleeUptime, q.hsPerSec, q.specialPerSec, q.specialBonus, q.otherDps = 0, 0, 0, 0, 0
+    for k, v in pairs(t) do q[k] = v end
+    return q
+  end
+  local function Swings(U, hs) return WR.Dps(sh, Q({ meleeUptime = U, hsPerSec = hs })) end
+  local function Hit(base, critAdd, noDodge)
+    local s = sh
+    if critAdd and critAdd > 0 then s = Copy(sh) s.crit = sh.crit + critAdd end
+    local q = Q({ specialPerSec = 1, specialBonus = base - NormAvg(mh, normMh) })
+    if noDodge then q.dodge, q.expOver = 0, 0 end
+    return WR.Dps(s, q)
+  end
+
+  local function T(name) return Talent(ctx, name) end
+  local tMS, tBT, tSlam, tOP, tRend, tHS = T("Mortal Strike"), T("Bloodthirst"), T("Improved Slam"), T("Improved Overpower"), T("Improved Rend"), T("Improved Heroic Strike")
+  local tAM, tUW, tRS, tExec, tIBZ, tIBR = T("Anger Management"), T("Unbridled Wrath"), T("Reckless Swings"), T("Improved Execute"), T("Improved Berserker Rage"), T("Improved Bloodrage")
+  local tDW, tWW, tSpear, tThrill, tDws = T("Death Wish"), T("Improved Whirlwind"), T("Spearing Strike"), T("Bloodthrill"), T("Dual Wield Specialization")
+
+  -- what the level and the talents give (whichever spec: measured casts are valued too)
+  local ms = tMS and Rank(R.MORTAL, level)
+  local bt = tBT and Rank(R.BLOODTHIRST, level)
+  local slamR, rendR, opR, exR = Rank(R.SLAM, level), Rank(R.REND, level), Rank(R.OVERPOWER, level), Rank(R.EXECUTE, level)
+  local ww = level >= R.WHIRLWIND.level
+  local hsRank = WR.HsRank(level) or WR.HS[1]
+  local hsCost = R.HS_COST - (tHS and tHS.vals[1] or 0)
+  local exCost = R.EXEC_COST - (tExec and tExec.vals[1] or 0)
+  local slamCd = R.SLAM_CD - (tSlam and tSlam.vals[1] or 0)
+  local slamCast = R.SLAM_CAST - (tSlam and tSlam.vals[2] or 0)
+  local wwCd = R.WHIRLWIND.cd - (tWW and tWW.vals[1] or 0)
+  local wwPct = 1 + (tWW and tWW.vals[2] or 0) / 100
+  local opCrit = tOP and tOP.vals[1] or 0
+  local rendPct = 1 + (tRend and tRend.vals[1] or 0) / 100
+  local thrill = tThrill and (tThrill.vals[1] or 0) / 100 or 0
+  local fe = exR and R.EXEC_PHASE or 0
+
+  -- damage per cast
+  local cast = {}
+  if ms then cast.ms = Hit(NormAvg(mh, normMh) + ms[3]) end
+  if bt then cast.bt = Hit(R.BT_AP * sh.ap + bt[3]) end
+  if opR then cast.op = Hit(NormAvg(mh, normMh) + opR[3], opCrit, true) end
+  if tSpear then cast.spear = Hit(R.SPEARING.pct * NormAvg(mh, normMh)) end
+  local ohNorm = oh and (M.NormalizedSpeed(oh.sub, false) or oh.speed)
+  if ww then cast.ww = Hit((NormAvg(mh, normMh) + (oh and NormAvg(oh, ohNorm) * p.ohMult or 0)) * wwPct) end
+  -- Slam without Improved Slam holds the swing for its cast: those swings are part of its price
+  local fullSwing = Swings(1, 0)
+  local slamDelay = (slamR and not tSlam) and slamCast * fullSwing or 0
+  if slamR then cast.slam = Hit(WeaponAvg(mh) + slamR[3]) - slamDelay end
+  if rendR then cast.rend = (rendR[3] + rendR[4] / R.REND_TICK * R.REND_AP * sh.ap) * rendPct * land * mult end
+  local exHit, exPer
+  if exR then exHit = Hit(exR[3]) exPer = Hit(exR[3] + exR[4]) - exHit end
+
+  -- rage in (rage.go): a landed white main-hand swing 3.46 × weapon speed (4.5 × with a two-hander),
+  -- a crit twice that; an off-hand swing half, × Dual Wield Specialization's rage part
+  local factor = mh.twoHand and WR.RAGE_HIT_2H or WR.RAGE_HIT
+  local mhRage = factor * mh.speed * (land + math.min(crit, land))
+  local ohRageMult = 1 + (tDws and tDws.vals[2] or 0) / 100
+  local ohRage = oh and WR.RAGE_HIT / 2 * oh.speed * ohRageMult * (ohLand + math.min(crit, ohLand)) or 0
+  local uwPer = tUW and (tUW.vals[1] or 0) / 100 * (tUW.vals[2] or 0) or 0
+  local amRate = tAM and (tAM.vals[1] or 0) / math.max(1, tAM.vals[2] or 3) or 0
+  local brRate = level >= R.BLOODRAGE.level and R.BLOODRAGE.rage * (1 + (tIBR and tIBR.vals[1] or 0) / 100) / R.BLOODRAGE.cd or 0
+  local bzRate = (not arms and tIBZ and level >= R.BERSERKER.level) and (tIBZ.vals[1] or 0) / R.BERSERKER.cd or 0
+  local function Income(U, spec)
+    local sw = U / mh.speed * haste
+    local so = oh and U / oh.speed * haste or 0
+    local xa = (sw + spec) * land * extra
+    local landed = sw * land + so * ohLand + xa * land
+    local r = { sw = sw, so = so, xa = xa, white = (sw + xa) * mhRage + so * ohRage, uw = landed * uwPer, am = amRate,
+      br = brRate, bz = bzRate,
+      rs = tRS and math.min(tRS.vals[1] or 4, (tRS.vals[3] or 8) * landed) * (tRS.vals[2] or 5) / R.RECKLESS.cd or 0 }
+    r.total = r.white + r.uw + r.am + r.br + r.bz + r.rs
+    return r
+  end
+
+  -- measured: your fights (the model's level-weighted report, WA-004)
+  local secs = combat and combat.seconds or 0
+  local measured = secs > 0
+  local T0 = measured and secs / math.max(1, combat.fights) or nil
+  local function Ab(name)
+    for _, a in ipairs(combat and combat.abilities or {}) do if a.name == name then return a end end
+    return nil
+  end
+  local castN = combat and combat.casts or {}
+  local function Rate(name) local a = Ab(name) return measured and a and a.n / secs or 0 end
+  local nowR
+  if measured then
+    local hsAb, exAb = Ab("Heroic Strike"), Ab("Execute")
+    local rend = (castN.Rend or 0) / secs
+    if rend == 0 then rend = Rate("Rend") end
+    if rend == 0 and rendR then local d = Ab("Rend (dot)") rend = d and d.n / (rendR[4] / R.REND_TICK) / secs or 0 end
+    nowR = { hs = hsAb and hsAb.n / secs or 0, ms = Rate("Mortal Strike"), bt = Rate("Bloodthirst"), slam = Rate("Slam"),
+      op = Rate("Overpower"), spear = Rate("Spearing Strike"), ww = Rate("Whirlwind"), rend = rend,
+      exDps = exAb and exAb.dmg / secs or 0 }
+  end
+  -- the swing time without Slam's hold (the measured swinging has your Slams' holds in it)
+  local U0 = p.meleeUptime
+  if nowR and slamR and not tSlam then U0 = math.min(1, U0 / math.max(0.5, 1 - nowR.slam * slamCast)) end
+  -- the rest the gear model measures as "everything else", without what this rotation counts itself;
+  -- Cleave (several targets) stays measured
+  local mixW = measured and secs / (secs + 120) or 0
+  local own = {}
+  if bt then own[#own + 1] = "Bloodthirst" end
+  if exR then own[#own + 1] = "Execute" end
+  if tSpear then own[#own + 1] = "Spearing Strike" end
+  if rendR then own[#own + 1] = "Rend (dot)" end
+  local sub = 0
+  for _, n in ipairs(own) do local a = Ab(n) if a then sub = sub + a.dmg end end
+  local cleave = Ab("Cleave")
+  local other = math.max(0, p.otherDps - mixW * sub / math.max(1, secs)) + mixW * (cleave and cleave.dmg or 0) / math.max(1, secs)
+
+  -- the plan of one phase: the WoWSims list played out every 0.1 s for 5 minutes (after 30 s to settle)
+  -- on the average rage income. The main-hand swings bring their rage when they land in time, so a
+  -- Heroic Strike (queued at the list's rage, no global cooldown) takes the rage of the swing it
+  -- replaces; the rest comes in evenly. Rage over 100 is lost. Two passes, the second with the first's
+  -- rates (Slam's hold, the specials for Weaponmaster and the Overpower windows).
+  local DT, WARM, SPAN, RMAX = 0.1, 30, 300, WR.RAGE_MAX or 100
+  local hsAt = arms and 90 or (mh.twoHand and 70 or 40)
+  local hsOn = not (arms and tSlam)
+  local function Plan(exec)
+    local pl = { exec = exec }
+    local slamRate = (arms and slamR and (tSlam or not exec)) and 1 / slamCd or 0
+    local spec, prevOp = 0, 0
+    local cnt, inc, U, lambdaAvg
+    for _ = 1, 2 do
+      U = U0 * (1 - ((slamR and not tSlam) and slamRate * slamCast or 0))
+      inc = Income(U, spec)
+      local cont = inc.total - inc.sw * mhRage
+      local lambdaBase = (inc.sw + inc.xa + spec - prevOp) * dodge
+      local lambdaThrill = (inc.sw + inc.xa) * land * thrill
+      local swingGap = mh.speed / (haste * math.max(0.01, U0))
+      local rage, gcd, nextSwing, lastSwing, hsQ, rendEnd, opAcc, opWin, rendOn = 0, 0, swingGap, -1, false, -1, 0, false, 0
+      local cd = {}
+      cnt = { hs = 0, ex = 0, exExtra = 0, spent = 0, lost = 0 }
+      local t = 0
+      local function Ready(k) return (cd[k] or -1) <= t + 1e-9 end
+      local function Cast(k, cost, cool, slot)
+        rage = rage - cost
+        cd[k] = t + cool
+        gcd = t + slot
+        if t >= WARM then cnt[k] = (cnt[k] or 0) + 1 cnt.spent = cnt.spent + cost end
+      end
+      local steps = math.floor((WARM + SPAN) / DT + 0.5)
+      for i = 1, steps do
+        t = (i - 1) * DT
+        local on = t >= WARM
+        rage = rage + cont * DT
+        if t + 1e-9 >= nextSwing then
+          if hsQ and rage >= hsCost then
+            rage = rage - hsCost
+            if on then cnt.hs = cnt.hs + 1 end
+          else
+            rage = rage + mhRage
+          end
+          hsQ, lastSwing, nextSwing = false, nextSwing, nextSwing + swingGap
+        end
+        if rage > RMAX then
+          if on then cnt.lost = cnt.lost + rage - RMAX end
+          rage = RMAX
+        end
+        if arms and opR then
+          local rendNow = rendEnd > t
+          if on and rendNow then rendOn = rendOn + DT end
+          opAcc = opAcc + (lambdaBase + (rendNow and lambdaThrill or 0)) * DT
+          if opAcc >= 1 then
+            opAcc = opAcc - 1
+            if Ready("op") then opWin = true end
+          end
+        end
+        if t + 1e-9 >= gcd then
+          if arms then
+            if opR and opWin and Ready("op") and rage >= R.OP_COST then
+              Cast("op", R.OP_COST, R.OP_CD, R.GCD)
+              opWin = false
+            elseif ms and Ready("ms") and rage >= R.STRIKE_COST then Cast("ms", R.STRIKE_COST, R.STRIKE_CD, R.GCD)
+            elseif slamR and tSlam and Ready("slam") and rage >= R.SLAM_COST then Cast("slam", R.SLAM_COST, slamCd, slamCast)
+            elseif rendR and not exec and rendEnd - t <= R.GCD and rage >= R.REND_COST then
+              Cast("rend", R.REND_COST, 0, R.GCD)
+              rendEnd = t + rendR[4]
+            elseif slamR and not tSlam and not exec and Ready("slam") and rage >= R.SLAM_COST and t - lastSwing <= 0.3 + 1e-9 then
+              Cast("slam", R.SLAM_COST, slamCd, slamCast)
+              nextSwing = nextSwing + slamCast
+            elseif tSpear and Ready("spear") and rage >= R.SPEARING.cost then Cast("spear", R.SPEARING.cost, R.SPEARING.cd, R.GCD)
+            elseif exec and exR and rage >= exCost then
+              local extra = rage - exCost
+              Cast("ex", exCost, 0, R.GCD)
+              rage = 0
+              if on then cnt.exExtra, cnt.spent = cnt.exExtra + extra, cnt.spent + extra end
+            end
+          else
+            if exec and exR and rage >= exCost then
+              local extra = rage - exCost
+              Cast("ex", exCost, 0, R.GCD)
+              rage = 0
+              if on then cnt.exExtra, cnt.spent = cnt.exExtra + extra, cnt.spent + extra end
+            elseif ww and Ready("ww") and rage >= R.WHIRLWIND.cost then Cast("ww", R.WHIRLWIND.cost, wwCd, R.GCD)
+            elseif bt and Ready("bt") and rage >= R.STRIKE_COST then Cast("bt", R.STRIKE_COST, R.STRIKE_CD, R.GCD)
+            end
+          end
+        end
+        if hsOn and not exec and not hsQ and rage >= hsAt then hsQ = true end
+      end
+      local function Per(k) return (cnt[k] or 0) / SPAN end
+      slamRate = Per("slam")
+      prevOp = Per("op")
+      spec = Per("op") + Per("ms") + Per("slam") + Per("spear") + Per("ww") + Per("bt") + Per("ex")
+      lambdaAvg = lambdaBase + lambdaThrill * rendOn / SPAN
+    end
+    local rt = {}
+    for _, k in ipairs({ "op", "ms", "slam", "rend", "spear", "ww", "bt" }) do
+      if cnt[k] then rt[k] = cnt[k] / SPAN end
+    end
+    local caps = {}
+    if arms then
+      if opR then caps.op = lambdaAvg / (1 + lambdaAvg * R.OP_CD) end
+      if ms then caps.ms = 1 / R.STRIKE_CD end
+      if slamR and (tSlam or not exec) then caps.slam = 1 / slamCd end
+      if rendR and not exec then caps.rend = 1 / rendR[4] end
+      if tSpear then caps.spear = 1 / R.SPEARING.cd end
+    elseif not exec then
+      if ww then caps.ww = 1 / wwCd end
+      if bt then caps.bt = 1 / R.STRIKE_CD end
+    end
+    pl.rates, pl.caps, pl.U, pl.inc = rt, caps, U, inc
+    pl.hs, pl.ex, pl.exExtra = cnt.hs / SPAN, cnt.ex / SPAN, cnt.exExtra / SPAN
+    pl.spent, pl.left = cnt.spent / SPAN, cnt.lost / SPAN
+    local d = Swings(U0, pl.hs) + other
+    for k, v in pairs(rt) do d = d + v * (cast[k] or 0) end
+    pl.exDps = exR and (pl.ex * exHit + pl.exExtra * exPer) or 0
+    pl.dps = d + pl.exDps
+    return pl
+  end
+  local main = Plan(false)
+  local exe = fe > 0 and Plan(true) or nil
+  local dps = main.dps * (1 - fe) + (exe and exe.dps * fe or 0)
+  local function PR(key) return (main.rates[key] or 0) * (1 - fe) + (exe and (exe.rates[key] or 0) * fe or 0) end
+  local planHs = main.hs * (1 - fe)
+  local planSwing = Swings(U0, main.hs) * (1 - fe) + Swings(U0, 0) * fe
+  local planExDps = exe and exe.exDps * fe or 0
+
+  -- your fights at the same model
+  local now
+  if nowR then
+    now = Swings(U0, nowR.hs) + nowR.exDps + other
+    for k, v in pairs(cast) do now = now + (nowR[k] or 0) * v end
+  end
+
+  -- per ability: suggested, measured, the DPS between them (the parts add up to the whole gap)
+  local rows = {}
+  local function PerMin(x) return F1(x * 60) .. L"/min" end
+  local function Short(key, txt)
+    local cap = (main.caps[key] or 0) * (1 - fe) + (exe and (exe.caps[key] or 0) * fe or 0)
+    if cap > 0 and PR(key) < cap * 0.99 then txt = txt .. (L" (%d%% of what its cooldown allows)"):format(Round(PR(key) / cap * 100)) end
+    return txt
+  end
+  local function Row(key, name, when, from)
+    local pr, nr = PR(key), nowR and nowR[key] or nil
+    if pr <= 0 and not (nr and nr > 0) then return end
+    rows[#rows + 1] = { name = name, plan = pr > 0 and Short(key, (when):format(PerMin(pr))) or L"not suggested",
+      measured = nr and PerMin(nr) or nil, diff = nr and (pr - nr) * (cast[key] or 0) or nil,
+      from = from .. (L". %s damage per cast"):format(F1(cast[key] or 0)) }
+  end
+  local impale = (p.impale or 0) > 0 and (L", crit +%d%% (Impale)"):format(p.impale) or ""
+  local outcome = (L"%d%% land, %d%% crit%s"):format(Round(land * 100), Round(crit * 100), impale)
+  if opR then
+    Row("op", "Overpower", L"%s, when the window is open (Battle Stance)",
+      (L"%s%d (from level %d): normalized weapon damage + %d; %d rage, %d s cooldown, cannot be dodged%s; %s"):format(
+        WH, opR[2], opR[1], opR[3], R.OP_COST, R.OP_CD,
+        tOP and (L"; Improved Overpower rank %s: +%d%% crit"):format(tOP.rank, opCrit) or "", outcome))
+  end
+  if ms then
+    Row("ms", "Mortal Strike", L"%s, on cooldown", (L"%s%d (from level %d): normalized weapon damage + %d; %d rage, %d s cooldown; %s"):format(
+      WH, ms[2], ms[1], ms[3], R.STRIKE_COST, R.STRIKE_CD, outcome))
+  end
+  if slamR then
+    Row("slam", "Slam", tSlam and L"%s, right after Mortal Strike, on cooldown" or L"%s, right after a main-hand swing, outside the execute phase",
+      (L"%s%d (from level %d): weapon damage + %d; %d rage, %s s cast, %s s cooldown%s; %s"):format(
+        WH, slamR[2], slamR[1], slamR[3], R.SLAM_COST, F1(slamCast), F1(slamCd),
+        tSlam and (L"; Improved Slam rank %s: the swing is not held"):format(tSlam.rank)
+          or (L"; the swing waits for the cast: %s damage of swinging lost each time"):format(F1(slamDelay)), outcome))
+  end
+  if rendR then
+    Row("rend", "Rend", L"%s, when it runs out, outside the execute phase",
+      (L"%s%d (from level %d): %d over %d s + 2%% of attack power a tick (%d ticks)%s; %d rage; Battle Stance; the bleed cannot crit, %d%% of the casts land"):format(
+        WH, rendR[2], rendR[1], rendR[3], rendR[4], rendR[4] / R.REND_TICK,
+        tRend and (L"; Improved Rend +%d%%"):format(tRend.vals[1] or 0) or "", R.REND_COST, Round(land * 100)))
+  end
+  if tSpear then
+    Row("spear", "Spearing Strike", L"%s, on cooldown (Battle Stance)",
+      (L"%s%d (talent): 75%% of the normalized weapon damage, +75%% against Giants and Dragonkin (not counted); %d rage, %d s cooldown; %s"):format(
+        WH, R.SPEARING.id, R.SPEARING.cost, R.SPEARING.cd, outcome))
+  end
+  if ww then
+    Row("ww", "Whirlwind", L"%s, on cooldown (Berserker Stance)",
+      (L"%s%d (from level %d): normalized weapon damage of both hands (the off hand × %s)%s; %d rage, %s s cooldown; %s"):format(
+        WH, R.WHIRLWIND.id, R.WHIRLWIND.level, F1(p.ohMult), tWW and (L"; Improved Whirlwind rank %s: −%s s cooldown, +%d%%"):format(
+          tWW.rank, F1(tWW.vals[1] or 0), tWW.vals[2] or 0) or "", R.WHIRLWIND.cost, F1(wwCd), outcome))
+  end
+  if bt then
+    Row("bt", "Bloodthirst", L"%s, on cooldown", (L"%s%d (from level %d): 45%% of attack power + %d; %d rage, %d s cooldown; %s"):format(
+      WH, bt[2], bt[1], bt[3], R.STRIKE_COST, R.STRIKE_CD, outcome))
+  end
+  local hsUse = hsOn
+  local hsEach = (Swings(U0, 0.01) - Swings(U0, 0)) * 100
+  local hsWhen = (L"%%s, at %d rage or more, outside the execute phase"):format(hsAt)
+  rows[#rows + 1] = { name = "Heroic Strike",
+    plan = hsUse and (hsWhen):format(PerMin(planHs)) or L"not in the WoWSims list with Improved Slam",
+    measured = nowR and PerMin(nowR.hs) or nil,
+    diff = nowR and (planSwing - Swings(U0, nowR.hs)) or nil,
+    from = (L"%s%d: +%d damage on the next swing (in the model %d, %s); %d rage%s. The swing it replaces gives no white rage (%s), so one costs %s rage in all; %s more damage than the white swing"):format(
+      WH, R.HEROIC[hsRank[1]] or 78, hsRank[2], Round(p.hsBonus), measured and L"calibrated from your fights" or L"the rank's value",
+      hsCost, tHS and (L" (Improved Heroic Strike rank %s)"):format(tHS.rank) or "", F1(mhRage), F1(hsCost + mhRage), F1(hsEach)) }
+  if exR then
+    rows[#rows + 1] = { name = "Execute",
+      plan = (L"%s in the execute phase, each %d + %s extra rage"):format(PerMin(exe.ex * fe), exR[3], F1(exe.ex > 0 and exe.exExtra / exe.ex or 0)),
+      measured = nowR and (F1(nowR.exDps) .. L" DPS") or nil,
+      diff = nowR and (planExDps - nowR.exDps) or nil,
+      from = (L"%s%d (from level %d): %d + %d per extra rage point; %d rage%s; a target at 20%% health or less, counted as the last %d%% of the fight (if its health goes down evenly); all the rage the list leaves goes into it, one each global cooldown (%s s)"):format(
+        WH, exR[2], exR[1], exR[3], exR[4], exCost, tExec and (L" (Improved Execute rank %s)"):format(tExec.rank) or "",
+        Round(fe * 100), F1(R.GCD)) }
+  end
+
+  -- cooldowns: what one use is worth (not in the DPS above)
+  local cooldowns = {}
+  local fights = measured and math.max(1, combat.fights) or nil
+  local perRage = (main.left > 0.01 or not hsUse) and 0 or hsEach / (hsCost + mhRage)
+  if tDW then
+    local pct = (tDW.vals[1] or 20) / 100
+    local dur = tDW.vals[3] or 30
+    local gain = dur * pct * (dps - other) - R.DEATHWISH.cost * perRage
+    cooldowns[#cooldowns + 1] = { name = "Death Wish", value = gain,
+      plan = (L"at the start of the fight, if ready: +%d damage"):format(Round(gain)),
+      measured = fights and (F1((castN["Death Wish"] or 0) / fights) .. L" per fight") or nil,
+      from = (L"%s%d: +%d%% physical damage for %d s (on %s DPS of this rotation), minus %d rage (%s damage per rage); 3 min cooldown"):format(
+        WH, R.DEATHWISH.id, Round(pct * 100), dur, F1(dps - other), R.DEATHWISH.cost, F1(perRage)) }
+  end
+
+  -- the order to press things in (the WoWSims Forever list for this spec)
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  if tDW then P("Death Wish", L"at the start of the fight, if ready") end
+  if arms then
+    if opR then P("Overpower", L"when the target dodged (or Bloodthrill opened it), in Battle Stance") end
+    if ms then P("Mortal Strike", L"on cooldown") end
+    if slamR then P("Slam", tSlam and L"right after Mortal Strike, on cooldown" or L"right after a main-hand swing, outside the execute phase") end
+    if rendR then P("Rend", L"when it runs out, outside the execute phase") end
+    if tSpear then P("Spearing Strike", L"on cooldown, in Battle Stance") end
+    if exR then P("Execute", L"target at 20% health or less: with the rest of your rage") end
+    if hsOn then P("Heroic Strike", (L"at %d rage or more, outside the execute phase"):format(hsAt)) end
+  else
+    if exR then P("Execute", L"target at 20% health or less: before everything below") end
+    if ww then P("Whirlwind", L"on cooldown, in Berserker Stance") end
+    if bt then P("Bloodthirst", L"on cooldown") end
+    P("Heroic Strike", (L"at %d rage or more, outside the execute phase"):format(hsAt))
+  end
+  if tRS then P("Reckless Swings", arms and L"right before a swing, under 50 rage" or L"when ready") end
+  if brRate > 0 then P("Bloodrage", L"under 90 rage") end
+  if bzRate > 0 then P("Berserker Rage", L"when ready (Improved Berserker Rage: +10 rage)") end
+
+  -- the notes: the rage budget, the execute phase, what is not in it
+  local inc = main.inc
+  notes[#notes + 1] = (L"How: the WoWSims list is played out every %s s for %d minutes on your average rage income (the swings bring their rage when they land, the rest comes in evenly), before and in the execute phase."):format(F1(DT), SPAN / 60)
+  notes[#notes + 1] = L"A calculation, not a mistake: the measured column is the average of your fights (target switching, running and short fights are in it), the suggested one is the model's best order on one target, from behind."
+  local src = { (L"white hits %s"):format(F1(inc.white)) }
+  if inc.uw > 0 then src[#src + 1] = (L"Unbridled Wrath %s"):format(F1(inc.uw)) end
+  if inc.am > 0 then src[#src + 1] = (L"Anger Management %s"):format(F1(inc.am)) end
+  if inc.br > 0 then src[#src + 1] = (L"Bloodrage %s"):format(F1(inc.br)) end
+  if inc.rs > 0 then src[#src + 1] = (L"Reckless Swings %s"):format(F1(inc.rs)) end
+  if inc.bz > 0 then src[#src + 1] = (L"Berserker Rage %s"):format(F1(inc.bz)) end
+  notes[#notes + 1] = (L"Rage a second before the execute phase: %s in (%s); the list's abilities take %s, Heroic Strike %s (its cost and the white rage of the swing it replaces), %s goes over 100 and is lost. A landed main-hand swing gives %s rage%s (rage.go)."):format(
+    F1(inc.total), table.concat(src, ", "), F1(main.spent), F1(main.hs * (hsCost + mhRage)), F1(main.left), F1(mhRage),
+    oh and (L", an off-hand one %s"):format(F1(ohRage)) or "")
+  if exe then
+    notes[#notes + 1] = (L"Execute phase: %s DPS there, %s before it; the whole fight %s (the last %d%%)."):format(
+      F1(exe.dps), F1(main.dps), F1(dps), Round(fe * 100))
+  else
+    notes[#notes + 1] = L"Execute needs level 24: there is no execute phase in the calculation."
+  end
+  if arms and tSlam and main.left > 0.01 then
+    local hsOpt = math.min(main.inc.sw, main.left / (hsCost + mhRage))
+    notes[#notes + 1] = (L"With Improved Slam the WoWSims list casts no Heroic Strike: %s rage a second is left over; Heroic Strike with it would add %s DPS."):format(
+      F1(main.left), F1((Swings(U0, hsOpt) - Swings(U0, 0)) * (1 - fe)))
+  end
+  if arms and opR then
+    notes[#notes + 1] = (L"Overpower: the window opens after a dodge (%s%% of your main-hand attacks)%s; a window that opens while Overpower is on cooldown is counted as lost (the window's length is not in the Wowhead tooltip)."):format(
+      F1(dodge * 100), tThrill and (L" or on %d%% of your main-hand swings with Rend on the target (Bloodthrill rank %s)"):format(Round(thrill * 100), tThrill.rank) or "")
+  end
+  if tAM then
+    notes[#notes + 1] = (L"Anger Management: %s rage every %s s by its Wowhead Forever text; WoWSims gives it as one gain every 5 s (the game files' regen aura)."):format(
+      tostring(tAM.vals[1] or 1), tostring(tAM.vals[2] or 3))
+  end
+  notes[#notes + 1] = L"A missed or avoided ability: WoWSims refunds 80% of its rage where the game files flag it (spelldata/attributes.go); the calculation counts the whole cost. The cooldowns are not in the DPS above."
+  if arms and not ms then notes[#notes + 1] = L"Mortal Strike needs the talent and level 40." end
+  if not arms and not bt then notes[#notes + 1] = L"Bloodthirst needs the talent and level 40." end
+  if not arms and not ww then notes[#notes + 1] = L"Whirlwind needs level 36 and Berserker Stance." end
+  if not arms and tSpear then notes[#notes + 1] = L"Spearing Strike: the Fury list uses it only against Giants and Dragonkin (from Battle Stance): not in the DPS above." end
+  notes[#notes + 1] = arms
+    and L"Not in the DPS above from the WoWSims list: Sunder Armor, Battle Shout, Hamstring with Windfury Totem, Whirlwind between stances, Recklessness, and Sweeping Strikes and Cleave on several targets (Cleave stays measured)."
+    or L"Not in the DPS above from the WoWSims list: Overpower and Rend between stances, Sunder Armor, Battle Shout, Hamstring with Windfury Totem, Recklessness, and Sweeping Strikes and Cleave on several targets (Cleave stays measured)."
+  local apl = arms and R.WARRIOR_APL.arms or (mh.twoHand and R.WARRIOR_APL.fury2h or R.WARRIOR_APL.fury)
+  notes[#notes + 1] = (L"Order: the WoWSims Forever %s list (%s)."):format(arms and "Arms" or "Fury", apl)
+
+  local parts = {}
+  if arms then
+    if ms then parts[#parts + 1] = L"Mortal Strike on cooldown" end
+    if slamR then parts[#parts + 1] = L"Slam" end
+    if rendR then parts[#parts + 1] = L"Rend kept up" end
+    if opR then parts[#parts + 1] = L"Overpower when it opens" end
+  else
+    if ww then parts[#parts + 1] = L"Whirlwind" end
+    if bt then parts[#parts + 1] = L"Bloodthirst on cooldown" end
+  end
+  if hsUse then parts[#parts + 1] = L"Heroic Strike with the rest" end
+  if exR then parts[#parts + 1] = L"Execute under 20%" end
+  local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
+
+  return { spec = arms and "Arms" or "Fury", dps = dps, now = now, fightSecs = T0, priority = priority, rows = rows,
+    cooldowns = cooldowns, notes = notes, summary = summary, main = main, exec = exe, executePhase = fe, cast = cast,
+    mhRage = mhRage, ohRage = ohRage, hsCost = hsCost, other = other, nowRates = nowR, U0 = U0 }
+end
+
 R.SPECS = { ROGUE = { [1] = function(ctx) return RogueRotation(ctx, 1) end, [2] = CombatRogue,
-  [3] = function(ctx) return RogueRotation(ctx, 3) end } }
+  [3] = function(ctx) return RogueRotation(ctx, 3) end },
+  WARRIOR = { [1] = function(ctx) return WarriorRotation(ctx, 1) end, [2] = function(ctx) return WarriorRotation(ctx, 2) end } }
 
 -- The rotation for the context's class and spec; nil and why when there is none (yet).
 function R.Build(ctx)
