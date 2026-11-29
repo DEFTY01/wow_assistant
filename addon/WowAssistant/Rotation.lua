@@ -2,7 +2,7 @@
 -- (WA-007a) and Subtlety (WA-007c); the warrior's Arms (WA-008a) and Fury (WA-008b); the mage's
 -- Arcane (WA-009a), Fire (WA-009b) and Frost (WA-009c); the hunter's Beast Mastery (WA-011a),
 -- Marksmanship (WA-011b) and Survival (WA-011c); the warlock's Affliction (WA-010a), Demonology
--- (WA-010b) and Destruction (WA-010c).
+-- (WA-010b) and Destruction (WA-010c); the shaman's Elemental (WA-012a) and Enhancement (WA-012b).
 --
 -- A rotation is a calculation, not a verdict: it says what order the class model expects the most
 -- damage from, with the numbers behind it, and sets your recorded fights beside it. A gap between
@@ -3183,6 +3183,357 @@ local function WarlockRotation(ctx, tab)
     nowRates = nowR, land = land, critS = critS, critF = critF, sbCast = sbCast, corrCast = corrCast, list = listKey }
 end
 
+---------------------------------------------------------------------------
+-- Shaman: Elemental (WA-012a), Enhancement (WA-012b)
+---------------------------------------------------------------------------
+-- WoWSims Forever's spell rows (sim/core/spelldata/spells_auto_gen.go) and its shaman code
+-- (sim/shaman/*.go). A rank's damage is its base points + its gain per level up to its last level.
+-- Lightning Bolt { level, id, base, gain, last level, cast, share of spell power }
+R.LIGHTNING = { { 1, 403, 16, 0.1, 6, 1.5, 0.429 }, { 8, 529, 30, 0.1, 13, 2, 0.571 }, { 14, 548, 52, 0.3, 19, 2.5, 0.714 },
+  { 20, 915, 73, 0.5, 25, 2.5, 0.714 }, { 26, 943, 109, 0.7, 31, 2.5, 0.714 }, { 32, 6041, 148, 1, 37, 2.5, 0.714 },
+  { 38, 10391, 194, 1, 43, 2.5, 0.714 }, { 44, 10392, 240, 1.5, 49, 2.5, 0.714 }, { 50, 15207, 295, 1.6, 55, 2.5, 0.714 },
+  { 56, 15208, 353, 2.1, 61, 2.5, 0.714 } }
+-- Chain Lightning { level, id, base, gain, last level }: 2.5 s cast, 71.4% of spell power, 6 s cooldown
+R.CHAIN = { { 32, 421, 215, 1.4, 37 }, { 40, 930, 348, 2.2, 45 }, { 48, 2860, 428, 2.7, 53 }, { 56, 10605, 510, 3.3, 61 } }
+R.CHAIN_CAST, R.CHAIN_SP, R.CHAIN_CD = 2.5, 0.714, 6
+-- Earth Shock { level, id, base, gain, last level }: instant, 38.6% of spell power
+R.EARTH_SHOCK = { { 4, 8042, 20, 0.5, 9 }, { 8, 8044, 36, 0.7, 13 }, { 14, 8045, 67, 0.9, 19 }, { 24, 8046, 130, 1.1, 29 },
+  { 36, 10412, 242, 1.3, 41 }, { 48, 10413, 383, 1.6, 53 }, { 60, 10414, 531, 3.4, 65 } }
+R.EARTH_SP = 0.386
+-- the three shocks share one 6 s cooldown (category 19, shocks.go)
+R.SHOCK_CD = 6
+-- Flame Shock { level, id, base, gain, last level, a tick }: 21.4% of spell power on the hit, 10% a
+-- tick, a tick every 3 s for 12 s; its ticks crit
+R.FLAME_SHOCK = { { 10, 8050, 25, 0.8, 15, 7 }, { 18, 8052, 51, 1, 23, 12 }, { 28, 8053, 95, 1.2, 33, 24 },
+  { 40, 10447, 164, 1.4, 45, 42 }, { 52, 10448, 245, 1.7, 57, 64 }, { 60, 29228, 292, 3.8, 67, 80 } }
+R.FLAME_SP, R.FLAME_TICK_SP, R.FLAME_TICK, R.FLAME_DUR = 0.214, 0.1, 3, 12
+-- Fire Nova { level, cast id, base, gain, last level }: the fire totem explodes; 14.3% of spell power,
+-- 10 s cooldown; it needs a fire totem standing (fire_totems.go)
+R.FIRE_NOVA = { { 12, 408341, 33, 0.4, 17 }, { 22, 408342, 55, 0.6, 27 }, { 32, 408343, 130, 0.9, 37 }, { 42, 408344, 179, 1.1, 47 },
+  { 52, 408345, 239, 1.3, 57 } }
+R.NOVA_SP, R.NOVA_CD = 0.143, 10
+-- Searing Totem { level, id, a hit, duration }: an attack every 2.425 s (2.2 s cast + 0.225), 1.7% of
+-- spell power a hit (EV-0011)
+R.SEARING = { { 10, 3599, 10, 30 }, { 20, 6363, 15, 35 }, { 30, 6364, 22, 40 }, { 40, 6365, 30, 45 }, { 50, 10437, 39, 50 },
+  { 60, 10438, 47, 55 } }
+R.SEARING_SP, R.SEARING_PERIOD = 0.017, 2.425
+-- Magma Totem { level, id, a pulse }: a pulse every 2 s for 20 s, 3.3% of spell power
+R.MAGMA = { { 26, 8190, 20 }, { 36, 10585, 35 }, { 46, 10586, 52 }, { 56, 10587, 73 } }
+R.MAGMA_SP, R.MAGMA_PERIOD, R.MAGMA_DUR = 0.033, 2, 20
+R.TOTEM_GCD, R.SHAMAN_GCD = 1, 1.5
+-- Stormstrike (talent): the weapon's normalized damage, 8 s cooldown, then +20% on your next
+-- Lightning Bolt, Chain Lightning or Earth Shock (stormstrike.go)
+R.STORMSTRIKE = { id = 17364, level = 40, cd = 8, pct = 0.2 }
+-- Lightning Mastery (talent): 15 s, Lightning Bolt's cast −0.5 s, Chain Lightning no cooldown; 3 min
+R.LMASTERY = { id = 16166, dur = 15, cut = 0.5, cd = 180 }
+-- Maelstrom Weapon (talent): each stack takes 20% off Lightning Bolt's cast; 5 stacks make it instant
+R.MAELSTROM = { id = 408505, max = 5 }
+local SHB = SIM .. "ui/specs/shaman/"
+R.SHAMAN_APL = { ele = SHB .. "elemental/builds/default.build.json", enh = SHB .. "enhancement/builds/default.build.json" }
+
+local function ShamanRotation(ctx, tab)
+  local M = WA.Model
+  local p, sh = ctx.params, ctx.sheet
+  if not (p and sh and p.spellCritMult) then return nil, L"the model gave no numbers" end
+  local input = ctx.input or {}
+  local level = ctx.level or input.level or 0
+  local enh = tab == 2
+  local specName = enh and "Enhancement" or "Elemental"
+  local w = sh.mh
+  if enh and not w then return nil, L"you have no weapon: the WoWSims Enhancement list is built on melee" end
+  local function T(name) return Talent(ctx, name) end
+  local function V(t, i) return t and (t.vals[i] or 0) or 0 end
+  local notes, tips = {}, {}
+  local tConc, tCoF, tCoT, tOver = T("Concussion"), T("Call of Flame"), T("Call of Thunder"), T("Lightning Overload")
+  local tFocus, tAlac, tRev, tTrial = T("Elemental Focus"), T("Elemental Alacrity"), T("Reverberation"), T("Trial by Fire")
+  local tLM, tSS, tMW, tFl = T("Lightning Mastery"), T("Stormstrike"), T("Maelstrom Weapon"), T("Flurry")
+
+  local lb = Rank(R.LIGHTNING, level)
+  if not lb then return nil, L"the model gave no numbers" end
+  local es, fs = Rank(R.EARTH_SHOCK, level), Rank(R.FLAME_SHOCK, level)
+  local cl = not enh and Rank(R.CHAIN, level) or nil
+  local nova = enh and Rank(R.FIRE_NOVA, level) or nil
+  local magma = enh and Rank(R.MAGMA, level) or nil
+  local searing = not magma and Rank(R.SEARING, level) or nil
+  local storm = enh and tSS and level >= R.STORMSTRIKE.level or false
+  if not enh then es = nil end -- the elemental list casts Earth Shock only with a buff that is not modelled
+
+  local sp = sh.sp or 0
+  local scrit = math.max(0, math.min(sh.spellCrit or 0, 100))
+  local cm = p.spellCritMult or 1.5
+  local land = 1 - math.max(1, p.spellMiss - (sh.spellHit or 0)) / 100
+  local function CF(c) return 1 + math.max(0, math.min(c, 100)) / 100 * (cm - 1) end
+  local conc, cof = V(tConc, 1) / 100, V(tCoF, 1) / 100
+  local bcrit = scrit + V(tCoT, 1)
+  local over = V(tOver, 1) / 100
+  local shockCd = R.SHOCK_CD - V(tRev, 1)
+  local lbCast = math.max(R.SHAMAN_GCD, lb[6] - V(tAlac, 1))
+  local clCast = math.max(R.SHAMAN_GCD, R.CHAIN_CAST - V(tAlac, 1))
+  local novaCd = R.NOVA_CD - V(tTrial, 2)
+  local flameDur = R.FLAME_DUR + (tCoF and V(tCoF, 2) or 0)
+  local flameTicks = math.floor(flameDur / R.FLAME_TICK)
+  local focus = tFocus and V(tFocus, 1) / 100 or 0
+
+  local lbHit = land * (Amt(lb, level) + lb[7] * sp) * CF(bcrit) * (1 + conc) * (1 + 0.5 * over)
+  local clHit = cl and land * (Amt(cl, level) + R.CHAIN_SP * sp) * CF(bcrit) * (1 + conc) * (1 + 0.5 * over / 3) or 0
+  local esHit = es and land * (Amt(es, level) + R.EARTH_SP * sp) * CF(scrit) * (1 + conc) or 0
+  local fsHit = fs and land * (Amt(fs, level) + R.FLAME_SP * sp) * CF(scrit) * (1 + cof) or 0
+  local fsTick = fs and land * (fs[6] + R.FLAME_TICK_SP * sp) * CF(scrit) * (1 + cof) or 0
+  local novaHit = nova and land * (Amt(nova, level) + R.NOVA_SP * sp) * CF(scrit) * (1 + cof) * (1 + V(tTrial, 1) / 100) or 0
+  local magmaDur = R.MAGMA_DUR + (magma and V(tTrial, 3) or 0)
+  local totemDur = magma and magmaDur or (searing and searing[4]) or 0
+  local totemPeriod = magma and R.MAGMA_PERIOD or R.SEARING_PERIOD
+  local totemRank = magma or searing
+  local totemHit = totemRank and land * (totemRank[3] + (magma and R.MAGMA_SP or R.SEARING_SP) * sp) * CF(scrit) * (1 + cof) or 0
+
+  -- the weapon: autos, Flurry and Stormstrike (enhancement)
+  local auto, swingRate, ssHit, speed, mcrit = 0, 0, 0, 0, 0
+  if enh then
+    speed = w.speed
+    mcrit = math.max(0, math.min(sh.crit or 0, 100)) / 100
+    local miss = math.max(0, 5 - (sh.hit or 0)) / 100
+    local dodge = math.max(0, (p.dodge or 5) - (p.expOver or 0) - (sh.exp or 0)) / 100
+    local flurry = tFl and V(tFl, 1) / 100 or 0
+    local haste = 1 + flurry * (1 - (1 - mcrit) ^ 3)
+    local avg = (w.min + w.max) / 2 + (sh.ap or 0) / 14 * w.speed
+    local mhSub = input.equipped and input.equipped.MAIN_HAND and input.equipped.MAIN_HAND.sub
+    local norm = M.NormalizedSpeed(w.sub or mhSub, w.twoHand) or w.speed
+    swingRate = haste / speed
+    auto = avg * math.max(0, 1 - miss - dodge - mcrit + 2 * mcrit)
+    ssHit = ((w.min + w.max) / 2 + (sh.ap or 0) / 14 * norm) * math.max(0, 1 - miss - dodge) * (1 + mcrit)
+  end
+  local ppm = tMW and V(tMW, 1) or 0
+  local meleeLand = enh and math.max(0, 1 - math.max(0, 5 - (sh.hit or 0)) / 100 - math.max(0, (p.dodge or 5) - (sh.exp or 0)) / 100) or 0
+
+  -- the list played out for 5 minutes on one target (after 30 s to settle). Elemental Focus's and
+  -- Maelstrom Weapon's chances build up and give the proc at a whole one.
+  local WARM, SPAN = 30, 300
+  local n = { lb = 0, cl = 0, es = 0, fs = 0, tick = 0, nova = 0, totem = 0, storm = 0, ssBuffed = 0, procCl = 0, mw = 0, tHit = 0 }
+  local sums = { lb = 0, cl = 0, es = 0 }
+  local t = 0
+  local totemEnd, fsEnd, shockReady, clReady, novaReady, ssReady = -1, -1, 0, 0, 0, 0
+  local cc, ccAcc, mw, mwAcc, ssUp = false, 0, 0, 0, false
+  local function Add(k, v) if t >= WARM then n[k] = n[k] + (v or 1) end end
+  local function Focus() ccAcc = ccAcc + focus if ccAcc >= 1 then ccAcc = ccAcc - 1 cc = true end end
+  local function Nature(kind)
+    local mult = 1
+    if ssUp then mult, ssUp = 1 + R.STORMSTRIKE.pct, false end
+    if t >= WARM then sums[kind] = sums[kind] + mult end
+  end
+  local function Pass(dt)
+    Add("tick", math.max(0, math.min(dt, fsEnd - t)) / R.FLAME_TICK)
+    Add("tHit", math.max(0, math.min(dt, totemEnd - t)) / totemPeriod)
+    if enh and ppm > 0 then
+      mwAcc = mwAcc + dt * swingRate * meleeLand * ppm * speed / 60
+      while mwAcc >= 1 do mwAcc = mwAcc - 1 if mw < R.MAELSTROM.max then mw = mw + 1 Add("mw") end end
+    end
+    t = t + dt
+  end
+  while t < WARM + SPAN do
+    if totemRank and totemEnd <= t then
+      Add("totem") totemEnd = t + R.TOTEM_GCD + totemDur Pass(R.TOTEM_GCD)
+    elseif cl and cc and t >= clReady then
+      Add("cl") Add("procCl") cc = false Nature("cl") Pass(clCast) clReady = t + R.CHAIN_CD
+    elseif fs and fsEnd <= t and t >= shockReady then
+      Add("fs") shockReady = t + shockCd fsEnd = t + flameDur Focus() Pass(R.SHAMAN_GCD)
+    elseif storm and t >= ssReady then
+      Add("storm") ssReady = t + R.STORMSTRIKE.cd ssUp = true
+      if ppm > 0 then mwAcc = mwAcc + meleeLand * ppm * speed / 60 end
+      Pass(R.SHAMAN_GCD)
+    elseif es and t >= shockReady then
+      Add("es") shockReady = t + shockCd Nature("es") Focus() Pass(R.SHAMAN_GCD)
+    elseif enh and mw >= R.MAELSTROM.max then
+      Add("lb") mw = 0 Nature("lb") Pass(R.SHAMAN_GCD)
+    elseif nova and t >= novaReady and totemEnd > t then
+      Add("nova") novaReady = t + novaCd Focus() Pass(R.SHAMAN_GCD)
+    elseif not enh then
+      Add("lb") cc = false Nature("lb") Focus() Pass(lbCast)
+    else
+      Pass(math.max(0.1, math.min(0.5, WARM + SPAN - t)))
+    end
+  end
+  local pr = {}
+  for k, v in pairs(n) do pr[k] = v / SPAN end
+  local function Buffed(kind, count) return count > 0 and sums[kind] / count or 1 end
+
+  local each = {
+    lb = lbHit * Buffed("lb", n.lb), cl = clHit * Buffed("cl", n.cl), es = esHit * Buffed("es", n.es),
+    fs = fsHit + (n.fs > 0 and n.tick / n.fs or flameTicks) * fsTick,
+    nova = novaHit, totem = n.totem > 0 and n.tHit / n.totem * totemHit or 0, storm = ssHit, auto = auto,
+  }
+  local plan = { lb = pr.lb, cl = pr.cl, es = pr.es, fs = pr.fs, nova = pr.nova, totem = pr.totem, storm = pr.storm, auto = enh and swingRate or 0 }
+  local rotDps = 0
+  for k, r in pairs(plan) do rotDps = rotDps + r * (each[k] or 0) end
+
+  -- your fights at the same model; the imbue's hits (Windfury, Flametongue) are in both columns
+  local combat = ctx.combat
+  local secs = combat and combat.seconds or 0
+  local measured = secs > 0
+  local castN = combat and combat.casts or {}
+  local function Ab(name)
+    for _, a in ipairs(combat and combat.abilities or {}) do if a.name == name then return a end end
+    return nil
+  end
+  local function Rate(name)
+    if not measured then return 0 end
+    local c = castN[name]
+    if c and c > 0 then return c / secs end
+    local a = Ab(name)
+    return a and a.n / secs or 0
+  end
+  local totemName = magma and "Magma Totem" or "Searing Totem"
+  local own = { ["Lightning Bolt"] = true, ["Chain Lightning"] = true, ["Earth Shock"] = true, ["Flame Shock"] = true,
+    ["Flame Shock (dot)"] = true, ["Fire Nova"] = true, ["Searing Totem"] = true, ["Searing Bolt"] = true, ["Magma Totem"] = true,
+    Stormstrike = true, Melee = true }
+  local off, proc = 0, 0
+  if measured then
+    local Sm = WA.Shaman
+    for _, a in ipairs(combat.abilities or {}) do
+      if not own[a.name] then
+        if Sm and Sm.IMBUE and Sm.IMBUE[a.name] then proc = proc + (a.dmg or 0) else off = off + (a.dmg or 0) end
+      elseif a.name == "Melee" and not enh then off = off + (a.dmg or 0) end
+    end
+    off, proc = off / secs, proc / secs
+  end
+  local dps = rotDps + proc
+  local nowR, now
+  if measured then
+    local totemDmg = 0
+    for _, nm in ipairs({ "Searing Totem", "Searing Bolt", "Magma Totem" }) do local a = Ab(nm) if a then totemDmg = totemDmg + (a.dmg or 0) end end
+    nowR = { lb = Rate("Lightning Bolt"), cl = cl and Rate("Chain Lightning") or nil, es = es and Rate("Earth Shock") or nil,
+      fs = fs and Rate("Flame Shock") or nil, nova = nova and Rate("Fire Nova") or nil, storm = storm and Rate("Stormstrike") or nil,
+      totem = totemRank and each.totem > 0 and totemDmg / secs / each.totem or nil, auto = enh and Rate("Melee") or nil }
+    now = proc + off
+    for k, r in pairs(nowR) do now = now + r * (each[k] or 0) end
+  end
+  local fights = measured and math.max(1, combat.fights or 1) or nil
+  local function PerMin(x) return F1(x * 60) .. L"/min" end
+  local function Used(name) return fights and (F1((castN[name] or 0) / fights) .. L" per fight") or nil end
+
+  local rows = {}
+  local function Row(key, name, when, from)
+    local p0, nr = plan[key] or 0, nowR and nowR[key] or nil
+    if p0 <= 0 and not (nr and nr > 0) then return end
+    rows[#rows + 1] = { name = name, plan = p0 > 0 and (when):format(PerMin(p0)) or L"not suggested",
+      measured = nr and PerMin(nr) or nil, diff = nr and (p0 - nr) * (each[key] or 0) or nil,
+      from = from .. (L". %s damage per cast"):format(F1(each[key] or 0)) }
+  end
+  local outS = (L"%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(scrit), F1(cm))
+  local outB = (L"%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(math.min(bcrit, 100)), F1(cm))
+  if enh then
+    Row("auto", "Auto Attack", L"%s, all the time",
+      (L"%s%d: your weapon %s–%s, %s s, + %d attack power / 14 × speed%s; the imbue's hits are not here"):format(
+        WH, 6603, Num(w.min), Num(w.max), F1(w.speed), Round(sh.ap or 0), tFl and (L", swung faster by Flurry (rank %s)"):format(tFl.rank) or ""))
+  end
+  if storm then
+    Row("storm", "Stormstrike", L"%s, whenever it is ready",
+      (L"%s%d: the weapon's normalized damage, instant, %d s cooldown; your next Lightning Bolt or Earth Shock then does +20%%"):format(WH, R.STORMSTRIKE.id, R.STORMSTRIKE.cd))
+  end
+  if fs then
+    Row("fs", "Flame Shock", L"%s, whenever it is not on the target",
+      (L"%s%d (from level %d): a hit of %s + 21.4%% of spell power, then a tick of %d + 10%% every 3 s for %d s; a %s s cooldown shared with the other shocks; %s"):format(
+        WH, fs[2], fs[1], AmtText(fs, level), fs[6], flameDur, F1(shockCd), outS))
+  end
+  if es then
+    Row("es", "Earth Shock", L"%s, whenever the shock is free",
+      (L"%s%d (from level %d): %s + 38.6%% of spell power, instant, %s s cooldown shared with the other shocks; %s"):format(
+        WH, es[2], es[1], AmtText(es, level), F1(shockCd), outS))
+  end
+  if cl then
+    Row("cl", "Chain Lightning", L"%s, on Clearcasting",
+      (L"%s%d (from level %d): %s + 71.4%% of spell power, %s s cast, 6 s cooldown; %s"):format(WH, cl[2], cl[1], AmtText(cl, level), F1(clCast), outB))
+  end
+  Row("lb", "Lightning Bolt", enh and L"%s, at 5 Maelstrom Weapon" or L"%s, otherwise",
+    (L"%s%d (from level %d): %s + %s of spell power; a %s s cast%s; %s%s"):format(
+      WH, lb[2], lb[1], AmtText(lb, level), F1(lb[7] * 100) .. "%", F1(lbCast), enh and L" (instant at 5 stacks)" or "", outB,
+      over > 0 and (L"; Lightning Overload +%d%%"):format(Round(over * 50)) or ""))
+  if nova then
+    Row("nova", "Fire Nova", L"%s, whenever it is ready and a fire totem stands",
+      (L"%s%d (from level %d): %s + 14.3%% of spell power, instant, %s s cooldown; %s"):format(WH, nova[2], nova[1], AmtText(nova, level), F1(novaCd), outS))
+  end
+  if totemRank then
+    Row("totem", totemName, L"%s, whenever no fire totem stands",
+      (L"%s%d (from level %d): %d a hit every %s s for %d s + %s of spell power; %s"):format(
+        WH, totemRank[2], totemRank[1], totemRank[3], F1(totemPeriod), totemDur, magma and "3.3%" or "1.7%", outS))
+  end
+  if measured and off > 0.05 then
+    rows[#rows + 1] = { name = L"Other casts", plan = L"none on one target", measured = F1(off) .. L" DPS", diff = -off,
+      from = (L"damage off the WoWSims %s list, measured (several targets, running, mana): the suggestion gives their time to its own list"):format(enh and "enhancement" or "elemental") }
+  end
+
+  local cooldowns = {}
+  if tLM and not enh then
+    local gain = R.LMASTERY.dur / lbCast * (lbCast / math.max(R.SHAMAN_GCD, lbCast - R.LMASTERY.cut) - 1) * lbHit
+    cooldowns[#cooldowns + 1] = { name = "Lightning Mastery", value = gain, plan = L"whenever it is ready, with Flame Shock up" .. (L": +%d damage"):format(Round(gain)),
+      measured = Used("Lightning Mastery"),
+      from = (L"%s%d: 15 s of Lightning Bolt casts %s s shorter and Chain Lightning without a cooldown; 3 min cooldown (the shorter bolts counted)"):format(WH, R.LMASTERY.id, F1(R.LMASTERY.cut)) }
+  end
+
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  if totemRank then P(totemName, L"whenever no fire totem stands") end
+  if cooldowns[1] then P("Lightning Mastery", L"whenever it is ready, with Flame Shock up") end
+  if cl then P("Chain Lightning", L"on a Clearcasting state") end
+  if fs then P("Flame Shock", L"when it is not on the target") end
+  if storm then P("Stormstrike", L"whenever it is ready") end
+  if es then P("Earth Shock", L"whenever the shock is free") end
+  if enh and ppm > 0 then P("Lightning Bolt", L"at 5 stacks of Maelstrom Weapon (instant)") end
+  if nova then P("Fire Nova", L"whenever it is ready") end
+  if not enh then P("Lightning Bolt", L"otherwise") end
+
+  notes[#notes + 1] = (L"How: the WoWSims %s list is played out for %d minutes on one target, with the procs at their expected rate."):format(enh and "enhancement" or "elemental", SPAN / 60)
+  notes[#notes + 1] = L"A calculation, not a mistake: the measured column is the average of your fights (several targets, running, mana and short fights are in it), the suggested one is the model's best order on one target."
+  notes[#notes + 1] = (L"Spells: %d%% land, %d%% crit (%d%% for Lightning with Call of Thunder), a crit does %s× (Elemental Fury)."):format(Round(land * 100), Round(scrit), Round(math.min(bcrit, 100)), F1(cm))
+  if enh then notes[#notes + 1] = L"The weapon imbue's own hits (Windfury, Flametongue) are not in the suggested DPS: with fights they are in both columns." end
+  if enh and not magma and searing then notes[#notes + 1] = L"The WoWSims list keeps Magma Totem up from level 26; before that Searing Totem is the fire totem here." end
+  if not enh and tFocus and not cl then notes[#notes + 1] = L"Chain Lightning needs level 32: until then a Clearcasting state just goes to the next spell." end
+  if not enh then notes[#notes + 1] = L"The elemental list casts Earth Shock only with the Revelation buff, which is not modelled here." end
+  notes[#notes + 1] = L"The calculation does not count mana: Water Shield, mana totems and potions are not in it, and neither are the other totems of the list (Windfury, Strength of Earth, Mana Spring)."
+  notes[#notes + 1] = (L"Order: the WoWSims Forever %s list (%s)."):format(enh and "enhancement" or "elemental", R.SHAMAN_APL[enh and "enh" or "ele"])
+
+  local parts = {}
+  if totemRank then parts[#parts + 1] = totemName end
+  if fs then parts[#parts + 1] = L"Flame Shock up" end
+  if storm then parts[#parts + 1] = L"Stormstrike on cooldown" end
+  if es then parts[#parts + 1] = L"Earth Shock between" end
+  if enh then
+    if ppm > 0 then parts[#parts + 1] = L"Lightning Bolt at 5 Maelstrom Weapon" end
+  else
+    if cl then parts[#parts + 1] = L"Chain Lightning on Clearcasting" end
+    parts[#parts + 1] = L"Lightning Bolt between them"
+  end
+  local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
+
+  tips[#tips + 1] = { title = L"Keep a fire totem down",
+    text = (L"%s does %d over its %d s here: drop it again as soon as it runs out."):format(totemName, Round(each.totem), totemDur) }
+  if fs then
+    tips[#tips + 1] = { title = L"Flame Shock first",
+      text = (L"%d damage with its ticks over %d s: renew it when it runs out, before the other shocks."):format(Round(each.fs), flameDur) }
+  end
+  if storm then
+    tips[#tips + 1] = { title = L"Stormstrike, then a shock or bolt",
+      text = L"Stormstrike raises your next Lightning Bolt or Earth Shock by 20%: cast it on cooldown." }
+  end
+  if enh and ppm > 0 then
+    tips[#tips + 1] = { title = L"Maelstrom Weapon: spend 5 stacks",
+      text = (L"At 5 stacks Lightning Bolt is instant (%d damage): about %s times a minute here."):format(Round(each.lb), F1(pr.lb * 60)) }
+  end
+  if cl then
+    tips[#tips + 1] = { title = L"Clearcasting goes to Chain Lightning",
+      text = (L"A Clearcasting state makes the next spell free: the elemental list spends it on Chain Lightning (%d damage)."):format(Round(each.cl)) }
+  end
+  if not enh then
+    tips[#tips + 1] = { title = L"Lightning Bolt fills the rest",
+      text = (L"%d damage, a %s s cast: cast it whenever nothing above is due."):format(Round(each.lb), F1(lbCast)) }
+  end
+  tips[#tips + 1] = { title = L"Water Shield for mana",
+    text = L"The lists keep Water Shield on before the pull and during the fight: it gives mana back when you are hit or crit." }
+
+  return { spec = specName, dps = dps, now = now, fightSecs = fights and secs / fights or nil, priority = priority, tips = tips, rows = rows,
+    cooldowns = cooldowns, notes = notes, summary = summary, plan = plan, raw = pr, each = each, rotDps = rotDps, other = proc, off = off,
+    nowRates = nowR, land = land, lbCast = lbCast, shockCd = shockCd, list = enh and "enh" or "ele" }
+end
+
 -- The rotations' spells by name: { a spell id (the first rank), its icon } from Wowhead Forever
 -- (nether.wowhead.com/forever/tooltip/spell/<id>, read 2026-11-29: the name and the icon). The
 -- icon draws the chain on the Combat page, the id gives the game's own tooltip.
@@ -3250,6 +3601,15 @@ R.SPELL = {
   ["Shadowburn"] = { 17877, "spell_shadow_scourgebuild" },
   ["Amplify Curse"] = { 18288, "spell_shadow_contagion" },
   ["Life Tap"] = { 1454, "spell_shadow_burningspirit" },
+  ["Lightning Bolt"] = { 403, "spell_nature_lightning" },
+  ["Chain Lightning"] = { 421, "spell_nature_chainlightning" },
+  ["Earth Shock"] = { 8042, "spell_nature_earthshock" },
+  ["Flame Shock"] = { 8050, "spell_fire_flameshock" },
+  ["Fire Nova"] = { 408345, "spell_fire_sealoffire" },
+  ["Searing Totem"] = { 3599, "spell_fire_searingtotem" },
+  ["Magma Totem"] = { 8190, "spell_fire_selfdestruct" },
+  ["Stormstrike"] = { 17364, "ability_shaman_stormstrike" },
+  ["Lightning Mastery"] = { 16166, "spell_nature_unrelentingstorm" },
 }
 
 -- A priority entry's spells: "Presence of Mind, Arcane Power" is two, each with its id and icon.
@@ -3291,7 +3651,8 @@ R.SPECS = { ROGUE = { [1] = function(ctx) return RogueRotation(ctx, 1) end, [2] 
   HUNTER = { [1] = function(ctx) return HunterRotation(ctx, 1) end, [2] = function(ctx) return HunterRotation(ctx, 2) end,
     [3] = function(ctx) return HunterRotation(ctx, 3) end },
   WARLOCK = { [1] = function(ctx) return WarlockRotation(ctx, 1) end, [2] = function(ctx) return WarlockRotation(ctx, 2) end,
-    [3] = function(ctx) return WarlockRotation(ctx, 3) end } }
+    [3] = function(ctx) return WarlockRotation(ctx, 3) end },
+  SHAMAN = { [1] = function(ctx) return ShamanRotation(ctx, 1) end, [2] = function(ctx) return ShamanRotation(ctx, 2) end } }
 
 -- The rotation for the context's class and spec; nil and why when there is none (yet).
 function R.Build(ctx)
