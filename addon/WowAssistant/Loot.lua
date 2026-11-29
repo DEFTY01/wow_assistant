@@ -7,8 +7,7 @@
 -- The group loot feed shows the party's "receives loot" chat lines as floating text, and for each
 -- rolled item who took it in the end and how (Need, Greed), or that everyone passed (2.41.0).
 -- Combat events cannot be read in this client, and a GUID or name may come as a secret value
--- (issecretvalue): those are left out. A corpse whose name the client does not give takes the
--- last kill's name from the chat, marked as a guess that a sure name replaces.
+-- (issecretvalue): those are left out. A corpse is named by the npc id in its GUID.
 
 local _, WA = ...
 local L = WA.L
@@ -17,7 +16,6 @@ WA.Loot = LT
 
 local LOG_MAX = 100        -- loot windows kept in the log
 local SEEN_MAX = 300       -- corpses remembered, so a second window on one corpse is not a new one
-local KILL_NAME_FOR = 120  -- s: an unnamed corpse looted this soon after a kill takes its name
 local CAST_FOR = 30        -- s: a gathering cast names the object looted this soon after it
 local MONEY_GRACE = 1.5    -- s: coin that arrives this soon after the window closed is still its own
 local ITEM, MONEY = 1, 2   -- LootSlotType
@@ -84,19 +82,47 @@ local function Learn(unit)
   return guid
 end
 
--- Where a slot came from: { key, name, kind, guess }. A creature is named from the target or the
--- mouseover when that is the corpse, from a name seen before, or (marked as a guess) from the
--- last kill's chat line; an object by the gathering cast before it.
+-- A creature's exact name by its npc id: seen on the target, mouseover or a nameplate, else the
+-- client's tooltip for it, else Wowhead Forever's (NpcNames.lua). In a dungeon the client keeps
+-- enemy names secret, so there the table names the corpse. nil when none knows it.
+local function NpcName(id)
+  if not id then return nil end
+  if names[id] then return names[id] end
+  if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
+    local ok, d = pcall(C_TooltipInfo.GetHyperlink, ("unit:Creature-0-0-0-0-%d-0000000000"):format(id))
+    local line = ok and d and d.lines and d.lines[1]
+    local name = line and Plain(line.leftText)
+    if type(name) == "string" and name ~= "" and name ~= UNKNOWNOBJECT then
+      names[id] = name
+      return name
+    end
+  end
+  return WA.NpcNames and WA.NpcNames[id] or nil
+end
+LT.NpcName = NpcName
+
+-- the name of a stored source: a creature's is looked up again by its id, so one recorded without
+-- it (or with a guessed one, 2.41.0 and earlier) gets the exact name once it is known
+local function SourceName(key, m)
+  local id = tonumber((key or ""):match("^npc:(%d+)$"))
+  if not id then return m and m.name end
+  local name = NpcName(id)
+  if name then return name end
+  if m and not m.guess then return m.name end
+  return (L"NPC %d"):format(id)
+end
+LT.SourceName = SourceName
+
+-- Where a slot came from: { key, name, kind, guess }. A creature is named by its npc id (above); an
+-- object by the gathering cast before it.
 local function Source(guid)
   local kind, id = ParseGUID(guid)
   if kind == "Creature" or kind == "Vehicle" then
     for _, u in ipairs({ "target", "mouseover" }) do
       if UnitGUID and Plain(UnitGUID(u)) == guid then Learn(u) end
     end
-    local name, guess = id and names[id], nil
-    local k = WA.lastKill
-    if not name and k and time() - k.t <= KILL_NAME_FOR then name, guess = k.name, true end
-    return { key = "npc:" .. (id or 0), name = name or (id and (L"NPC %d"):format(id)) or L"Unknown", kind = "npc", guess = guess or not name }
+    local name = NpcName(id)
+    return { key = "npc:" .. (id or 0), name = name or (id and (L"NPC %d"):format(id)) or L"Unknown", kind = "npc", guess = not name }
   elseif kind == "GameObject" then
     local what = lastCast and time() - lastCast.t <= CAST_FOR and lastCast.name or nil
     return { key = "obj:" .. (what or "?"), name = what or L"Objects (chests, nodes)", kind = "obj" }
@@ -228,10 +254,43 @@ local function SlotCleared(slot)
   Record(s.guid, nil, s)
 end
 
+-- The Forever client can say 0 money while it logs in or out (Session.lua saw it at logout): a 0 is
+-- no balance, else the first change after it would count your whole gold as loot.
+local function Balance()
+  local m = GetMoney and Plain(GetMoney()) or nil
+  if type(m) == "number" and m > 0 then return m end
+  return nil
+end
+
+-- Loot recorded before that was known (2.41.0 and earlier) can hold a whole balance as one window's
+-- coin: no creature or chest drops 10 gold, so such a window's coin is taken back out, once.
+local BAD_COIN = 10 * 10000
+local function RepairCoin()
+  if store.coinFixed then return end
+  store.coinFixed = true
+  for _, e in ipairs(store.log) do
+    local c = e.coin or 0
+    if c >= BAD_COIN then
+      local sess = store.sess
+      for _, t in ipairs({ store.mobs, sess and sess.mobs or nil }) do
+        local m = t and t[e.key]
+        if m and (m.coin or 0) >= c then
+          m.coin = m.coin - c
+          if t ~= store.mobs then sess.coin = math.max(0, (sess.coin or 0) - c) end
+        end
+      end
+      local z = store.zones[e.zone]
+      if z then z.coin = math.max(0, (z.coin or 0) - c) end
+      e.coin = 0
+    end
+  end
+end
+
 -- Coin: the money change while a window with coin in it is open (or just closed), credited to the
 -- coin slot taken last, else the window's first coin.
 local function MoneyChanged()
-  local m = GetMoney()
+  local m = Balance()
+  if not m then return end
   local d = lastMoney and (m - lastMoney) or 0
   lastMoney = m
   if d <= 0 or not win or #win.money == 0 then return end
@@ -254,8 +313,8 @@ function LT.Mobs(t)
       value = value + v
       if v > bestV then best, bestV = id, v end
     end
-    list[#list + 1] = { key = key, name = m.name, zone = m.zone, kind = m.kind, n = m.n, coin = m.coin, value = value,
-      items = m.items, best = best, bestValue = bestV, guess = m.guess }
+    list[#list + 1] = { key = key, name = SourceName(key, m), zone = m.zone, kind = m.kind, n = m.n, coin = m.coin, value = value,
+      items = m.items, best = best, bestValue = bestV }
   end
   table.sort(list, function(a, b)
     local va, vb = a.coin + a.value, b.coin + b.value
@@ -275,7 +334,7 @@ function LT.Items(t, mobs)
     local from, fn = nil, -1
     for k, n in pairs(a.from or {}) do if n > fn then from, fn = k, n end end
     local m = from and mobs and mobs[from]
-    list[#list + 1] = { id = id, n = a.n, value = Price(id) * a.n, q = a.q, zone = zone, from = m and m.name or nil }
+    list[#list + 1] = { id = id, n = a.n, value = Price(id) * a.n, q = a.q, zone = zone, from = m and SourceName(from, m) or nil }
   end
   table.sort(list, function(a, b)
     if a.value ~= b.value then return a.value > b.value end
@@ -821,6 +880,10 @@ H.LOOT_OPENED = Snapshot
 H.LOOT_SLOT_CLEARED = SlotCleared
 function H.LOOT_CLOSED() if win then win.closed = GetTime() end end
 H.PLAYER_MONEY = MoneyChanged
+function H.PLAYER_ENTERING_WORLD()
+  lastMoney = Balance() or lastMoney
+  if C_Timer and C_Timer.After then C_Timer.After(5, function() lastMoney = lastMoney or Balance() end) end
+end
 H.CHAT_MSG_LOOT = OnLootChat
 H.LOOT_HISTORY_UPDATE_DROP = HistoryDrop
 function H.LOOT_HISTORY_ROLL_COMPLETE() HistoryItems(false) end
@@ -862,7 +925,8 @@ WA.onLoad[#WA.onLoad + 1] = function()
   pcall(HistoryItems, true) -- the rolls the Loot History already holds (after a reload) are not new
   WA.db.npcNames = WA.db.npcNames or {}
   names = WA.db.npcNames
-  lastMoney = GetMoney()
+  RepairCoin()
+  lastMoney = Balance()
 end
 
 ---------------------------------------------------------------------------

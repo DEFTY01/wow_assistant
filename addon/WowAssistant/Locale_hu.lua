@@ -2973,4 +2973,8 @@ WA.HU = {
   ["The retribution list casts it only above 10% mana: with less, keep the mana for your seal and Judgement."] = "A retribution lista csak 10% mana felett használja: kevesebbnél tartsd a manát a sealre és a Judgementre.",
   ["The weapon matters"] = "Számít a fegyver",
   ["Your autos, Holy Strike and your seal all grow with the weapon: it does %s–%s every %s s."] = "Az autóid, a Holy Strike és a seal mind a fegyverrel nőnek: %s–%s sebzés %s mp-enként.",
+  ["Apprentice to Artisan for every profession (Wowhead Forever): yours first. Your professions, skill and rank come from your character. Cost: what you still have to buy; hover a row for what the quest asks for."] = "Apprentice-től Artisanig minden szakma (Wowhead Forever): a tieid elöl. A szakmáidat, skilledet és rangodat a karakteredből olvassa. Ár: amit még meg kell venned; vidd az egeret egy sorra, hogy lásd, mit kér a quest.",
+  ["Specializations and recipes learned separately"] = "Specializációk és külön tanulható receptek",
+  ["In your professions, what a quest or an item teaches (Wowhead Forever): where it starts or who sells it. Only the quests your side and race can take."] = "A szakmáidban amit quest vagy tárgy tanít (Wowhead Forever): hol indul vagy ki árulja. Csak a te oldalad és fajod questjei.",
+  ["Spell or recipe"] = "Spell vagy recept",
 }

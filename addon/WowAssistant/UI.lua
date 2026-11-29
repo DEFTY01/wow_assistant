@@ -1355,12 +1355,6 @@ function UI.pages.plan()
     out[#out + 1] = Section("plan.prof", L"Professions", { { table = { id = "plan.prof", cols = { { L"Profession", 120 }, { "Skill", 70 },
       { L"Next step", 0, flex = true }, { L"Cost", 92, "RIGHT" }, { L"Note", 0, flex = true, extra = true } }, rows = rows } } }, false, #p.professions)
   end
-  if p.profLearn and #p.profLearn > 0 then
-    local rows = UI.ProfLearnRows(p.profLearn, true)
-    out[#out + 1] = Section("plan.proflearn", L"Profession ranks: where to learn them", {
-      { p = L"Each rank of your professions and the spells a quest or an item teaches (Wowhead Forever), with where the quest starts or who sells the item. Your professions, skill and rank come from your character (its skill cap, the spellbook, the trainer window). Cost: what you still have to buy; hover a row for what the quest asks for.", muted = true },
-      UI.ProfLearnTable("plan.proflearn", rows) }, false, #rows)
-  end
   if #p.consumables > 0 then
     local rows = {}
     for _, c in ipairs(p.consumables) do
@@ -2743,12 +2737,14 @@ function UI.LearnCost(r)
   return Cell(Muted("–"), 0)
 end
 
-function UI.ProfLearnRows(list, soon)
+-- part: "ranks" (the profession's own ranks) or "spells" (specializations and recipes learned
+-- separately, from a quest or an item).
+function UI.ProfLearnRows(list, part)
   local STATE = { have = L"learned", next = L"next", later = L"later" }
   local HOW = { trainer = L"trainer", quest = L"quest", item = L"item" }
   local rows = {}
   for _, pr in ipairs(list) do
-    for _, r in ipairs(pr.ranks or {}) do
+    for _, r in ipairs(part == "ranks" and pr.ranks or {}) do
       local cap = (r.cap or 0) > 0 and (" (" .. r.cap .. ")") or ""
       local state = STATE[r.state] or "?"
       local now = r.state == "next" or r.state == "?"
@@ -2756,9 +2752,9 @@ function UI.ProfLearnRows(list, soon)
         HOW[r.how] or r.how, r.state == "have" and Cell(Muted("–"), 0) or UI.LearnCost(r), now and r.where or Muted(r.where) },
         tip = r.state == "have" and r.tip or UI.LearnTip(r) }
     end
-    for _, s in ipairs(pr.spells or {}) do
-      -- your professions' only; on the Plan page only up to your skill cap (what your rank can learn)
-      if not s.known and pr.mine and (not soon or s.skill <= (pr.cap or 0)) then
+    for _, s in ipairs(part == "spells" and pr.spells or {}) do
+      -- your professions' only, the ones you do not know
+      if not s.known and pr.mine then
         local ready = (s.skill or 0) <= (pr.skill or 0)
         rows[#rows + 1] = { cells = { pr.name, s.name .. ((s.skill or 0) > 0 and Muted(" (" .. s.skill .. ")") or ""),
           ready and L"now" or Muted((L"at %d"):format(s.skill)), HOW[s.how] or s.how, UI.LearnCost(s), s.where }, tip = UI.LearnTip(s) }
@@ -2767,18 +2763,25 @@ function UI.ProfLearnRows(list, soon)
   end
   return rows
 end
-function UI.ProfLearnTable(id, rows)
-  return { table = { id = id, cols = { { L"Profession", 100 }, { L"Rank or spell", 170 }, { L"State", 70 }, { L"How", 60 },
+function UI.ProfLearnTable(id, rows, what)
+  return { table = { id = id, cols = { { L"Profession", 100 }, { what, 170 }, { L"State", 70 }, { L"How", 60 },
     { L"Cost", 80, "RIGHT" }, { L"Where", 0, flex = true } }, rows = rows } }
 end
--- The Professions page: the ranks of every profession (yours first) and the quest-taught spells.
+-- The Professions page: the ranks of every profession (yours first), and apart from them what is
+-- learned separately in yours (specializations, recipes from a quest or an item).
 function UI.ProfLearnSections()
   local list = G.ProfLearn(true)
   if #list == 0 then return {} end
-  local rows = UI.ProfLearnRows(list, false)
-  return { Section("prof.learn", L"Ranks and quest-taught spells", {
-    { p = L"Where each rank of every profession is learned, and the spells a quest or an item teaches (Wowhead Forever): yours first. The quests are the ones your side and race can take.", muted = true },
-    UI.ProfLearnTable("prof.learn", rows) }, false, #rows) }
+  local ranks, spells = UI.ProfLearnRows(list, "ranks"), UI.ProfLearnRows(list, "spells")
+  local out = { Section("prof.learn", L"Profession ranks: where to learn them", {
+    { p = L"Apprentice to Artisan for every profession (Wowhead Forever): yours first. Your professions, skill and rank come from your character. Cost: what you still have to buy; hover a row for what the quest asks for.", muted = true },
+    UI.ProfLearnTable("prof.learn", ranks, L"Rank") }, false, #ranks) }
+  if #spells > 0 then
+    out[#out + 1] = Section("prof.extra", L"Specializations and recipes learned separately", {
+      { p = L"In your professions, what a quest or an item teaches (Wowhead Forever): where it starts or who sells it. Only the quests your side and race can take.", muted = true },
+      UI.ProfLearnTable("prof.extra", spells, L"Spell or recipe") }, false, #spells)
+  end
+  return out
 end
 
 -- What your crafts bring on the auction house: one section per profession, from the last full
@@ -3240,7 +3243,7 @@ local function SourceRows(LT, list)
     local tip = {}
     for i = 1, math.min(12, #parts) do tip[#tip + 1] = parts[i].qty .. "× " .. LT.Link(parts[i].id) end
     rows[#rows + 1] = { cells = {
-      Cell(m.name .. (m.guess and Muted(L" (name from the kill)") or ""), m.name), Cell(m.zone or "", m.zone or ""),
+      Cell(m.name, m.name), Cell(m.zone or "", m.zone or ""),
       Cell(m.n, m.n), Cell(Money(m.coin), m.coin), Cell(Money(m.value), m.value), Cell(Money(total), total),
       Cell(m.n > 0 and Money(total / m.n) or "", m.n > 0 and total / m.n or 0), best },
       tip = table.concat(tip, "\n") }
@@ -3345,7 +3348,7 @@ function UI.pages.farm()
     local parts = {}
     for _, it in ipairs(e.items) do parts[#parts + 1] = LT.Link(it[1]) .. (it[2] > 1 and (" ×" .. it[2]) or "") end
     local when = date("%m/%d", e.t) == today and date("%H:%M", e.t) or date(L"%m/%d %H:%M", e.t)
-    lrows[#lrows + 1] = { cells = { Cell(when, e.t), Cell(e.name or "", e.name or ""), Cell(e.zone or "", e.zone or ""),
+    lrows[#lrows + 1] = { cells = { Cell(when, e.t), Cell(LT.SourceName(e.key, e) or "", LT.SourceName(e.key, e) or ""), Cell(e.zone or "", e.zone or ""),
       Cell(e.coin > 0 and Money(e.coin) or "", e.coin), table.concat(parts, ", ") }, tip = table.concat(parts, "\n") }
   end
   out[#out + 1] = Section("farm.log", L"Loot log", { { table = { id = "farm.log",

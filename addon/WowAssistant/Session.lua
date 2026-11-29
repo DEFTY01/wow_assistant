@@ -310,6 +310,14 @@ end
 ---------------------------------------------------------------------------
 -- Session kezelés
 ---------------------------------------------------------------------------
+-- The balance, nil while the Forever client says 0 (at login and logout): a 0 taken as the
+-- baseline would count your whole gold as earned this session.
+local function Balance()
+  local m = GetMoney()
+  if type(m) == "number" and m > 0 then return m end
+  return nil
+end
+
 local function NewSession()
   local now = time()
   return {
@@ -1467,7 +1475,7 @@ function H.PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)
   Touch()
   if ready then
     -- Zónaváltás (loading screen) után új alapértékek, hogy a kimaradt események ne torzítsanak.
-    lastMoney = GetMoney()
+    lastMoney = Balance() or lastMoney
     lastXP, lastXPMax = UnitXP("player"), UnitXPMax("player")
     lastRested = Rested()
     lastTick = time()
@@ -1487,7 +1495,7 @@ function H.PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)
     charDB.current = NewSession()
   end
   session = Migrate(charDB.current)
-  lastMoney = GetMoney()
+  lastMoney = Balance()
   lastXP, lastXPMax = UnitXP("player"), UnitXPMax("player")
   lastRested = Rested()
   lastTick = time()
@@ -1526,8 +1534,10 @@ end
 
 function H.PLAYER_MONEY()
   if not ready or leaving then return end
-  local m = GetMoney()
-  local d = m - lastMoney
+  local m = Balance()
+  if not m then return end
+  -- no balance read yet: this one is the baseline, not income
+  local d = lastMoney and (m - lastMoney) or 0
   lastMoney = m
   if d == 0 then return end
   Touch()

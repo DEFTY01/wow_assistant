@@ -1,3 +1,10 @@
+## 2.41.1
+
+- **Fixed: your whole gold counted as loot.** The Forever client can report 0 money while you log in, so the first change after it looked like one huge drop (loot log and session bar). A 0 is no longer a balance; a wrong entry of 10 gold or more already in the loot log is taken back out.
+- **Fixed: wrong and missing mob names.** In dungeons the client keeps enemy names secret. A corpse is now named by the npc id in its GUID, from the names you have seen or Wowhead Forever's; it is no longer guessed from the last kill message.
+- **Runes are gone**: the "Engrave ..." entries Wowhead's Forever lists still carry are not part of Forever and no longer show.
+- **Profession ranks** moved from the Plan page to the Professions page: Apprentice to Artisan in one list, specializations and quest or item recipes in their own.
+
 ## 2.41.0
 
 The Suggested rotation on the Combat page now covers all three rogue specs (Assassination and Subtlety join Combat), the Arms and Fury warrior, all three mage, hunter and warlock specs, the Elemental and Enhancement shaman and the Retribution and Protection paladin. Priest and druid are not in it yet.

@@ -19,3 +19,4 @@ addon/WowAssistant/TalentData.lua
 addon/WowAssistant/LearnData.lua
 addon/WowAssistant/LevelGuides.lua
 addon/WowAssistant/Boosts.lua
+addon/WowAssistant/NpcNames.lua

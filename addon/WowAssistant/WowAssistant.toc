@@ -2,7 +2,7 @@
 ## Title: Waystone
 ## Notes: Adventurer's companion: plan, combat, gear, professions, vendor crafting, session bar and chronicle in one window. /wa
 ## Author: Defty
-## Version: 2.41.0
+## Version: 2.41.1
 ## SavedVariables: WowAssistantDB
 ## SavedVariablesPerCharacter: WowAssistantCharDB
 ## OptionalDeps: SessionBar, AzerothChronicle
@@ -19,6 +19,7 @@ GameData.lua
 PetData.lua
 TalentData.lua
 LearnData.lua
+NpcNames.lua
 LevelGuides.lua
 Exporter.lua
 Model.lua

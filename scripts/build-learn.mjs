@@ -44,6 +44,9 @@ const PROFESSIONS = { alchemy: [171, "Alchemy"], blacksmithing: [164, "Blacksmit
   mining: [186, "Mining"], herbalism: [182, "Herbalism"], skinning: [393, "Skinning"], cooking: [185, "Cooking"],
   "first-aid": [129, "First Aid"], fishing: [356, "Fishing"] };
 const RANKS = ["Apprentice", "Journeyman", "Expert", "Artisan"];
+// Wowhead's Forever class lists also hold Season of Discovery's rune engravings ("Engrave Chest - ...",
+// sold by a Rune Broker): Forever has no runes, so they are left out.
+const notForever = (name) => String(name ?? "").startsWith("Engrave ");
 
 const s = (x) => JSON.stringify(String(x ?? "")).replace(/\\u([0-9a-f]{4})/gi, (_, h) => `\\${parseInt(h, 16)}`);
 const n = (x) => (Number.isFinite(Number(x)) ? String(Number(x)) : "0");
@@ -156,10 +159,11 @@ for (const [slug, token] of Object.entries(CLASSES)) {
   const c = d.classes?.[slug];
   if (!c) continue;
   lines.push(`    ${token} = function() return {`);
-  const names = [...new Set(c.names)].sort();
+  const names = [...new Set(c.names)].filter((x) => !notForever(x)).sort();
   lines.push(`      names = { ${names.map((x) => `[${s(x)}] = true`).join(", ")} },`);
   lines.push("      spells = {");
   for (const x of c.learn ?? []) {
+    if (notForever(x.name)) continue;
     const l = learn(x.id);
     if (!l) continue;
     classSpells++;
