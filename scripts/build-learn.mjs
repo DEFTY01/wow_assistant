@@ -9,6 +9,8 @@
 //     the mobs it drops from)
 //   - each profession's ranks (Apprentice … Artisan) and the spells a quest teaches (a rank, a
 //     specialization, a recipe), with the same where
+//   - the recipe items of each profession (its recipe list) and where they come from; what a
+//     vendor asks besides gold (a currency, an item) is named from costNames
 //
 // The data comes from the Forever pages of wowhead.com (class and profession spell lists, spell,
 // quest and item pages, the zone list), saved to data/wowhead/learn.json by hand from a browser: Wowhead
@@ -68,15 +70,28 @@ function quest(q) {
 // Wowhead's react pair [Alliance, Horde]: 1 friendly, 0 neutral, -1 hostile, null not there. No
 // pair at all: not known, both.
 const reacts = (r, i) => (!Array.isArray(r) || r.length === 0 ? true : r[i] === 1 || r[i] === 0);
-// An item that teaches: { id, name, vendors = { { npc, zone, alliance ok, horde ok, copper } }, quests,
-// drop, dropFrom (the mobs that drop it most) }
+// The name of a currency or an item a vendor asks for (learn.json's costNames, from their Wowhead
+// Forever pages). Missing: "?", and the build says so.
+const missingCost = new Set();
+const costName = (kind, id) => {
+  const name = d.costNames?.[kind]?.[id] ?? (kind === "item" ? d.items?.[id]?.title : undefined);
+  if (!name) missingCost.add(`${kind} ${id}`);
+  return name ?? "?";
+};
+// An item that teaches: { id, name, vendors = { { npc, zone, alliance ok, horde ok, copper, pay } },
+// quests, drop, dropFrom (the mobs that drop it most) }. pay: what the vendor asks besides gold,
+// { { "currency" | "item", id, count, name } } (Wowhead's cost: [copper, [[currency, count]],
+// [[item, count]]]).
 function item(it) {
   const page = d.items?.[it.id] ?? fromList(it.id);
   const vendors = (page.soldBy ?? []).slice(0, 6).map((v) => {
     const r = v.react ?? [];
     const zone = (v.location ?? []).map((z) => d.zones?.[z]).filter(Boolean).join(", ") || npcZone(v.id);
-    const cost = Array.isArray(v.cost) && Array.isArray(v.cost[0]) ? v.cost[0][0] : Array.isArray(v.cost) ? v.cost[0] : 0;
-    return `{ ${s(v.name)}, ${s(zone)}, ${reacts(r, 0)}, ${reacts(r, 1)}, ${n(cost)} }`;
+    const c = Array.isArray(v.cost) && Array.isArray(v.cost[0]) ? v.cost[0] : Array.isArray(v.cost) ? v.cost : [];
+    const list = (kind, xs) => (Array.isArray(xs) ? xs : []).filter((x) => Array.isArray(x) && x[0])
+      .map(([id, qty]) => `{ ${s(kind)}, ${n(id)}, ${n(qty || 1)}, ${s(costName(kind, id))} }`);
+    const pay = [...list("currency", c[1]), ...list("item", c[2])];
+    return `{ ${s(v.name)}, ${s(zone)}, ${reacts(r, 0)}, ${reacts(r, 1)}, ${n(Number(c[0]) || 0)}, { ${pay.join(", ")} } }`;
   });
   const quests = (page.rewardFrom ?? []).map(quest);
   const dropFrom = (page.dropTop ?? []).slice(0, 3).map((m) => {
@@ -197,6 +212,7 @@ for (const [slug, [skill, name]] of Object.entries(PROFESSIONS)) {
 lines.push("  } end,");
 lines.push("}");
 writeFileSync(out, lines.join("\n") + "\n");
+if (missingCost.size) console.warn(`no name for what a vendor asks (costNames): ${[...missingCost].join(", ")}`);
 console.log(`LearnData.lua: ${Object.keys(d.classes ?? {}).length} classes, ${classSpells} class spells and ${profSpells} profession spells learned outside the trainer`);
 
 if (process.argv.includes("--install")) {

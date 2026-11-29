@@ -2326,6 +2326,7 @@ WA.HU = {
   [" (from level %d)"] = " (%d. szinttől)",
   [" · starts at "] = " · felvehető: ",
   ["sold by "] = "árulja: ",
+  [" for "] = ", ára: ",
   ["drops from mobs"] = "mobokból esik",
   ["Item: %s"] = "Tárgy: %s",
   ["at the trainer"] = "a trénernél",

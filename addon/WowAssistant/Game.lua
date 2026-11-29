@@ -251,15 +251,61 @@ local function QuestNeeds(q, ctx)
   end
   return needs, cost, unpriced
 end
--- An item that teaches: who sells it on your side, the quests that give it, whether it drops; the
--- price is the cheapest of the vendors on your side and the auction house (your scans). nil when
+-- What a vendor asks besides gold (Wowhead Forever's cost): { { "currency" | "item", id, count,
+-- name } } as "30× Merchant's Favor".
+local function PayText(pay)
+  local t = {}
+  for _, x in ipairs(pay or {}) do t[#t + 1] = (x[3] or 1) .. "× " .. (x[4] or "?") end
+  return table.concat(t, ", ")
+end
+-- How much of a currency you have (the client's currency API); nil when it does not say.
+local function CurrencyHave(id)
+  local get = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo
+  if not get or not id then return nil end
+  local ok, info = pcall(get, id)
+  return ok and type(info) == "table" and tonumber(info.quantity) or nil
+end
+-- A vendor that asks currencies or items: its copper plus the items you miss at their price
+-- (G.Book); priced false when you miss a currency or an item that has no price. needs: each
+-- currency and item with what you have.
+local function Offer(v, ctx)
+  local copper, priced, needs = v[5] or 0, true, {}
+  for _, x in ipairs(v[6] or {}) do
+    local e = { kind = x[1], id = x[2], qty = x[3] or 1, name = x[4] or "?", mobs = "", zone = "" }
+    if e.kind == "item" then
+      e.have = math.min(ctx.owned[e.id] or 0, e.qty)
+      local p = ctx.book.unit(e.id)
+      if p then
+        e.price, e.source = p.price, p.source
+        copper = copper + (e.qty - e.have) * p.price
+      elseif e.qty > e.have then priced = false end
+    else
+      e.have = CurrencyHave(e.id)
+      if not e.have or e.have < e.qty then priced = false end
+    end
+    needs[#needs + 1] = e
+  end
+  return { copper = copper, priced = priced, needs = needs, pay = PayText(v[6]) }
+end
+-- An item that teaches: who sells it on your side (and for what), the quests that give it, whether
+-- it drops; the price is the cheapest of the vendors on your side and the auction house (your
+-- scans). A vendor that asks a currency or items counts when no gold price beats it. nil when
 -- Wowhead Forever names no way to get it.
 local function ItemWay(it, side, raceId, classId, ctx)
-  local parts, vendorCost = {}, nil
+  local parts, vendorCost, offer = {}, nil, nil
   for _, v in ipairs(it.vendors or {}) do
     if side == 0 or (side == 1 and v[3]) or (side == 2 and v[4]) then
-      if #parts < 2 then parts[#parts + 1] = L"sold by " .. v[1] .. (((v[2] or "") ~= "") and (", " .. v[2]) or "") end
-      if (v[5] or 0) > 0 and (not vendorCost or v[5] < vendorCost) then vendorCost = v[5] end
+      local pay = PayText(v[6])
+      if #parts < 2 then
+        parts[#parts + 1] = L"sold by " .. v[1] .. (((v[2] or "") ~= "") and (", " .. v[2]) or "")
+          .. (pay ~= "" and (L" for " .. pay) or "")
+      end
+      if pay == "" then
+        if (v[5] or 0) > 0 and (not vendorCost or v[5] < vendorCost) then vendorCost = v[5] end
+      else
+        local o = Offer(v, ctx)
+        if not offer or (o.priced and (not offer.priced or o.copper < offer.copper)) then offer = o end
+      end
     end
   end
   local questNeeds
@@ -278,10 +324,16 @@ local function ItemWay(it, side, raceId, classId, ctx)
   local have = math.min(ctx.owned[it.id] or 0, 1)
   local price, source = vendorCost, vendorCost and "vendor" or nil
   if ah and (not price or ah < price) then price, source = ah, "AH" end
-  local needs = { { kind = "item", id = it.id, name = it.name, qty = 1, have = have, price = price, source = source, mobs = "", zone = "" } }
-  local cost, unpriced = 0, false
+  local useOffer = offer and not vendorCost and (not ah or (offer.priced and offer.copper <= ah)) or false
+  if useOffer then price, source = nil, nil end
+  local needs = { { kind = "item", id = it.id, name = it.name, qty = 1, have = have, price = price, source = source,
+    pay = useOffer and offer.pay or nil, mobs = "", zone = "" } }
+  local cost, unpriced, pay = 0, false, nil
   if have == 0 then
     if price then cost = price
+    elseif useOffer then
+      for _, e in ipairs(offer.needs) do needs[#needs + 1] = e end
+      cost, unpriced, pay = offer.copper, not offer.priced, offer.pay
     elseif questNeeds then
       -- no vendor or auction for the book: what its quest asks for
       local qn, qc, qu = QuestNeeds(questNeeds, ctx)
@@ -290,10 +342,10 @@ local function ItemWay(it, side, raceId, classId, ctx)
     else unpriced = true end
   end
   return { text = (L"Item: %s"):format(it.name) .. " · " .. table.concat(parts, " · "), how = "item",
-    needs = needs, cost = cost, unpriced = unpriced }
+    needs = needs, cost = cost, unpriced = unpriced, pay = pay }
 end
 -- The ways to learn one LearnData spell that fit you: quests first, else the items.
--- { { text, how = "quest" | "item", needs, cost, unpriced } }
+-- { { text, how = "quest" | "item", needs, cost, unpriced, pay (what a vendor asks besides gold) } }
 local function Ways(x, side, raceId, classId, ctx)
   local ways = {}
   for _, q in ipairs(x.quests or {}) do
@@ -322,6 +374,7 @@ local function Fill(row, ways)
   row.needs = w and w.needs or {}
   row.cost = w and (w.cost > 0 or not w.unpriced) and w.cost or nil
   row.unpriced = w and w.unpriced or false
+  row.pay = w and w.pay or nil
   return row
 end
 local function Ctx() return { owned = G.Owned(), book = G.Book() } end

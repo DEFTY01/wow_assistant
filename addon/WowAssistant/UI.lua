@@ -2269,10 +2269,15 @@ function UI.NeedLines(needs)
       if (n.have or 0) > 0 then s = s .. Muted((L" (you have %d)"):format(n.have)) end
       if n.price then
         s = s .. " · " .. (n.source == "vendor" and L"vendor" or L"AH") .. " " .. Money(n.price) .. ((n.qty or 1) > 1 and L" each" or "")
+      elseif n.pay then
+        s = s .. " · " .. L"vendor" .. " " .. n.pay
       elseif (n.have or 0) < (n.qty or 1) then
         s = s .. " · " .. Muted(L"no price yet (scan the auction house)")
       end
       if (n.mobs or "") ~= "" then s = s .. " · " .. L"drops from " .. n.mobs .. (((n.zone or "") ~= "") and (" (" .. n.zone .. ")") or "") end
+    elseif n.kind == "currency" then
+      -- what a vendor asks: a currency, with how much you have when the client says
+      s = (n.qty or 1) .. "× " .. n.name .. (n.have and Muted((L" (you have %d)"):format(n.have)) or "")
     else
       -- a mob or an object: Wowhead's objective as it stands ("Big Will", "Injured Deathguard healed")
       s = count .. n.name
@@ -2287,8 +2292,10 @@ function UI.LearnTip(r)
   return (r.tip or "") .. "\n\n" .. L"Needs:" .. "\n" .. table.concat(lines, "\n")
 end
 -- What is left to buy for a row: the missing items at their price; "+?" when one has no price.
+-- A vendor that asks a currency: what it asks ("30× Merchant's Favor").
 function UI.LearnCost(r)
   if r.cost and r.cost > 0 then return Cell(Money(r.cost) .. (r.unpriced and Muted(" +?") or ""), r.cost) end
+  if (r.pay or "") ~= "" then return Cell(r.pay, 0) end
   if r.unpriced then return Cell("?", 0) end
   local items = false
   for _, n in ipairs(r.needs or {}) do if n.kind == "item" then items = true end end

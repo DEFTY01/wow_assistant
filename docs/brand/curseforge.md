@@ -104,8 +104,8 @@ The lists show as many rows as fit the window, with a scroll bar.
 - **Where each rank is learned**: Apprentice to Artisan for every profession, with the quest or
   the book when the trainer does not teach it, where to get it and what it costs. Your professions,
   skill and rank are read from your character.
-- **Where each recipe comes from**: the merchant on your side and its price, the mobs that drop it,
-  or the quest that gives it and what it asks for.
+- **Where each recipe comes from**: the merchant on your side and its price (gold, or the currency
+  or items it asks for), the mobs that drop it, or the quest that gives it and what it asks for.
 - **On the AH**: what each of your crafts brings on the auction house after the 5% cut (or from a
   merchant, when that pays more), with the materials for one craft and the profit.
 - **Auction house prices in item tooltips**, and what one craft brings for an item you make
