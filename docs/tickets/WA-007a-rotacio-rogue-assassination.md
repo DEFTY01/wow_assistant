@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 3. Rotációs javaslatok | M | közepes | új funkció | nyitott |
+| 3. Rotációs javaslatok | M | közepes | új funkció | kész (2.41.0) |
 
 **Előfeltétel:** [WA-006](WA-006-rotacio-keret.md), [WA-032a](WA-032a-talent-rogue.md)  
 **Erre épül:** nincs
@@ -28,3 +28,11 @@ A spec dönti el, mely képességek és talentek számítanak: két spec rotáci
 
 - A Harc oldalon ennél a specnél megjelenik a "Javasolt rotáció", minden számmal és forrással.
 - Más spec esetén ez a rotáció nem jelenik meg.
+
+## Eredmény (2.41.0)
+
+- `Rotation.lua` `RogueRotation(ctx, 1)`: a pontgyűjtő a Mutilate (talent, tőr mindkét kézben; Wowhead Forever 399956 / 1241582 / 1241584), különben a Sinister Strike vagy a Backstab (tőr a main handben), amelyik több DPS-t ad. A Mutilate +20%-a csak akkor számít, ha a harcaidban van Deadly vagy Wound Poison.
+- Finisherek: Slice and Dice a legjobb pontszámmal, Eviscerate 3+ ponttal a Mutilate után (5-tel egypontos pontgyűjtő után), Rupture csak ott, ahol a WoWSims-lista használja (Blood Splatter vagy Hemorrhage, Flawless Execution nélkül); a Cold Blood egy használatának értéke a cooldownok között.
+- A Puncturing Wounds, Lethality, Opportunity, Seal Fate, Ruthlessness, Relentless Strikes és Coup de Grace a Wowhead Forever rangértékeivel számít.
+- Nem számol vele: a mérgek külön modellje (a harcaidból mérve, egyéb források), a nyitás lopakodásból, az Expose Armor és a Kidney Shot.
+- Teszt: `t_rogue_rot.lua` (Mutilate kézzel számolt sebzése, kard a main handben, mért harcok: a részek összege a teljes különbség), `t_rotation.lua` 3. és 7. rész.

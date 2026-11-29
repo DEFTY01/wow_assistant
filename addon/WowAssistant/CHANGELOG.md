@@ -1,3 +1,12 @@
+## 2.41.0
+
+The Suggested rotation on the Combat page now covers all three rogue specs: Assassination and Subtlety join Combat.
+
+- **Assassination**: Mutilate with a dagger in both hands (otherwise Sinister Strike, or Backstab when it gives more), Slice and Dice at the best number of points, Eviscerate at 3 or more points after Mutilate (5 after a one-point builder), Rupture where the WoWSims list uses it (with Blood Splatter), and what one Cold Blood is worth. Mutilate's +20% counts only when your fights show Deadly or Wound Poison.
+- **Subtlety**: Hemorrhage or Backstab, whichever gives more (Backstab needs a dagger and the target's back), Ghostly Strike on cooldown when it pays, Rupture with Hemorrhage's +15% and Serrated Blades, the combo points Boot Knife adds to Shank, and Death Mark: what it stores in its 6 seconds and its cap. With the Death Mark talent there is no Eviscerate, as in the WoWSims list.
+- Each row names its Wowhead Forever spell and the formula behind it (WoWSims Forever). With recorded fights the measured column sits beside the suggestion, and the per-ability gaps add up to the whole difference.
+- The talent calculator says which rogue talents the Suggested rotation counts: Puncturing Wounds, Opportunity, Blood Splatter, Serrated Blades (its Rupture part), Mutilate, Hemorrhage, Ghostly Strike, Boot Knife, Death Mark, Cold Blood and the Death Mark part of Coup de Grace. Openers from Stealth, Expose Armor, Kidney Shot, Premeditation and Preparation say why they are not in it.
+
 ## 2.40.0
 
 Items show their item level, and the Gear page shows your average item level.

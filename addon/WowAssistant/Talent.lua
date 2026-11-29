@@ -371,6 +371,11 @@ end
 local function IN_ROTATION(what, ticket)
   return (L"the Suggested rotation section of the Combat page counts it (%s; %s); it is not in the gear model's DPS"):format(what, ticket)
 end
+-- not in the WoWSims list the suggested rotation follows
+local function NOT_IN_LIST(what)
+  return (L"%s is not in the Suggested rotation (the WoWSims list does not use it)"):format(what)
+end
+local OPENER = L"an opener from Stealth (Ambush, Garrote, Cheap Shot): the Suggested rotation starts in combat, without them"
 local function COOLDOWN(ticket)
   return (L"an active ability with a cooldown: the cooldown is not in the talent data, it comes in the rotation ticket (%s)"):format(ticket)
 end
@@ -560,10 +565,10 @@ T.EFFECTS = WA.LR {
   -- talent of the three trees is either counted in it or has its reason.
   ROGUE = {
     -- Combat
-    ["Coup de Grace"] = { { key = "coup", val = 1, what = L"Eviscerate damage %" }, partial = L"the Death Mark part is not in the model" },
+    ["Coup de Grace"] = { { key = "coup", val = 1, what = L"Eviscerate damage %" }, partial = L"the Death Mark part is counted by the Suggested rotation (WA-007c), not by the gear model" },
     ["Efficient Strikes"] = { { key = "efficient", val = 1, what = L"Sinister Strike energy cost −" } },
     ["Lightning Reflexes"] = { reason = SURVIVAL },
-    ["Puncturing Wounds"] = { reason = ROTATION(L"Backstab and Mutilate", "WA-007a, WA-007c") },
+    ["Puncturing Wounds"] = { reason = IN_ROTATION(L"Backstab and Mutilate", "WA-007a, WA-007c") },
     Deflection = { reason = SURVIVAL },
     Precision = { { key = "precision", val = 1, what = "hit %", stat = { "hit" } }, sheet = L"the game's character sheet (GetHitModifier) already includes it" },
     ["Improved Sprint"] = { reason = UTILITY },
@@ -585,39 +590,39 @@ T.EFFECTS = WA.LR {
     ["Remorseless Attacks"] = { reason = L"an after-kill effect: how many enemies you killed does not come from the combat data yet" },
     Malice = { { key = "malice", val = 1, what = "crit %", stat = { "crit" } }, sheet = L"the game's character sheet (GetCritChance) already includes it" },
     Ruthlessness = { { key = "ruthlessness", val = 1, what = L"combo point chance % after a finisher" } },
-    ["Improved Expose Armor"] = { reason = ROTATION("Expose Armor", "WA-007a") },
-    ["Improved Slice and Dice"] = { reason = IN_ROTATION(L"Slice and Dice's duration", "WA-007b; Assassination: WA-007a") },
+    ["Improved Expose Armor"] = { reason = L"Expose Armor is not in the Suggested rotation: the WoWSims list has it off by default, and the model does not count the target's armor" },
+    ["Improved Slice and Dice"] = { reason = IN_ROTATION(L"Slice and Dice's duration", "WA-007a, WA-007b, WA-007c") },
     Vigor = { reason = L"only raises maximum energy; it does not change sustained damage in this model" },
-    ["Blood Splatter"] = { reason = ROTATION(L"Rupture and Garrote", "WA-007a") },
+    ["Blood Splatter"] = { reason = IN_ROTATION(L"Rupture's duration; Garrote is not in it", "WA-007a") },
     Lethality = { { key = "lethality", val = 1, what = L"Sinister Strike crit damage bonus %" } },
     ["Vile Poisons"] = { reason = POISON },
-    ["Cold Blood"] = { reason = COOLDOWN("WA-007a") },
+    ["Cold Blood"] = { reason = IN_ROTATION(L"the value of one use", "WA-007a, WA-007c") },
     ["Improved Poisons"] = { reason = POISON },
     ["Relentless Strikes"] = { { key = "relentless", val = 1, what = L"chance % per finisher combo point" },
       { key = "relentlessEnergy", val = 2, what = L"energy refunded" } },
-    Venom = { reason = ROTATION("Shank", "WA-007a") },
-    ["Improved Kidney Shot"] = { reason = ROTATION("Kidney Shot", "WA-007a") },
+    Venom = { reason = POISON },
+    ["Improved Kidney Shot"] = { reason = NOT_IN_LIST("Kidney Shot") },
     ["Seal Fate"] = { { key = "sealFate", val = 1, what = L"extra combo point chance % after a crit" } },
-    Mutilate = { reason = ROTATION("Mutilate", "WA-007a") },
+    Mutilate = { reason = IN_ROTATION("Mutilate", "WA-007a") },
     -- Subtlety
     Setup = { reason = SURVIVAL },
     ["Master of Deception"] = { reason = UTILITY },
-    Opportunity = { reason = ROTATION(L"Backstab, Garrote, Ambush and Mutilate", "WA-007c") },
-    ["Dirty Deeds"] = { reason = ROTATION(L"opener (Cheap Shot, Garrote)", "WA-007c") },
+    Opportunity = { reason = IN_ROTATION(L"Backstab and Mutilate; Garrote and Ambush are not in it", "WA-007c") },
+    ["Dirty Deeds"] = { reason = OPENER },
     Camouflage = { reason = UTILITY },
-    ["Improved Ambush"] = { reason = ROTATION("Ambush", "WA-007c") },
+    ["Improved Ambush"] = { reason = OPENER },
     ["Dirty Tricks"] = { reason = UTILITY },
-    Initiative = { reason = ROTATION(L"opener (Ambush, Garrote, Cheap Shot)", "WA-007c") },
-    Premeditation = { reason = ROTATION(L"opener", "WA-007c") },
-    ["Serrated Blades"] = { reason = L"armor penetration and Rupture: the model does not count the target's armor, and Rupture is not in it (WA-007c)" },
+    Initiative = { reason = OPENER },
+    Premeditation = { reason = NOT_IN_LIST("Premeditation") },
+    ["Serrated Blades"] = { reason = L"armor penetration: the model does not count the target's armor; the Rupture part is counted by the Suggested rotation (WA-007c)" },
     Elusiveness = { reason = UTILITY },
-    ["Ghostly Strike"] = { reason = ROTATION("Ghostly Strike", "WA-007c") },
+    ["Ghostly Strike"] = { reason = IN_ROTATION("Ghostly Strike", "WA-007c") },
     ["Quick Getaway"] = { reason = UTILITY },
     ["Heightened Senses"] = { reason = SURVIVAL },
-    Preparation = { reason = COOLDOWN("WA-007c") },
-    Hemorrhage = { reason = ROTATION("Hemorrhage", "WA-007c") },
-    ["Boot Knife"] = { reason = ROTATION("Shank", "WA-007c") },
-    ["Death Mark"] = { reason = ROTATION("Death Mark", "WA-007c") },
+    Preparation = { reason = L"Preparation is not in the Suggested rotation: Vanish and the other cooldowns it finishes are not in it" },
+    Hemorrhage = { reason = IN_ROTATION("Hemorrhage", "WA-007c") },
+    ["Boot Knife"] = { reason = IN_ROTATION(L"Shank's combo points", "WA-007c") },
+    ["Death Mark"] = { reason = IN_ROTATION("Death Mark", "WA-007c") },
   },
   -- Hunter (WA-032e): Auto Shot, Arcane Shot, Multi-Shot, Aimed Shot, melee and Raptor Strike, the
   -- pet and Serpent Sting (Hunter.lua).

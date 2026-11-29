@@ -44,7 +44,7 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
   cooldown usage.
 - The **aura timeline** remembers when your buffs and your debuffs on the target went up and down.
 - **Suggested rotation**: the order to use your abilities in and the DPS the model expects from it.
-  Combat rogue first; the other specs follow.
+  All three rogue specs so far; the other classes follow.
 - Advice only calls something a mistake when your fight data and a rule checked for Forever prove it.
 - Hunters: your pet's damage counts as yours.
 

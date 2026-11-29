@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 3. Rotációs javaslatok | M | közepes | új funkció | nyitott |
+| 3. Rotációs javaslatok | M | közepes | új funkció | kész (2.41.0) |
 
 **Előfeltétel:** [WA-006](WA-006-rotacio-keret.md), [WA-032a](WA-032a-talent-rogue.md)  
 **Erre épül:** nincs
@@ -27,3 +27,10 @@ A spec dönti el, mely képességek és talentek számítanak: két spec rotáci
 
 - A Harc oldalon ennél a specnél megjelenik a "Javasolt rotáció", minden számmal és forrással.
 - Más spec esetén ez a rotáció nem jelenik meg.
+
+## Eredmény (2.41.0)
+
+- `Rotation.lua` `RogueRotation(ctx, 3)`: a pontgyűjtő a Hemorrhage (16511; tőrrel 145%) vagy a Backstab (tőrrel, hátulról), amelyik több DPS-t ad; Sinister Strike, ha egyik sincs. A Ghostly Strike (14278) cooldownon, ha megéri.
+- Rupture a Hemorrhage +15%-ával és a Serrated Blades Rupture-részével; a Boot Knife combo pontjai a Shankből; a Death Mark (1316709, trénernél 1325756 / 1325757 / 1325758): amit 6 mp alatt tárol (a Rupture dupla arányban) és a plafonja. Death Mark talenttel nincs Eviscerate, ahogy a WoWSims-listában.
+- Nem számol vele: a nyitás lopakodásból (Ambush, Garrote, Cheap Shot, Initiative, Dirty Deeds, Improved Ambush), a Vanish, a Preparation és a Premeditation.
+- Teszt: `t_rogue_rot.lua` (Hemorrhage és Backstab összevetése, Death Mark plafonja kézzel, Flawless Execution mellett nincs Rupture, Death Mark 39-es szinten), `t_rotation.lua`.
