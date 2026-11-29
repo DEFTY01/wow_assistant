@@ -1,6 +1,6 @@
 ## 2.41.0
 
-The Suggested rotation on the Combat page now covers all three rogue specs (Assassination and Subtlety join Combat), the Arms and Fury warrior, and all three mage specs.
+The Suggested rotation on the Combat page now covers all three rogue specs (Assassination and Subtlety join Combat), the Arms and Fury warrior, all three mage, hunter and warlock specs, the Elemental and Enhancement shaman and the Retribution and Protection paladin. Priest and druid are not in it yet.
 
 - **Assassination**: Mutilate with a dagger in both hands (otherwise Sinister Strike, or Backstab when it gives more), Slice and Dice at the best number of points, Eviscerate at 3 or more points after Mutilate (5 after a one-point builder), Rupture where the WoWSims list uses it (with Blood Splatter), and what one Cold Blood is worth. Mutilate's +20% counts only when your fights show Deadly or Wound Poison.
 - **Subtlety**: Hemorrhage or Backstab, whichever gives more (Backstab needs a dagger and the target's back), Ghostly Strike on cooldown when it pays, Rupture with Hemorrhage's +15% and Serrated Blades, the combo points Boot Knife adds to Shank, and Death Mark: what it stores in its 6 seconds and its cap. With the Death Mark talent there is no Eviscerate, as in the WoWSims list.

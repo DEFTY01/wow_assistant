@@ -43,8 +43,9 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
 - A raid-log style damage breakdown for your class, casts per minute, buff and DoT uptimes, and
   cooldown usage.
 - The **aura timeline** remembers when your buffs and your debuffs on the target went up and down.
-- **Suggested rotation**: the order to use your abilities in and the DPS the model expects from it.
-  All three rogue specs, the Arms and Fury warrior and all three mage specs so far; the other classes follow.
+- **Suggested rotation**: the order to use your abilities in as a row of spell icons, with pro tips and
+  the DPS the model expects from it. Rogue, mage, hunter and warlock (all specs), Arms and Fury warrior,
+  Elemental and Enhancement shaman, Retribution and Protection paladin; priest and druid follow.
 - Advice only calls something a mistake when your fight data and a rule checked for Forever prove it.
 - Hunters: your pet's damage counts as yours.
 
@@ -53,6 +54,7 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
   worth in DPS with your current gear.
 - The most valuable next point, and how your plan compares with your current talents.
 - Dual spec: load either talent set into the plan.
+- A **recommended leveling path** for every spec, from level 10 to 60, with a level slider.
 - Checks that the talent data matches the game (`/wa talent`).
 
 ### Plan and gear
@@ -67,6 +69,7 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
   so on. A lighter piece shows only when it is clearly stronger (8 item levels, as GearQuest Forever
   ranks it).
 - **Enchants** that suit your role, for every class.
+- **Stones, oils, poisons, kits and scopes** for what you wear, by your role and weapon type, with AH prices.
 - **Item levels**: every gear tooltip and every slot of the character window shows the item's level,
   and the Gear page shows your average item level (the game's own number) and each worn item's.
 
@@ -127,6 +130,7 @@ session's loot by the mob that dropped it and the best drop; `/wa sbar detail on
 - **The Farming page** (`/wa loot`): gold farmed per hour, every item that dropped (merchant and AH
   price, where it dropped most, from what), every zone's coin, loot and XP per hour, and the last
   loot windows.
+- **Group rolls**: who took each rolled item and how (Need or Greed, the winning roll).
 - **Group loot as floating text**: in a party or raid, who looted what rises on the screen, the name
   in its class color (`/wa lootfeed`).
 
