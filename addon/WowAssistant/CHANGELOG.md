@@ -1,3 +1,14 @@
+## 2.40.0
+
+Items show their item level, and the Gear page shows your average item level.
+
+- **Item level on item tooltips.** Every piece of gear's tooltip says "Item Level 23", in your bags, on the character window, at the auction house, in the loot window and in chat links. When the game already writes the line, it is not added twice. The level is the client's own (C_Item.GetDetailedItemLevelInfo, else GetItemInfo).
+- **Item levels on the character window.** Each equipment slot shows the level of what is in it, in the item's quality color.
+- **Your average item level** on the Gear page: a new "Item level" card shows the game's own average (GetAverageItemLevel, the number the character window shows), and next to it the average with the best items you carry in your bags. The game counts your equipped items' levels over 17 slots (16 with a two-handed weapon or both hands empty); the shirt and the tabard do not count, and an empty slot counts 0.
+- **"What you wear"** on the Gear page lists each slot with its item and item level; an empty slot shows 0, as the average counts it. Hover a row for the item's own tooltip, enchant included.
+- **"iLvl" in Best upgrades and A few levels later**: each suggested item's level (Wowhead Forever).
+- Turn the tooltip line and the slot numbers off in Options → General, or with `/wa ilvl off`. `/wa ilvl` alone prints your average item level in chat.
+
 ## 2.39.0
 
 The Plan page shows only your class's spells. It now also names the spells and profession ranks that a quest or an item teaches: where to get them, what the quest asks for, and what you still have to buy at today's prices. Every recipe that a book or a quest teaches says where it comes from. Your professions are read from your character.

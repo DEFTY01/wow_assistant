@@ -67,6 +67,8 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
   so on. A lighter piece shows only when it is clearly stronger (8 item levels, as GearQuest Forever
   ranks it).
 - **Enchants** that suit your role, for every class.
+- **Item levels**: every gear tooltip and every slot of the character window shows the item's level,
+  and the Gear page shows your average item level (the game's own number) and each worn item's.
 
 ### AH → vendor: gold from merchants
 One window (`/wa vendor`, or the button at the auction house) with two tabs, both living on the same
@@ -164,6 +166,7 @@ the auction house scan and tooltip prices, and the tools. Each control's tooltip
 | `/wa ah tooltip on \| off` | Auction house prices in item tooltips |
 | `/wa log` | Combat log on or off |
 | `/wa sbar ...` | Session bar: goal, advice, zones, summary, history, lock, scale, hide, show, detail |
+| `/wa ilvl [on \| off]` | Item levels on tooltips and the character window; alone: your average item level |
 | `/wa lootfeed on \| off` | Who in your group looted what, as floating text (also: self, quality, test, move) |
 | `/wa azc ...` | Chronicle: share on or off, sync, week |
 | `/wa lang en \| hu` | Interface language |

@@ -465,9 +465,10 @@ local function DrawTable(child, b, x, y, w, detail)
       hl:SetAllPoints()
       btn.cells = {}
       btn:SetScript("OnEnter", function(self)
-        if not self.itemId and not self.tip then return end
+        if not self.itemId and not self.invSlot and not self.tip then return end
         GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
-        if self.itemId then pcall(GameTooltip.SetItemByID, GameTooltip, self.itemId) end
+        if self.invSlot then pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", self.invSlot)
+        elseif self.itemId then pcall(GameTooltip.SetItemByID, GameTooltip, self.itemId) end
         if self.tip and self.tip ~= "" then GameTooltip:AddLine(WA.Fix(self.tip), 1, 0.82, 0.5, true) end
         GameTooltip:Show()
       end)
@@ -478,7 +479,7 @@ local function DrawTable(child, b, x, y, w, detail)
     row:SetPoint("TOPLEFT", child, "TOPLEFT", x, -y)
     if r.selected then Tint(row.bg, "accent", 0.16) row.bg:Show()
     else Tint(row.bg, "hover", 0.035) row.bg:SetShown(n % 2 == 0) end
-    row.itemId, row.tip = r.itemId, r.tip
+    row.itemId, row.tip, row.invSlot = r.itemId, r.tip, r.invSlot
     local onClick = r.onClick
     row:SetScript("OnClick", function(self, button, ...)
       if self.itemId and WA.ItemClick(self.itemId, button) then return end -- shift: search it on the AH
@@ -2115,6 +2116,7 @@ function UI.pages.gear()
       { label = "Hit", value = Pct(sh.hit), sub = "" },
     } }
   end
+  table.insert(out[#out].cards, UI.ItemLevelCard())
   if not WowAssistantData then
     out[#out + 1] = { tips = { { level = "warn", text = L"GameData.lua is missing (dungeon loot): node scripts/build-addon-recipes.mjs --install" } } }
   end
@@ -2126,6 +2128,7 @@ function UI.pages.gear()
       -- a weapon type not learned yet is marked; the tooltip says which weapon master teaches it
       local name = Item(u.name, u.quality) .. (u.untrained and (" |cffff9933" .. L"(learn the weapon type)" .. "|r") or "")
       rows[#rows + 1] = { cells = { Cell(WA.Model.SLOT_HU[s.slot] or s.slot, s.slot .. i), Cell(name, u.name),
+        Cell(u.itemLevel or "–", u.itemLevel or 0),
         Cell(Gain(u.gain), u.gain), u.dungeon .. (u.boss and (" · " .. u.boss) or ""), i == 1 and (s.current or "–") or "",
         Cell(Pct(u.gainPct), u.gainPct), Cell(u.dropPct and Pct(u.dropPct) or "–", u.dropPct or 0) },
         itemId = u.itemId, tip = u.detail .. (u.warning and ("\n" .. u.warning) or ""), first = i == 1 }
@@ -2133,11 +2136,16 @@ function UI.pages.gear()
   end
   local firsts = {}
   for _, r in ipairs(rows) do if r.first then firsts[#firsts + 1] = r end end
-  table.sort(firsts, function(a, b) return (a.cells[3][2] or 0) > (b.cells[3][2] or 0) end)
+  table.sort(firsts, function(a, b) return (a.cells[4][2] or 0) > (b.cells[4][2] or 0) end)
   local detail = State().detail["gear.best"]
   out[#out + 1] = Section("gear.best", L"Best upgrades", { { table = { id = "gear.best", cols = { { L"Slot", 92 },
-    { L"Item", 0, flex = true }, { "DPS", 56, "RIGHT" }, { L"Source", 230 }, { L"Now", 150, extra = true }, { "%", 52, "RIGHT", extra = true },
-    { L"Drop", 52, "RIGHT", extra = true } }, rows = detail and rows or firsts, limit = 10 } } }, true, #firsts)
+    { L"Item", 0, flex = true }, { L"iLvl", 40, "RIGHT" }, { "DPS", 56, "RIGHT" }, { L"Source", 230 }, { L"Now", 150, extra = true },
+    { "%", 52, "RIGHT", extra = true }, { L"Drop", 52, "RIGHT", extra = true } }, rows = detail and rows or firsts, limit = 10 } } }, true, #firsts)
+
+  local worn, wornN = UI.WornRows()
+  out[#out + 1] = Section("gear.worn", L"What you wear", { { table = { id = "gear.worn", cols = { { L"Slot", 110 },
+    { L"Item", 0, flex = true }, { L"Item level", 70, "RIGHT" } }, rows = worn, limit = 17 } },
+    { p = UI.ItemLevelNote(), muted = true } }, true, wornN)
 
   local eblocks, en = EnchantBlocks(ctx)
   out[#out + 1] = Section("gear.enchant", L"Enchants for your role", eblocks, true, en)
@@ -2175,18 +2183,51 @@ function UI.pages.gear()
       -- why later: the item's own level, or the dungeon is too hard for now
       local why = u.tooHard and (u.dungeonLevelFromDrops and (L"%s: by its drops, a dungeon for level %d or so"):format(u.dungeon, u.dungeonLevel)
         or (L"%s is meant for level %d and up (Wowhead Forever)"):format(u.dungeon, u.dungeonLevel)) or nil
-      lrows[#lrows + 1] = { cells = { Cell(lvl, lvl), Cell(Item(u.name, u.quality), u.name), WA.Model.SLOT_HU[u.slot] or u.slot,
-        Cell(Gain(u.gain), u.gain), u.dungeon .. (u.boss and (" · " .. u.boss) or "") }, itemId = u.itemId,
+      lrows[#lrows + 1] = { cells = { Cell(lvl, lvl), Cell(Item(u.name, u.quality), u.name), Cell(u.itemLevel or "–", u.itemLevel or 0),
+        WA.Model.SLOT_HU[u.slot] or u.slot, Cell(Gain(u.gain), u.gain), u.dungeon .. (u.boss and (" · " .. u.boss) or "") }, itemId = u.itemId,
         tip = u.detail .. (why and ("\n" .. why) or "") .. (u.warning and ("\n" .. u.warning) or "") }
     end
     out[#out + 1] = Section("gear.later", L"A few levels later", { { table = { id = "gear.later", cols = { { L"Level", 50 },
-      { L"Item", 0, flex = true }, { L"Slot", 100 }, { "DPS", 56, "RIGHT" }, { L"Source", 240, extra = true } }, rows = lrows } } }, false, #lrows)
+      { L"Item", 0, flex = true }, { L"iLvl", 40, "RIGHT" }, { L"Slot", 100 }, { "DPS", 56, "RIGHT" }, { L"Source", 240, extra = true } },
+      rows = lrows } } }, false, #lrows)
   end
   local notes = {}
   for _, n in ipairs(g.params.notes or {}) do notes[#notes + 1] = { p = n, muted = true } end
   if #notes > 0 then out[#out + 1] = Section("gear.model", L"How the model counts", notes, false) end
   UI.status = (L"%d fights calibrate the model"):format(ctx.combat and ctx.combat.fights or 0)
   return out
+end
+
+-- The game's average item level as a card: equipped, and with the best of your bags.
+function UI.ItemLevelCard()
+  local eq, all = WA.ItemLevel.Average()
+  return { label = L"Item level", value = eq and F1(eq) or "?",
+    sub = eq and all and all > eq + 0.05 and (L"%.1f with your bags"):format(all) or (eq and L"equipped" or L"the game does not tell"),
+    tip = UI.ItemLevelNote() }
+end
+function UI.ItemLevelNote()
+  return L"Item level: the game's own average (GetAverageItemLevel), as the character window shows it. Your equipped items' levels over 17 slots, 16 with a two-handed weapon or with both hands empty; the shirt and the tabard do not count, an empty slot counts 0. \"With your bags\": the same with the best item you carry for each slot."
+end
+-- What you wear, slot by slot, with each item's level; an empty slot counts 0 in the average
+-- (the off hand is left out under a two-handed weapon). n: the slots with an item.
+function UI.WornRows()
+  local rows, n = {}, 0
+  local mh = GetInventoryItemLink("player", 16)
+  local twoHand = mh and GetItemInfoInstant and select(4, GetItemInfoInstant(mh)) == "INVTYPE_2HWEAPON"
+  for i, s in ipairs(G.SLOTS) do
+    local link = GetInventoryItemLink("player", s[2])
+    local slot = Cell(WA.Model.SLOT_HU[s[1]] or s[1], i)
+    if link then
+      n = n + 1
+      local name, _, q = GetItemInfo(link)
+      local lvl = WA.ItemLevel.Of(link)
+      name = name or link:match("%[(.-)%]") or "?"
+      rows[#rows + 1] = { cells = { slot, Cell(Item(name, q), name), Cell(lvl or "?", lvl or 0) }, invSlot = s[2] }
+    elseif not (s[1] == "OFF_HAND" and twoHand) then
+      rows[#rows + 1] = { cells = { slot, Muted(L"empty"), Cell(Muted("0"), 0) } }
+    end
+  end
+  return rows, n
 end
 
 function UI.pages.prof()

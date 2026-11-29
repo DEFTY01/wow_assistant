@@ -210,6 +210,11 @@ local function General(c)
     function() return WA.Minimap.Icon() end,
     function(v) WA.Minimap.SetIcon(v) O.Refresh() end,
     L"The picture on the minimap button.", "/wa minimap icon")
+  CheckRow(c, L"Item levels on items",
+    function() return WA.ItemLevel.On() end,
+    function(on) Run("ilvl " .. (on and "on" or "off")) end,
+    L"An item's level on its tooltip (when the game does not write it) and on the slots of the character window. /wa ilvl alone prints your average item level.",
+    "/wa ilvl on | off")
   CheckRow(c, L"Combat log",
     function() return WA.db.logCombat end,
     function(on) if (on and true or false) ~= (WA.db.logCombat and true or false) then Run("log") end end,

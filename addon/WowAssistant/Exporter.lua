@@ -243,7 +243,12 @@ local function ScanApi()
       and C_AuctionHouse.ConfirmCommoditiesPurchase ~= nil,
     itemStats = (C_Item ~= nil and C_Item.GetItemStats ~= nil) or GetItemStats ~= nil,
     tooltipInfo = C_TooltipInfo ~= nil and C_TooltipInfo.GetHyperlink ~= nil,
+    avgItemLevel = GetAverageItemLevel ~= nil,
+    detailedItemLevel = (C_Item ~= nil and C_Item.GetDetailedItemLevelInfo ~= nil) or GetDetailedItemLevelInfo ~= nil,
   }
+  -- the game's average item level (equipped, and with the best of the bags)
+  local eq, all = WA.ItemLevel and WA.ItemLevel.Average()
+  char.itemLevel = eq and { equipped = math.floor(eq * 10 + 0.5) / 10, best = all and math.floor(all * 10 + 0.5) / 10 or nil } or nil
 end
 
 local function ScanAll()
