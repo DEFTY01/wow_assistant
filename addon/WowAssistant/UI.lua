@@ -2255,7 +2255,8 @@ end
 
 -- How each rank of a profession and the spells a quest or an item teaches in it are learned
 -- (Game.lua G.ProfLearn): your rank marked, where the quest starts or who sells the item for the
--- rest. soon: only the spells you do not know up to 75 points above your skill cap.
+-- rest. The spells and recipes: only your professions' that you do not know; soon: only up to your
+-- skill cap.
 -- What a quest or a book asks for, one line each (Game.lua QuestNeeds): how many, how many you
 -- have, the price each (a vendor's, or the auction house's from your scans), the mobs it drops from.
 function UI.NeedLines(needs)
@@ -2309,7 +2310,8 @@ function UI.ProfLearnRows(list, soon)
         tip = r.state == "have" and r.tip or UI.LearnTip(r) }
     end
     for _, s in ipairs(pr.spells or {}) do
-      if not s.known and (not soon or s.skill <= (pr.cap or 0) + 75) then
+      -- your professions' only; on the Plan page only up to your skill cap (what your rank can learn)
+      if not s.known and pr.mine and (not soon or s.skill <= (pr.cap or 0)) then
         local ready = (s.skill or 0) <= (pr.skill or 0)
         rows[#rows + 1] = { cells = { pr.name, s.name .. ((s.skill or 0) > 0 and Muted(" (" .. s.skill .. ")") or ""),
           ready and L"now" or Muted((L"at %d"):format(s.skill)), HOW[s.how] or s.how, UI.LearnCost(s), s.where }, tip = UI.LearnTip(s) }

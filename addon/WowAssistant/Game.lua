@@ -408,6 +408,8 @@ end
 --     spells = { { name, skill, level, how, where, tip, needs, cost, unpriced, known } } } }
 function G.ProfLearn(all)
   local data = WowAssistantLearn and WowAssistantLearn.professions
+  -- built on first use: the recipes take memory only once a page asks for them
+  if type(data) == "function" then data = data() WowAssistantLearn.professions = data end
   if not data then return {} end
   local side, raceId, classId = Me()
   local mine = G.MyProfessions()
