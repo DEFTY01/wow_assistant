@@ -1,5 +1,14 @@
 ## 2.41.1
 
+- **Fixed: wrong "off spec"** on group rolls: it came from the chat lines and showed on plain Need and even Greed rolls. Now only the client's Loot History says it, and the history corrects what the chat said. Wrong marks already saved are removed.
+- **Session bar**: the Detailed view keeps experience, the gold account, the goals and the graphs; the Loot view is only what your group looted, floating under the bar; the bar always opens downwards.
+- **Group loot direction**: top to bottom or bottom to top (Options, `/wa lootfeed dir up | down`); a **Test** button shows the roll window.
+- **Roll window**: a small window with who needed, greeded and rolled what, with the winner; it opens by itself on a group roll (`/wa rollwin`, Options).
+- **Session bar views**: the opened bar shows Minimal, Detailed (every number) or Loot (group rolls, who looted what, your loot). Click the View line, or `/wa sbar view min | detail | loot`.
+- **Fixed: one drop listed twice** in "Group rolls" when the chat named the winner by the first name and the Loot History in full.
+- **Fixed: "unknown target"** for dungeon fights: the target is named by its npc id, else by what died in the fight.
+- **Item level on the pictures** can be turned off on its own (`/wa ilvl icons off`, Options); the tooltip keeps it.
+- **Every Forever creature's name** now comes with the addon, so no corpse is left as "NPC" and a number.
 - **Fixed: your whole gold counted as loot.** The Forever client can report 0 money while you log in, so the first change after it looked like one huge drop (loot log and session bar). A 0 is no longer a balance; a wrong entry of 10 gold or more already in the loot log is taken back out.
 - **Fixed: wrong and missing mob names.** In dungeons the client keeps enemy names secret. A corpse is now named by the npc id in its GUID, from the names you have seen or Wowhead Forever's; it is no longer guessed from the last kill message.
 - **Runes are gone**: the "Engrave ..." entries Wowhead's Forever lists still carry are not part of Forever and no longer show.

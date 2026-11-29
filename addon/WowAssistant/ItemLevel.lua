@@ -38,6 +38,8 @@ function IL.Average()
 end
 
 function IL.On() return not (WA.db and WA.db.ilvl == false) end
+-- the number written on the item's picture (the character window's slots), on its own switch
+function IL.IconsOn() return IL.On() and not (WA.db and WA.db.ilvlIcons == false) end
 
 ---------------------------------------------------------------------------
 -- the tooltip line
@@ -130,7 +132,7 @@ function IL.UpdateSlots()
     if b and b.CreateFontString then
       local fs = Label(b)
       local id = SlotId(b, name)
-      local link = IL.On() and id and GetInventoryItemLink("player", id) or nil
+      local link = IL.IconsOn() and id and GetInventoryItemLink("player", id) or nil
       local lvl = link and IL.Of(link) or nil
       fs:SetText(lvl and tostring(lvl) or "")
       local q = lvl and GetInventoryItemQuality and GetInventoryItemQuality("player", id)
@@ -171,6 +173,13 @@ end
 
 WA.Command("ilvl", function(rest)
   rest = (rest or ""):lower():match("^%s*(.-)%s*$")
+  local icons = rest:match("^icons?%s+(%a+)$")
+  if icons == "on" or icons == "be" or icons == "off" or icons == "ki" then
+    WA.db.ilvlIcons = (icons == "on" or icons == "be")
+    pcall(IL.UpdateSlots)
+    WA.Print(WA.db.ilvlIcons and L"Item level on the item pictures: on." or L"Item level on the item pictures: off.")
+    return
+  end
   if rest == "on" or rest == "be" or rest == "off" or rest == "ki" then
     WA.db.ilvl = (rest == "on" or rest == "be")
     pcall(IL.UpdateSlots)
@@ -178,4 +187,4 @@ WA.Command("ilvl", function(rest)
     return
   end
   WA.Print(IL.AverageText() .. " " .. (IL.On() and L"Item levels on items: on." or L"Item levels on items: off."))
-end, L"/wa ilvl [on | off] – item levels on tooltips and the character window, and your average")
+end, L"/wa ilvl [on | off | icons on|off] – item levels on tooltips and the item pictures, and your average")

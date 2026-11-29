@@ -177,12 +177,37 @@ end
 
 -- The last enemy you targeted while its name could be read (usually just before the pull).
 local lastTarget
+
+-- In a dungeon the target's name is secret: its npc id in the GUID names it when the GUID can be
+-- read (Loot.lua's table), else the fight takes the names of what died in it (the experience line).
+local function TargetById()
+  local ok, guid = pcall(UnitGUID, "target")
+  if not ok or not Str(guid) or not (WA.Loot and WA.Loot.NpcName) then return nil end
+  local kind, _, _, _, _, id = strsplit("-", guid)
+  if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
+  local c = UnitCanAttack("player", "target")
+  if not Secret(c) and not c then return nil end
+  return WA.Loot.NpcName(tonumber(id))
+end
+
+function MT.KillNames(from, to)
+  local seen, first, more = {}, nil, 0
+  for _, k in ipairs(WA.kills or {}) do
+    if k.t >= from - 1 and k.t <= to + 3 and not seen[k.name] then
+      seen[k.name] = true
+      if first then more = more + 1 else first = k.name end
+    end
+  end
+  if not first then return nil end
+  return more > 0 and (first .. " +" .. more) or first
+end
+
 local function RememberTarget()
   local name = EnemyTarget()
   if name then lastTarget = { name = name, level = Num(UnitLevel("target")) or 0, at = GetTime() } end
 end
 local function TargetNow()
-  local name = EnemyTarget()
+  local name = EnemyTarget() or TargetById()
   if name then return name, Num(UnitLevel("target")) or 0 end
   if lastTarget and GetTime() - lastTarget.at < 60 then return lastTarget.name, lastTarget.level end
   return nil, 0
@@ -409,7 +434,7 @@ local function Finish()
   for _, name in ipairs(f.auraOrder) do auras[#auras + 1] = { name, f.auras[name] } end
   local list = WA.charDB.meterFights
   local rec = {
-    start = f.start, dur = math.floor(dur * 10 + 0.5) / 10, dmg = dmg, target = f.target or "?", targetLevel = f.targetLevel or 0,
+    start = f.start, dur = math.floor(dur * 10 + 0.5) / 10, dmg = dmg, target = f.target or MT.KillNames(f.start, f.start + dur) or "?", targetLevel = f.targetLevel or 0,
     level = f.level, capped = f.capped, samples = f.samples, source = "live", detailed = (f.events >= 5) or nil,
     ab = ab, casts = f.casts, auras = auras, events = f.events, secret = f.secret > 0 and f.secret or nil,
     pet = meterDmg and m.pet or pet, basis = basis, sessionID = m and m.sessionID or nil, solo = f.solo or nil, gear = f.gear,

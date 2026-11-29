@@ -215,6 +215,11 @@ local function General(c)
     function(on) Run("ilvl " .. (on and "on" or "off")) end,
     L"An item's level on its tooltip (when the game does not write it) and on the slots of the character window. /wa ilvl alone prints your average item level.",
     "/wa ilvl on | off")
+  CheckRow(c, L"Item level on the pictures",
+    function() return not (WA.db and WA.db.ilvlIcons == false) end,
+    function(on) Run("ilvl icons " .. (on and "on" or "off")) end,
+    L"The number on the item's picture in the character window. Off: the level stays in the tooltip only.",
+    "/wa ilvl icons on | off")
   CheckRow(c, L"Combat log",
     function() return WA.db.logCombat end,
     function(on) if (on and true or false) ~= (WA.db.logCombat and true or false) then Run("log") end end,
@@ -283,11 +288,22 @@ local function SessionBar(c)
     function() return SessionDB().summary ~= false end,
     function(on) Run("sbar autosummary " .. (on and "on" or "off")) end,
     L"The last session's summary when you log in.", "/wa sbar autosummary on | off")
-  CheckRow(c, L"Detailed dropdown",
-    function() return SessionDB().detail end,
-    function(on) Run("sbar detail " .. (on and "on" or "off")) end,
-    L"The expanded bar lists every number, as before 2.38.0. Off: the numbers you play by and this session's loot by mob; the rest is on the Farming page.",
-    "/wa sbar detail on | off")
+  DropRow(c, L"Expanded view", 150, function() return { { "min", L"Minimal" }, { "detail", L"Detailed" }, { "loot", L"Loot" } } end,
+    function() local d = SessionDB() return d.view or (d.detail and "detail") or "min" end,
+    function(v) Run("sbar view " .. v) end,
+    L"What the opened session bar lists. Minimal: the numbers you play by and your loot by mob. Detailed: every number. Loot: group rolls, who looted what, your loot. The bar also has a View line to switch.",
+    "/wa sbar view min | detail | loot")
+  CheckRow(c, L"Roll window",
+    function() return not (WA.db.lootfeed and WA.db.lootfeed.rollwin == false) end,
+    function(on) Run("rollwin " .. (on and "on" or "off")) end,
+    L"A small window with who needed, greeded and rolled what; it opens by itself on a group roll. /wa rollwin shows or hides it.",
+    "/wa rollwin on | off")
+  ButtonRow(c, L"Test the roll window", { { L"Test", function() Run("rollwin test") end,
+    L"Shows the roll window with a made-up roll, so you can see it and drag it where you want it. Nothing is saved.", "/wa rollwin test" } })
+  DropRow(c, L"Group loot direction", 150, function() return { { "down", L"Top to bottom" }, { "up", L"Bottom to top" } } end,
+    function() return (WA.db.lootfeed and WA.db.lootfeed.dir) == "up" and "up" or "down" end,
+    function(v) Run("lootfeed dir " .. v) end,
+    L"Which way the group's loot comes in, in the floating text and in the session bar's loot view.", "/wa lootfeed dir up | down")
 
   -- scale: 0.5 to 2 in steps of 0.1
   Label(c, L"Scale")

@@ -737,17 +737,14 @@ end
 -- Részletes sorok (tooltip és lenyitott panel közös forrása)
 -- sor: { bal, jobb, típus } – típus: "h" fejléc, "n" tördelt megjegyzés, nil normál sor
 ---------------------------------------------------------------------------
+-- The detailed view (2.41.1): experience, the whole gold account and the goals; rested XP, zones,
+-- bags, advice and the comparison are on the Farming page and in /sbar zones | advice | history.
 local function BuildRows(full)
   local rows = {}
   local function header(t) rows[#rows + 1] = { t, "", "h" } end
   local function add(l, r) rows[#rows + 1] = { l, r or "" } end
-  local function note(t) rows[#rows + 1] = { t, "", "n" } end
-  local now = time()
   local a = session.active
   local maxed = IsMaxed()
-
-  header(Icon(ICONS.clock) .. " Session: " .. FmtTime(now - session.start))
-  add(L"Active time", FmtTime(a) .. (IsActive(now) and "" or (L" |cff888888(AFK, idle)|r")))
 
   -- Tapasztalat és források
   if not maxed then
@@ -769,24 +766,6 @@ local function BuildRows(full)
     if session.levels > 0 then add(L"Levels this session", session.levels) end
     if rph > 0 then add(L"To next level", "~" .. FmtTime((max - cur) / rph * 3600)) end
 
-    -- Pihent XP tervező
-    local rested = Rested()
-    local cap = REST_CAP * max
-    local per8 = REST_PER_8H * max
-    header(Icon(ICONS.rest) .. L" Rested XP")
-    if rested > 0 then
-      add(L"Rested XP", (L"%s  (%d%% of a level)"):format(Abbrev(rested), Pct(rested, max)))
-      local rr = RestedRate()
-      if rr then add(L"Runs out in about", FmtTime(rested / rr * 3600) .. L" of play") end
-    else
-      add(L"Rested XP", L"|cff888888used up|r")
-    end
-    if IsResting and Known(IsResting()) then
-      add(L"You are in a rest area", (L"|cff3cff3c+%s / 8 hours|r"):format(Abbrev(math.min(per8, math.max(0, cap - rested)))))
-      if full and cap > rested then add(L"   Full (150%) in", "~" .. FmtTime((cap - rested) / per8 * 8 * 3600) .. L" from now") end
-    else
-      add(L"Logout", L"|cffffd1004x faster in an inn|r")
-    end
   end
 
   -- Arany
@@ -816,40 +795,7 @@ local function BuildRows(full)
   if full and session.kills > 0 then add(L"   value / kill", Money(Farm(session) / session.kills)) end
   add(L"Balance", Money(GetMoney()))
 
-  -- Zónák
-  local here = ZoneName()
-  if full then
-    header(Icon(ICONS.zone) .. L" Zones (this session)")
-    local list = {}
-    for name, z in pairs(session.zones) do list[#list + 1] = { name = name, z = z } end
-    table.sort(list, function(x, y) return x.z.active > y.z.active end)
-    for i = 1, math.min(5, #list) do
-      local z = list[i].z
-      local label = (list[i].name == here and "|cffffffff" or "") .. list[i].name .. (list[i].name == here and "|r" or "")
-      if z.active >= 60 then
-        add(label, (L"%s XP/hour · %s/hour%s"):format(Abbrev(Rate(z.xp, z.active, 60)), Money(Rate(ZoneFarm(z), z.active, 60)),
-          (z.luckN or 0) > 0 and (L" |cff1eff00+%d rare|r"):format(z.luckN) or ""))
-      else
-        add(label, L"|cff888888little data|r")
-      end
-    end
-  else
-    local z = session.zones[here]
-    if z and z.active >= 60 then
-      add(Icon(ICONS.zone) .. " " .. here, (L"%s XP/hour · %s/hour"):format(
-        Abbrev(Rate(z.xp, z.active, 60)), Money(Rate(ZoneFarm(z), z.active, 60))))
-    end
-  end
-
-  -- Táska
-  if bags.total > 0 then
-    header(Icon(ICONS.bag) .. L" Bags")
-    local col = bags.free <= 3 and "|cffff4040" or (bags.free <= BAG_WARN and "|cffffd100" or "|cffffffff")
-    add(L"Free slots", ("%s%d|r / %d"):format(col, bags.free, bags.total))
-    if bags.junk > 0 then add(L"Grey items", (L"%s  (%d)"):format(Money(bags.junk), bags.junkCount)) end
-  end
-
-  -- Célok és tanácsok
+  -- Célok
   local gst, lst = GoalStatus("gold"), GoalStatus("level")
   if gst or lst then
     header(Icon(ICONS.goal) .. L" Goals")
@@ -877,35 +823,6 @@ local function BuildRows(full)
         if lst.eta then add(L"   Estimated time", "~" .. FmtTime(lst.eta)) end
         deadlineRow(lst, Abbrev)
       end
-    end
-  end
-  if full then
-    header(Icon(ICONS.gold) .. L" Gold advice")
-    local adv = GoldAdvice()
-    for i = 1, math.min(4, #adv) do note(adv[i]) end
-    if lst and not lst.done then
-      header(Icon(ICONS.xp) .. L" Level advice")
-      for _, s in ipairs(LevelAdvice()) do note(s) end
-    end
-    if not gst and not lst then note(L"|cff888888Goal: /sbar goal gold 100  or  /sbar goal level 40 22:00|r") end
-  elseif gst and not gst.done then
-    local adv = GoldAdvice()
-    if adv[1] then note(adv[1]) end
-  end
-
-  -- Összevetés a korábbi sessionökkel
-  if hist.n > 0 then
-    header(Icon(ICONS.trend) .. (L" Comparison (%d earlier sessions)"):format(hist.n))
-    if not maxed and hist.avgXph then
-      local cx = Rate(session.xp, a, MIN_RATE_ACTIVE)
-      add(L"XP/hour now", (cx and Abbrev(cx) or "–") .. Trend(cx, hist.avgXph))
-      add(L"   average / best", Abbrev(hist.avgXph) .. " / " .. Abbrev(hist.bestXph or 0))
-    end
-    if hist.avgGph then
-      local cg = Rate(inc - exp, a, MIN_RATE_ACTIVE)
-      add(L"Gold/hour now", (cg and Money(cg, true) or "–") .. Trend(cg, hist.avgGph))
-      add(L"   average", Money(hist.avgGph, true))
-      if full then add(L"   best", Money(hist.bestGph or 0, true)) end
     end
   end
   return rows
@@ -987,6 +904,40 @@ local function BuildCompactRows(expanded)
     if best and (best.q or 0) >= LUCK_QUALITY then add(L"Best drop", LT.Link(best.id) .. "  " .. Money(best.value)) end
   end
   return rows
+end
+
+---------------------------------------------------------------------------
+-- The expanded panel has three views: "min" (the numbers you play by), "detail" (everything, as
+-- before 2.38.0) and "loot" (group rolls, who looted what, your loot by mob).
+local VIEWS = { "min", "detail", "loot" }
+local VIEW_NAME = WA.LR { min = L"Minimal", detail = L"Detailed", loot = L"Loot" }
+local function View()
+  local v = db.view or (db.detail and "detail") or "min"
+  return VIEW_NAME[v] and v or "min"
+end
+
+local LOOT_LINES = 10
+-- what the group looted, as lines: the newest on top ("down") or at the bottom ("up")
+local function BuildLootRows()
+  local rows = {}
+  local LT = WA.Loot
+  local store = LT and LT.Store and LT.Store()
+  local list = store and store.taken or {}
+  local down = not (WA.db.lootfeed and WA.db.lootfeed.dir == "up")
+  local n = math.min(LOOT_LINES, #list)
+  for i = 1, n do
+    local t = list[down and i or (n - i + 1)]
+    rows[#rows + 1] = { LT.Who(t.who, t.class) .. ": " .. t.link .. ((t.n or 1) > 1 and (" ×" .. t.n) or ""), "" }
+  end
+  if n == 0 then rows[1] = { L"|cff888888Nothing looted in a group yet.|r", "" } end
+  return rows
+end
+
+local function Rows(expanded)
+  local v = View()
+  if v == "detail" then return BuildRows(expanded) end
+  if v == "loot" then return BuildLootRows() end
+  return BuildCompactRows(expanded)
 end
 
 ---------------------------------------------------------------------------
@@ -1108,6 +1059,17 @@ local panel = CreateFrame("Frame", nil, bar, "BackdropTemplate")
 panel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
 panel:SetBackdropColor(0, 0, 0, 0.75)
 panel:SetBackdropBorderColor(0, 0, 0, 0.9)
+-- the loot view floats on the screen with no box behind it
+local function PanelLook(floating)
+  if floating then
+    panel:SetBackdropColor(0, 0, 0, 0)
+    panel:SetBackdropBorderColor(0, 0, 0, 0)
+  else
+    panel:SetBackdropColor(0, 0, 0, 0.75)
+    panel:SetBackdropBorderColor(0, 0, 0, 0.9)
+    WA.Style.Skin(panel, 0.92)
+  end
+end
 panel:Hide()
 panel.rows, panel.notes = {}, {}
 panel.spark = CreateSpark(panel)
@@ -1124,17 +1086,12 @@ local ROW_H = 14
 
 local function AnchorPanel()
   panel:ClearAllPoints()
-  local bottom = bar:GetBottom() or 500
-  if bottom < (panel:GetHeight() + 20) then
-    panel:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 2)
-  else
-    panel:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -2)
-  end
+  panel:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -2)
 end
 
 local function UpdatePanel()
   if not panel:IsShown() or not session then return end
-  local rows = db.detail and BuildRows(true) or BuildCompactRows(true)
+  local rows = Rows(true)
   local width = SPARK_WIDTH
   local items, nr, nn = {}, 0, 0
   for _, r in ipairs(rows) do
@@ -1187,14 +1144,40 @@ local function UpdatePanel()
   end
   for i = nr + 1, #panel.rows do panel.rows[i].l:Hide(); panel.rows[i].r:Hide() end
   for i = nn + 1, #panel.notes do panel.notes[i]:Hide() end
+  local floating = View() == "loot"
+  PanelLook(floating)
   panel.spark:ClearAllPoints()
   panel.spark:SetPoint("TOPLEFT", 0, -(y + 2))
-  UpdateSpark(panel.spark)
-  y = y + 2 + SPARK_HEIGHT
+  if floating then
+    panel.spark:Hide()
+  else
+    panel.spark:Show()
+    UpdateSpark(panel.spark)
+    y = y + 2 + SPARK_HEIGHT
+  end
   panel.more.text:SetText(L"Details: loot log, mobs, zones (/wa loot)")
   panel.more:SetWidth(math.min(width - 30, panel.more.text:GetStringWidth() + 4))
   panel.more:ClearAllPoints()
   panel.more:SetPoint("TOPLEFT", 8, -(y + 2))
+  y = y + 18
+  if not panel.view then
+    local b = CreateFrame("Button", nil, panel)
+    b:SetHeight(14)
+    b.text = b:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+    b.text:SetPoint("LEFT")
+    b:SetScript("OnClick", function()
+      local now = View()
+      for i, v in ipairs(VIEWS) do if v == now then db.view = VIEWS[i % #VIEWS + 1] break end end
+      db.detail = nil
+      Safe("panel", UpdatePanel)
+      if WA.Options then WA.Options.Refresh() end
+    end)
+    panel.view = b
+  end
+  panel.view.text:SetText((L"|cffffd100View:|r %s (click to change)"):format(VIEW_NAME[View()]))
+  panel.view:SetWidth(width - 30)
+  panel.view:ClearAllPoints()
+  panel.view:SetPoint("TOPLEFT", 8, -(y + 2))
   y = y + 18
   panel:SetSize(width, y + 14) -- room for the grip in the corner
   AnchorPanel()
@@ -1253,13 +1236,18 @@ end
 
 toggle:SetScript("OnClick", function() SetExpanded(not panel:IsShown()) end)
 
+-- new rolls and group loot redraw the open loot view
+function WA.SessionPanelChanged()
+  if session and panel:IsShown() and View() == "loot" then Safe("panel", UpdatePanel) end
+end
+
 ---------------------------------------------------------------------------
 -- UI: tooltip egérrel
 ---------------------------------------------------------------------------
 local function ShowTooltip()
   if panel:IsShown() or not session then return end
   GameTooltip:SetOwner(bar, "ANCHOR_BOTTOM")
-  for _, r in ipairs(db.detail and BuildRows(false) or BuildCompactRows(false)) do
+  for _, r in ipairs(Rows(false)) do
     if r[3] == "h" then
       GameTooltip:AddLine(WA.Fix(r[1]), 1, 0.82, 0)
     elseif r[3] == "n" then
@@ -1594,7 +1582,13 @@ function H.CHAT_MSG_COMBAT_XP_GAIN(msg)
         session.kills = session.kills + 1
         -- the mob's name, for a corpse the loot log cannot name otherwise (Loot.lua)
         local name = kp.d == 1 and b or a
-        if type(name) == "string" and name ~= "" then WA.lastKill = { name = name, t = time() } end
+        if type(name) == "string" and name ~= "" then
+          -- the last kills, to name a fight whose target the client kept secret (Meter.lua)
+          local kills = WA.kills or {}
+          WA.kills = kills
+          kills[#kills + 1] = { name = name, t = time() }
+          if #kills > 40 then table.remove(kills, 1) end
+        end
         local z = Zone(session, ZoneName())
         z.kills = (z.kills or 0) + 1
         Touch()
@@ -1801,9 +1795,12 @@ local function SessionCommand(msg)
     end
   elseif cmd == "summary" or cmd == "osszegzes" then
     PrintSummary(session, L"Session summary")
-  elseif cmd == "detail" then
-    db.detail = arg == "on" or nil
-    Print(L"detailed dropdown: " .. (db.detail and (L"on") or (L"off")))
+  elseif cmd == "detail" or cmd == "view" then
+    local v = cmd == "view" and arg or (arg == "on" and "detail" or "min")
+    if not VIEW_NAME[v] then Print("/sbar view min | detail | loot") return end
+    db.view, db.detail = v, v == "detail" or nil
+    Print(L"expanded view: " .. VIEW_NAME[v])
+    if panel:IsShown() then Safe("panel", UpdatePanel) end
     Safe("panel", UpdatePanel)
   elseif cmd == "autosummary" then
     db.summary = arg ~= "off"
@@ -1830,7 +1827,7 @@ local function SessionCommand(msg)
     end
   else
     Print("/sbar goal | advice | zones | summary | history | reset")
-    Print("/sbar lock | unlock | scale 0.5-2 | hide | show | autosummary on|off | detail on|off")
+    Print("/sbar lock | unlock | scale 0.5-2 | hide | show | autosummary on|off | view min|detail|loot")
   end
 end
 -- For the Farming page (UI.lua): this session, the zones of every session and the history's rates.

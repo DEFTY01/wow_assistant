@@ -495,11 +495,13 @@ local function FeedFrame()
         ln.fs:SetAlpha(age > FEED_LIFE - FEED_FADE and (FEED_LIFE - age) / FEED_FADE or 1)
       end
     end
-    -- the newest at the bottom, the older ones rising above it
+    -- "up": the newest at the bottom, the older rising above it; "down": the newest on top
+    local down = db and db.dir ~= "up"
     for i, ln in ipairs(feedLines) do
       local age = now - ln.t
+      local off = (#feedLines - i) * FEED_LINE + math.min(age, 1) * 6
       ln.fs:ClearAllPoints()
-      ln.fs:SetPoint("BOTTOM", self, "BOTTOM", 0, (#feedLines - i) * FEED_LINE + math.min(age, 1) * 6)
+      if down then ln.fs:SetPoint("TOP", self, "TOP", 0, -off) else ln.fs:SetPoint("BOTTOM", self, "BOTTOM", 0, off) end
     end
     if #feedLines == 0 and not self.moving then self:Hide() end
   end)
@@ -553,22 +555,35 @@ function LT.RollName(how) return how and (ROLL_NAME[how] or how) or nil end
 -- passed on: %s" fits "%s passed on: %s", and a format with the pick fits the plain one.
 -- { global, kind, how, self, off spec }
 local ROLL_FORMATS = {
-  { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED_OFF_SPEC", "won", "need", true, true }, { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED", "won", "need", true },
-  { "LOOT_ROLL_YOU_WON_NO_SPAM_GREED", "won", "greed", true }, { "LOOT_ROLL_YOU_WON_NO_SPAM_DE", "won", "de", true },
+  { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED", "won", "need", true },
+  { "LOOT_ROLL_YOU_WON_NO_SPAM_GREED", "won", "greed", true },
+  { "LOOT_ROLL_YOU_WON_NO_SPAM_DE", "won", "de", true },
   { "LOOT_ROLL_YOU_WON_NO_SPAM_TRANSMOG", "won", "transmog", true },
-  { "LOOT_ROLL_WON_NO_SPAM_NEED_OFF_SPEC", "won", "need", false, true }, { "LOOT_ROLL_WON_NO_SPAM_NEED", "won", "need" },
-  { "LOOT_ROLL_WON_NO_SPAM_GREED", "won", "greed" }, { "LOOT_ROLL_WON_NO_SPAM_DE", "won", "de" },
+  { "LOOT_ROLL_WON_NO_SPAM_NEED", "won", "need" },
+  { "LOOT_ROLL_WON_NO_SPAM_GREED", "won", "greed" },
+  { "LOOT_ROLL_WON_NO_SPAM_DE", "won", "de" },
   { "LOOT_ROLL_WON_NO_SPAM_TRANSMOGRIFICATION", "won", "transmog" },
-  { "LOOT_ROLL_YOU_WON", "won", nil, true }, { "LOOT_ROLL_WON", "won" },
+  { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED_OFF_SPEC", "won", "need", true, true },
+  { "LOOT_ROLL_WON_NO_SPAM_NEED_OFF_SPEC", "won", "need", false, true },
+  { "LOOT_ROLL_NEED_SELF_OFF_SPEC", "pick", "need", true, true },
+  { "LOOT_ROLL_YOU_WON", "won", nil, true },
+  { "LOOT_ROLL_WON", "won" },
   { "LOOT_ROLL_ALL_PASSED", "allpassed" },
-  { "LOOT_ROLL_ROLLED_NEED_ROLE_BONUS", "pick", "need" }, { "LOOT_ROLL_ROLLED_NEED", "pick", "need" },
-  { "LOOT_ROLL_ROLLED_GREED", "pick", "greed" }, { "LOOT_ROLL_ROLLED_DE", "pick", "de" },
+  { "LOOT_ROLL_ROLLED_NEED_ROLE_BONUS", "pick", "need" },
+  { "LOOT_ROLL_ROLLED_NEED", "pick", "need" },
+  { "LOOT_ROLL_ROLLED_GREED", "pick", "greed" },
+  { "LOOT_ROLL_ROLLED_DE", "pick", "de" },
   { "LOOT_ROLL_ROLLED_TRANSMOG", "pick", "transmog" },
-  { "LOOT_ROLL_NEED_SELF_OFF_SPEC", "pick", "need", true, true }, { "LOOT_ROLL_NEED_SELF", "pick", "need", true },
-  { "LOOT_ROLL_GREED_SELF", "pick", "greed", true }, { "LOOT_ROLL_DISENCHANT_SELF", "pick", "de", true },
-  { "LOOT_ROLL_PASSED_SELF_AUTO", "pick", "pass", true }, { "LOOT_ROLL_PASSED_SELF", "pick", "pass", true },
-  { "LOOT_ROLL_NEED", "pick", "need" }, { "LOOT_ROLL_GREED", "pick", "greed" }, { "LOOT_ROLL_DISENCHANT", "pick", "de" },
-  { "LOOT_ROLL_PASSED_AUTO", "pick", "pass" }, { "LOOT_ROLL_PASSED_AUTO_FEMALE", "pick", "pass" },
+  { "LOOT_ROLL_NEED_SELF", "pick", "need", true },
+  { "LOOT_ROLL_GREED_SELF", "pick", "greed", true },
+  { "LOOT_ROLL_DISENCHANT_SELF", "pick", "de", true },
+  { "LOOT_ROLL_PASSED_SELF_AUTO", "pick", "pass", true },
+  { "LOOT_ROLL_PASSED_SELF", "pick", "pass", true },
+  { "LOOT_ROLL_NEED", "pick", "need" },
+  { "LOOT_ROLL_GREED", "pick", "greed" },
+  { "LOOT_ROLL_DISENCHANT", "pick", "de" },
+  { "LOOT_ROLL_PASSED_AUTO", "pick", "pass" },
+  { "LOOT_ROLL_PASSED_AUTO_FEMALE", "pick", "pass" },
   { "LOOT_ROLL_PASSED", "pick", "pass" },
 }
 local rollPatterns
@@ -597,7 +612,8 @@ function LT.ParseRoll(msg)
   for _, rp in ipairs(RollPatterns()) do
     local caps = { msg:match(rp.p) }
     if caps[1] and #caps == #rp.kinds then
-      local r = { kind = rp.kind, how = rp.how, self = rp.self, off = rp.off }
+      -- no off spec from the chat: its lines gave it to plain Need and even Greed rolls
+      local r = { kind = rp.kind, how = rp.how, self = rp.self }
       for i, k in ipairs(rp.kinds) do
         local c = caps[i]
         if k == "s" then
@@ -691,6 +707,63 @@ local function RollFeed(e)
   LT.Feed(LT.RollText(e, 16))
 end
 
+-- One player by two names: the chat can say "Defty" where the Loot History says "Defty Graveshade".
+local function SameName(a, b)
+  if a == b then return true end
+  if not a or not b then return false end
+  if #a > #b then a, b = b, a end
+  return b:sub(1, #a + 1) == a .. " "
+end
+LT.SameName = SameName
+
+-- b's report of a drop into a: what a left out, and the fuller name
+local function Merge(a, b)
+  if b.src and b.src.history and not a.src.history then
+    -- the client's own roll state over the chat's line
+    a.how, a.roll, a.off = b.how or a.how, b.roll or a.roll, b.off
+    a.picks = b.picks or a.picks
+  end
+  for k in pairs(b.src or {}) do a.src[k] = true end
+  a.how, a.roll, a.off = a.how or b.how, a.roll or b.roll, a.off or b.off
+  if a.how ~= "need" then a.off = nil end
+  a.class, a.picks, a.me = a.class or b.class, a.picks or b.picks, a.me or b.me
+  if a.winner and b.winner and #b.winner > #a.winner then a.winner = b.winner end
+end
+
+local function SameDrop(a, b, src)
+  return a.id == b.id and not a.src[src] and (not a.passed) == (not b.passed)
+    and (SameName(a.winner, b.winner) or (a.me and b.me) and true or false)
+end
+
+local function RepairOffSpec(list)
+  for _, e in ipairs(list) do
+    local history = e.src and e.src.history
+    if e.how ~= "need" or not history then e.off = nil end
+    for _, p in pairs(e.picks or {}) do
+      if p.how ~= "need" or not history then p.off = nil end
+    end
+  end
+end
+
+-- drops that 2.41.1 and earlier kept twice because the two reports named the winner differently
+local function RepairRolls(list)
+  local i = 1
+  while list[i] do
+    local a, j = list[i], i + 1
+    while list[j] and a.t - list[j].t <= ROLL_SAME do
+      local b = list[j]
+      local src = next(b.src or {})
+      if src and a.src and SameDrop(a, b, src) then
+        Merge(a, b)
+        table.remove(list, j)
+      else
+        j = j + 1
+      end
+    end
+    i = i + 1
+  end
+end
+
 -- A drop's result { link, src, winner, class, how, roll, off, passed, picks, me }: a new entry, or
 -- what the other source's report of it left out.
 local function Finish(res)
@@ -698,13 +771,13 @@ local function Finish(res)
   if not id or not store then return nil end
   store.rolls = store.rolls or {}
   local now = time()
+  local new = { id = id, winner = res.winner, passed = res.passed, me = res.me }
   for _, e in ipairs(store.rolls) do
     if now - e.t > ROLL_SAME then break end
-    if e.id == id and not e.src[res.src] and e.winner == res.winner and (not e.passed) == (not res.passed) then
-      e.src[res.src] = true
-      e.how, e.roll, e.off = e.how or res.how, e.roll or res.roll, e.off or res.off
-      e.class, e.picks = e.class or res.class, e.picks or res.picks
-      if LT.onChange then LT.onChange() end
+    if SameDrop(e, new, res.src) then
+      Merge(e, { src = { [res.src] = true }, how = res.how, roll = res.roll, off = res.off, class = res.class,
+        picks = res.picks, me = res.me, winner = res.winner })
+      if LT.Changed then LT.Changed() end
       return e, false
     end
   end
@@ -713,7 +786,7 @@ local function Finish(res)
   table.insert(store.rolls, 1, e)
   while #store.rolls > ROLL_MAX do table.remove(store.rolls) end
   RollFeed(e)
-  if LT.onChange then LT.onChange() end
+  if LT.Changed then LT.Changed(true) end
   return e, true
 end
 LT.FinishRoll = Finish
@@ -725,6 +798,7 @@ local function OnRoll(r)
     for k, d in pairs(open) do if now - d.t > OPEN_FOR then open[k] = nil end end
     local d = open[key]
     if not d then d = { t = now, picks = {} } open[key] = d end
+    d.link, d.id = r.link or d.link, ItemId(r.link) or d.id
     local who = r.self and Me() or Short(r.name)
     if not who then return end
     local p = d.picks[who] or {}
@@ -732,6 +806,7 @@ local function OnRoll(r)
     p.how = r.how or p.how
     p.roll = r.roll or p.roll
     p.off = r.off or p.off
+    if LT.Changed then LT.Changed(true) end
     return
   end
   local d = open[key]
@@ -790,7 +865,7 @@ local function HistoryDrop(encounterID, lootListID)
   elseif Plain(info.allPassed) == true then
     res.passed = true
   else
-    return
+    res.pending = true
   end
   local picks = {}
   for _, r in ipairs(type(info.rollInfos) == "table" and info.rollInfos or {}) do
@@ -801,6 +876,26 @@ local function HistoryDrop(encounterID, lootListID)
     end
   end
   if next(picks) then res.picks = picks end
+  local pendKey = "i" .. tostring(ItemId(link) or link)
+  if res.pending then
+    if res.picks then
+      local d = open[pendKey] or { t = time(), picks = {} }
+      open[pendKey] = d
+      d.link, d.id = link, ItemId(link)
+      for who, p in pairs(res.picks) do
+        if p.how then
+          -- the history names a player in full, the chat by the first name
+          local same = {}
+          for other in pairs(d.picks) do if other ~= who and SameName(other, who) then same[#same + 1] = other end end
+          for _, other in ipairs(same) do d.picks[other] = nil end
+          d.picks[who] = p
+        end
+      end
+      if LT.Changed then LT.Changed(true) end
+    end
+    return
+  end
+  open[pendKey] = nil
   histDone[key] = true
   Finish(res)
 end
@@ -840,13 +935,192 @@ local function HistoryItems(prime)
   end
 end
 
+---------------------------------------------------------------------------
+-- the roll window and the lists the session bar shows
+---------------------------------------------------------------------------
+local TAKEN_MAX = 40   -- group loot lines kept
+local LIVE_FOR = 120   -- s: a roll with no result after this long is no longer shown as going
+local WIN_DROPS = 4    -- drops in the roll window
+local WIN_W = 300
+local rollWin
+
+function LT.Remember(who, link, count)
+  if not store or not who or not link then return end
+  store.taken = store.taken or {}
+  table.insert(store.taken, 1, { t = time(), who = who, class = ClassOf(who), link = link, n = count or 1 })
+  while #store.taken > TAKEN_MAX do table.remove(store.taken) end
+  if LT.Changed then LT.Changed() end
+end
+
+-- the rolls still going, the newest first: { link, id, t, picks }
+function LT.Live()
+  local list, now = {}, time()
+  for _, d in pairs(open) do
+    if d.link and now - d.t <= LIVE_FOR then list[#list + 1] = d end
+  end
+  table.sort(list, function(a, b) return a.t > b.t end)
+  return list
+end
+
+local ORDER = { need = 1, greed = 2, de = 3, transmog = 4, pass = 5 }
+local function Picks(picks)
+  local list = {}
+  for who, p in pairs(picks or {}) do list[#list + 1] = { who = who, how = p.how, roll = p.roll, off = p.off, class = p.class } end
+  table.sort(list, function(a, b)
+    local oa, ob = ORDER[a.how] or 6, ORDER[b.how] or 6
+    if oa ~= ob then return oa < ob end
+    if (a.roll or -1) ~= (b.roll or -1) then return (a.roll or -1) > (b.roll or -1) end
+    return a.who < b.who
+  end)
+  return list
+end
+
+local function PickLine(p, winner)
+  local how = (LT.RollName(p.how) or "?") .. (p.off and L" (off spec)" or "")
+  return "   " .. RollIcon(p.how, 12) .. "|cff" .. Hex(HOW_HEX[p.how] or "muted") .. how .. (p.roll and (" " .. p.roll) or "") .. "|r  "
+    .. (Colored(p.who, p.class or ClassOf(p.who)) or p.who) .. (winner and LT.SameName(p.who, winner) and ("  |cff" .. Hex("gold") .. L"won" .. "|r") or "")
+end
+
+function LT.Who(name, class) return Colored(name, class or ClassOf(name)) or name or "?" end
+
+-- the window's lines: each drop's item, then everyone's pick; passes are counted, not listed
+function LT.RollLines(max)
+  local lines, n = {}, 0
+  local function Drop(link, picks, state, winner)
+    n = n + 1
+    lines[#lines + 1] = ItemIcon(ItemId(link), 14) .. link .. (state and ("  |cff" .. Hex("muted") .. state .. "|r") or "")
+    local passed = 0
+    for _, p in ipairs(Picks(picks)) do
+      if p.how == "pass" then passed = passed + 1 else lines[#lines + 1] = PickLine(p, winner) end
+    end
+    if passed > 0 then lines[#lines + 1] = "   |cff" .. Hex("muted") .. (L"%d passed"):format(passed) .. "|r" end
+  end
+  for _, d in ipairs(LT.Live()) do
+    if n >= max then break end
+    Drop(d.link, d.picks, L"rolling")
+  end
+  for _, e in ipairs(store and store.rolls or {}) do
+    if n >= max then break end
+    local picks = e.picks
+    if not picks and e.winner then picks = { [e.winner] = { how = e.how, roll = e.roll, off = e.off, class = e.class } } end
+    Drop(e.link or LT.Link(e.id), picks, e.passed and L"everyone passed" or nil, e.winner)
+  end
+  return lines
+end
+
+local function RollWinOn() return db and db.rollwin ~= false end
+
+local function RollWindow()
+  if rollWin then return rollWin end
+  local S = WA.Style
+  local f = CreateFrame("Frame", "WowAssistantRollWindow", UIParent, "BackdropTemplate")
+  f:SetSize(WIN_W, 60)
+  f:SetFrameStrata("MEDIUM")
+  f:SetMovable(true)
+  f:SetClampedToScreen(true)
+  f:EnableMouse(true)
+  f:RegisterForDrag("LeftButton")
+  S.Panel(f, S.C.panel, S.C.edge, 0.8)
+  local pos = db and db.winpos
+  if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+  else f:SetPoint("RIGHT", UIParent, "RIGHT", -40, 60) end
+  f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+  f:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local p, _, rp, x, y = self:GetPoint()
+    db.winpos = { p, rp, x, y }
+  end)
+  f.title = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontNormal")
+  f.title:SetPoint("TOPLEFT", 8, -7)
+  f.title:SetText(L"Group rolls")
+  f.close = S.CloseButton(f)
+  f.close:SetSize(18, 18)
+  f.close:SetPoint("TOPRIGHT", -4, -4)
+  f.close:SetScript("OnClick", function() open.test = nil f:Hide() end)
+  f.lines = {}
+  f:Hide()
+  rollWin = f
+  return f
+end
+
+local function DrawRollWindow()
+  local f = RollWindow()
+  local lines = LT.RollLines(WIN_DROPS)
+  if #lines == 0 then lines = { "|cff" .. Hex("muted") .. L"No rolls yet." .. "|r" } end
+  local y = 26
+  for i, text in ipairs(lines) do
+    local fs = f.lines[i]
+    if not fs then
+      fs = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+      fs:SetJustifyH("LEFT")
+      if fs.SetWordWrap then fs:SetWordWrap(false) end
+      f.lines[i] = fs
+    end
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", 8, -y)
+    fs:SetWidth(WIN_W - 16)
+    fs:SetText(text)
+    fs:Show()
+    y = y + 15
+  end
+  for i = #lines + 1, #f.lines do f.lines[i]:Hide() end
+  f:SetSize(WIN_W, y + 6)
+end
+
+function LT.ShowRollWindow(on)
+  if on == false then if rollWin then rollWin:Hide() end return end
+  DrawRollWindow()
+  rollWin:Show()
+end
+
+-- something changed; rolled: a new pick or result, which brings the window up
+function LT.Changed(rolled)
+  if LT.onChange then LT.onChange() end
+  if rolled and RollWinOn() then
+    pcall(LT.ShowRollWindow)
+  elseif rollWin and rollWin:IsShown() then
+    pcall(DrawRollWindow)
+  end
+  if WA.SessionPanelChanged then pcall(WA.SessionPanelChanged) end
+end
+
+-- a made-up roll in the window, to see it and place it; nothing is saved
+function LT.TestRolls()
+  local link = GetInventoryItemLink and Plain(GetInventoryItemLink("player", 16)) or nil
+  open.test = { t = time(), link = link or "|cff0070dd[Test item]|r", picks = {
+    [L"Tester One"] = { how = "need", roll = 87 }, [L"Tester Two"] = { how = "greed", roll = 41 },
+    [Me()] = { how = "greed", roll = 12 }, [L"Tester Three"] = { how = "pass" } } }
+  LT.ShowRollWindow()
+end
+
+WA.Command("rollwin", function(rest)
+  rest = (rest or ""):lower():match("^%s*(.-)%s*$")
+  if rest == "test" then
+    LT.TestRolls()
+  elseif rest == "on" or rest == "off" then
+    db.rollwin = rest == "on"
+    if not db.rollwin then LT.ShowRollWindow(false) end
+    WA.Print(db.rollwin and L"The roll window opens by itself on group rolls." or L"The roll window no longer opens by itself.")
+  elseif rest == "reset" then
+    db.winpos = nil
+    local f = RollWindow()
+    f:ClearAllPoints()
+    f:SetPoint("RIGHT", UIParent, "RIGHT", -40, 60)
+    LT.ShowRollWindow()
+  elseif rollWin and rollWin:IsShown() then
+    LT.ShowRollWindow(false)
+  else
+    LT.ShowRollWindow()
+  end
+end, L"/wa rollwin [on | off | reset | test] – the window with who needed, greeded and rolled what")
+
 -- The winner's "receives loot" line right after the roll line that said it: folded into it.
 local function Folded(id, who)
   if not store or not store.rolls or not id then return false end
   local now = time()
   for _, e in ipairs(store.rolls) do
     if now - e.t > WON_FOLD then break end
-    if e.id == id and e.winner == who and e.shown and not e.folded then
+    if e.id == id and SameName(e.winner, who) and e.shown and not e.folded then
       e.folded = true
       return true
     end
@@ -859,10 +1133,11 @@ local function OnLootChat(msg)
   if type(msg) ~= "string" then return end
   local r = LT.ParseRoll(msg)
   if r then OnRoll(r) return end
-  if not FeedOn() or not (IsInGroup and IsInGroup()) then return end
+  if not (IsInGroup and IsInGroup()) then return end
   local name, link, count, self = LT.ParseLoot(msg)
   if not link then return end
-  if Folded(ItemId(link), self and Me() or Short(name)) then return end
+  LT.Remember(self and Me() or Short(name), link, count)
+  if not FeedOn() or Folded(ItemId(link), self and Me() or Short(name)) then return end
   if self and not db.self then return end
   local q = LinkQuality(link)
   if q and q < (db.quality or 1) then return end
@@ -922,6 +1197,8 @@ WA.onLoad[#WA.onLoad + 1] = function()
   store.since = store.since or time()
   store.mobs, store.items, store.zones, store.log = store.mobs or {}, store.items or {}, store.zones or {}, store.log or {}
   store.rolls = store.rolls or {}
+  pcall(RepairRolls, store.rolls)
+  pcall(RepairOffSpec, store.rolls)
   pcall(HistoryItems, true) -- the rolls the Loot History already holds (after a reload) are not new
   WA.db.npcNames = WA.db.npcNames or {}
   names = WA.db.npcNames
@@ -961,6 +1238,11 @@ local function FeedCommand(rest)
   elseif cmd == "self" then
     db.self = arg == "on" or nil
     WA.Print(L"your own loot in the feed: " .. (db.self and L"on" or L"off"))
+  elseif cmd == "dir" and (arg == "up" or arg == "down") then
+    db.dir = arg
+    WA.Print(arg == "down" and L"group loot: from the top down" or L"group loot: from the bottom up")
+    if WA.SessionPanelChanged then pcall(WA.SessionPanelChanged) end
+    LT.Feed(L"group loot: this way")
   elseif cmd == "rolls" then
     db.norolls = arg == "off" or nil
     WA.Print(L"who took each rolled item, in the feed: " .. (db.norolls and L"off" or L"on"))
@@ -981,7 +1263,7 @@ local function FeedCommand(rest)
   else
     WA.Print((L"group loot feed: %s · from %s · your own loot %s · rolls %s"):format(FeedOn() and L"on" or L"off",
       LT.QualityName(db.quality or 1), db.self and L"on" or L"off", db.norolls and L"off" or L"on"))
-    WA.Print("/wa lootfeed on | off | self on|off | rolls on|off | quality 0-4 | test | move")
+    WA.Print("/wa lootfeed on | off | self on|off | rolls on|off | quality 0-4 | dir up|down | test | move")
   end
 end
 LT.Command = FeedCommand
