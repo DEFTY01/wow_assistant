@@ -19,6 +19,7 @@ GameData.lua
 PetData.lua
 TalentData.lua
 LearnData.lua
+LevelGuides.lua
 Exporter.lua
 Model.lua
 Hunter.lua

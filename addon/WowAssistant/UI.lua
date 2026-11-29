@@ -338,6 +338,8 @@ local function BlockHits(b, needle)
     for _, a in ipairs(b.tips) do if Matches({ a.title or "", a.text or "" }, needle) then return true end end
   elseif b.checks then
     for _, c in ipairs(b.checks) do if Matches({ c.label or "" }, needle) then return true end end
+  elseif b.chain then
+    for _, c in ipairs(b.chain.items or {}) do if Matches({ c.label or "", c.top or "" }, needle) then return true end end
   elseif b.section then return SectionHits(b.section, needle)
   end
   return false
@@ -654,6 +656,230 @@ local function DrawEdit(child, b, x, y, w)
   return y + 30
 end
 
+-- A slider for a whole number (b.slider = { min, max, value, label, text (shown on the right),
+-- onChange(v), marks = { { value, text } } under the bar, you = a value marked in green,
+-- button = { label, onClick } }): drag it, click the bar, or step with ‹ ›.
+local SLIDER_THUMB = 12
+local function DrawSlider(child, b, x, y, w)
+  local f = Acquire("slider", function()
+    local fr = CreateFrame("Frame", nil, child)
+    fr:SetHeight(40)
+    fr.label = fr:CreateFontString(nil, "OVERLAY", "WowAssistantFontNormal")
+    fr.label:SetPoint("TOPLEFT", 0, -4)
+    fr.label:SetWidth(64)
+    fr.label:SetJustifyH("LEFT")
+    fr.label:SetWordWrap(false)
+    fr.down = WA.Style.Button(fr, "‹", 22)
+    fr.up = WA.Style.Button(fr, "›", 22)
+    local bar = CreateFrame("Slider", nil, fr)
+    bar:SetOrientation("HORIZONTAL")
+    bar:SetHeight(18)
+    bar:SetValueStep(1)
+    if bar.SetObeyStepOnDrag then bar:SetObeyStepOnDrag(true) end
+    local track = bar:CreateTexture(nil, "BACKGROUND")
+    track:SetPoint("LEFT", 0, 0)
+    track:SetPoint("RIGHT", 0, 0)
+    track:SetHeight(4)
+    Tint(track, "rule", 0.35)
+    local thumb = bar:CreateTexture(nil, "OVERLAY")
+    thumb:SetSize(SLIDER_THUMB, 18)
+    Tint(thumb, "accent", 0.95)
+    bar:SetThumbTexture(thumb)
+    local filled = bar:CreateTexture(nil, "ARTWORK")
+    filled:SetPoint("LEFT", track, "LEFT", 0, 0)
+    filled:SetPoint("RIGHT", thumb, "CENTER", 0, 0)
+    filled:SetHeight(4)
+    Tint(filled, "accent", 0.6)
+    bar:SetScript("OnEnter", function() Tint(thumb, "hover", 1) end)
+    bar:SetScript("OnLeave", function() Tint(thumb, "accent", 0.95) end)
+    bar:SetScript("OnValueChanged", function(self, v)
+      if self.setting then return end
+      v = math.floor((tonumber(v) or 0) + 0.5)
+      if v == self.cur then return end
+      self.cur = v
+      if self.onChange then self.onChange(v) end
+    end)
+    fr.bar = bar
+    fr.you = fr:CreateTexture(nil, "ARTWORK")
+    fr.you:SetSize(3, 10)
+    Fill(fr.you, 0.25, 0.85, 0.25, 1)
+    fr.value = fr:CreateFontString(nil, "OVERLAY", "WowAssistantFontHeader")
+    fr.value:SetJustifyH("LEFT")
+    fr.value:SetWordWrap(false)
+    fr.button = WA.Style.Button(fr, "", 100)
+    fr.marks = {}
+    return fr
+  end)
+  local s = b.slider
+  local bw = s.button and 100 or 0
+  f:SetWidth(w)
+  f:SetPoint("TOPLEFT", child, "TOPLEFT", x, -y)
+  f.label:SetText(s.label or "")
+  f.down:ClearAllPoints()
+  f.down:SetPoint("TOPLEFT", f, "TOPLEFT", 68, 0)
+  local valueW = 96
+  local barW = math.max(60, w - 68 - 22 - 8 - 8 - 22 - 10 - valueW - (bw > 0 and bw + 6 or 0))
+  local bar = f.bar
+  bar:ClearAllPoints()
+  bar:SetPoint("LEFT", f.down, "RIGHT", 8, 0)
+  bar:SetWidth(barW)
+  f.up:ClearAllPoints()
+  f.up:SetPoint("LEFT", bar, "RIGHT", 8, 0)
+  f.value:ClearAllPoints()
+  f.value:SetPoint("LEFT", f.up, "RIGHT", 10, 0)
+  f.value:SetWidth(valueW)
+  f.value:SetText(s.text or tostring(s.value))
+  f.button:ClearAllPoints()
+  f.button:SetShown(bw > 0)
+  if bw > 0 then
+    f.button:SetPoint("LEFT", f.value, "RIGHT", 6, 0)
+    f.button:SetText(s.button.label)
+    f.button:SetScript("OnClick", s.button.onClick)
+  end
+  local lo, hi = s.min or 0, s.max or 100
+  local v = math.max(lo, math.min(hi, s.value or lo))
+  bar.setting = true
+  bar:SetMinMaxValues(lo, hi)
+  bar:SetValue(v)
+  bar.setting = false
+  bar.cur, bar.onChange = v, s.onChange
+  f.down:SetEnabled(v > lo)
+  f.up:SetEnabled(v < hi)
+  f.down:SetScript("OnClick", function() if s.onChange and v > lo then s.onChange(v - 1) end end)
+  f.up:SetScript("OnClick", function() if s.onChange and v < hi then s.onChange(v + 1) end end)
+  -- where a value sits under the bar (the thumb's middle travels between its half-widths)
+  local function At(val)
+    if hi <= lo then return SLIDER_THUMB / 2 end
+    return SLIDER_THUMB / 2 + (val - lo) / (hi - lo) * (barW - SLIDER_THUMB)
+  end
+  for i, m in ipairs(s.marks or {}) do
+    local t = f.marks[i]
+    if not t then
+      t = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontMuted")
+      t:SetWidth(40)
+      t:SetJustifyH("CENTER")
+      f.marks[i] = t
+    end
+    t:ClearAllPoints()
+    t:SetPoint("TOP", bar, "BOTTOMLEFT", At(m[1]), -2)
+    t:SetText(m[2])
+    t:Show()
+  end
+  for i = #(s.marks or {}) + 1, #f.marks do f.marks[i]:Hide() end
+  f.you:ClearAllPoints()
+  f.you:SetShown(s.you ~= nil and s.you >= lo and s.you <= hi)
+  if s.you then f.you:SetPoint("BOTTOM", bar, "TOPLEFT", At(s.you), -2) end
+  return y + 44
+end
+
+-- A row of icons with their names under them, arrows between when it is a sequence (b.chain =
+-- { items = { { icon, label, top (a line above), badge (on the icon's corner), state = "active"
+-- (gold frame and glow) | "done" (green) | "todo" (dimmed) | nil, spell (a spell id for the
+-- game's tooltip), tip (text, or function(tooltip)), onClick } }, arrows, loop (circling arrows
+-- after the last one: it starts over) }). Lines wrap.
+local CHAIN_ICON, CHAIN_W, CHAIN_ARROW = 36, 88, 22
+local function DrawChain(child, b, x, y, w)
+  local c = b.chain
+  local items = c.items or {}
+  if #items == 0 then return y end
+  local aw = c.arrows and CHAIN_ARROW or 6
+  -- room for an arrow after every one, the last on a line too (the sequence goes on below)
+  local per = math.max(1, math.floor((w + (c.arrows and 0 or aw)) / (CHAIN_W + aw)))
+  local hasTop = false
+  for _, it in ipairs(items) do if it.top then hasTop = true end end
+  local top = hasTop and 14 or 0
+  local cellH = top + CHAIN_ICON + 4 + 26
+  local lines = math.ceil(#items / per)
+  for i, it in ipairs(items) do
+    local col, line = (i - 1) % per, math.floor((i - 1) / per)
+    local cx, cy = x + col * (CHAIN_W + aw), y + line * (cellH + 8)
+    local cell = Acquire("chainCell", function()
+      local bt = CreateFrame("Button", nil, child)
+      bt:SetSize(CHAIN_W, 80)
+      bt.top = bt:CreateFontString(nil, "OVERLAY", "WowAssistantFontMuted")
+      bt.top:SetPoint("TOP", 0, 0)
+      bt.top:SetWidth(CHAIN_W)
+      bt.top:SetJustifyH("CENTER")
+      bt.top:SetWordWrap(false)
+      bt.edge = bt:CreateTexture(nil, "BACKGROUND")
+      bt.icon = bt:CreateTexture(nil, "ARTWORK")
+      bt.icon:SetSize(CHAIN_ICON, CHAIN_ICON)
+      bt.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+      bt.edge:SetPoint("TOPLEFT", bt.icon, "TOPLEFT", -2, 2)
+      bt.edge:SetPoint("BOTTOMRIGHT", bt.icon, "BOTTOMRIGHT", 2, -2)
+      bt.glow = bt:CreateTexture(nil, "OVERLAY")
+      bt.glow:SetTexture("Interface\\Buttons\\CheckButtonHilight")
+      bt.glow:SetBlendMode("ADD")
+      bt.glow:SetPoint("TOPLEFT", bt.icon, "TOPLEFT", -6, 6)
+      bt.glow:SetPoint("BOTTOMRIGHT", bt.icon, "BOTTOMRIGHT", 6, -6)
+      bt.badgeBg = Fill(bt:CreateTexture(nil, "OVERLAY"), 0, 0, 0, 0.85)
+      bt.badgeBg:SetSize(28, 13)
+      bt.badgeBg:SetPoint("BOTTOMRIGHT", bt.icon, "BOTTOMRIGHT", 8, -5)
+      bt.badge = bt:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+      bt.badge:SetPoint("CENTER", bt.badgeBg, "CENTER", 0, 0)
+      bt.label = bt:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+      bt.label:SetWidth(CHAIN_W)
+      bt.label:SetJustifyH("CENTER")
+      bt.label:SetJustifyV("TOP")
+      bt.label:SetWordWrap(true)
+      local hl = Fill(bt:CreateTexture(nil, "HIGHLIGHT"), 1, 1, 1, 0.12)
+      hl:SetAllPoints(bt.icon)
+      bt:SetScript("OnEnter", function(self)
+        local d = self.item
+        if not d or (not d.tip and not d.spell) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        local used = d.spell and GameTooltip.SetSpellByID and pcall(GameTooltip.SetSpellByID, GameTooltip, d.spell)
+        if not used and d.label then GameTooltip:AddLine(d.label, 1, 0.82, 0) end
+        if type(d.tip) == "function" then d.tip(GameTooltip)
+        elseif d.tip then GameTooltip:AddLine(WA.Fix(d.tip), 1, 0.82, 0.5, true) end
+        GameTooltip:Show()
+      end)
+      bt:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      bt:SetScript("OnClick", function(self) if self.item and self.item.onClick then self.item.onClick() end end)
+      return bt
+    end)
+    cell.item = it
+    cell:SetHeight(cellH)
+    cell:SetPoint("TOPLEFT", child, "TOPLEFT", cx, -cy)
+    cell.top:SetText(it.top or "")
+    cell.top:SetShown(hasTop)
+    cell.icon:ClearAllPoints()
+    cell.icon:SetPoint("TOP", cell, "TOP", 0, -top)
+    cell.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+    cell.icon:SetDesaturated(it.state == "todo")
+    cell.icon:SetAlpha(it.state == "todo" and 0.6 or 1)
+    if it.state == "active" then Fill(cell.edge, 1, 0.82, 0, 1)
+    elseif it.state == "done" then Fill(cell.edge, 0.25, 0.85, 0.25, 1)
+    else Fill(cell.edge, 0.3, 0.28, 0.24, 1) end
+    cell.glow:SetShown(it.state == "active")
+    cell.badge:SetText(it.badge or "")
+    cell.badgeBg:SetShown(it.badge ~= nil and it.badge ~= "")
+    cell.badge:SetShown(it.badge ~= nil and it.badge ~= "")
+    cell.label:ClearAllPoints()
+    cell.label:SetPoint("TOP", cell.icon, "BOTTOM", 0, -5)
+    cell.label:SetText(it.state == "active" and Color(HEX.gold, it.label or "") or (it.state == "todo" and Muted(it.label or "") or (it.label or "")))
+    -- the arrow after it (the body font has it, the title font not), and after the last the
+    -- game's circling arrows when it starts over
+    if c.arrows and i < #items then
+      local a = Text(child, "WowAssistantFontBig")
+      a:SetWidth(CHAIN_ARROW)
+      a:SetJustifyH("CENTER")
+      a:SetWordWrap(false)
+      a:SetPoint("TOPLEFT", child, "TOPLEFT", cx + CHAIN_W, -(cy + top + CHAIN_ICON / 2 - 12))
+      a:SetText(Color(HEX.gold, "→"))
+    elseif c.arrows and c.loop then
+      local a = Acquire("chainLoop", function()
+        local tx = child:CreateTexture(nil, "ARTWORK")
+        tx:SetTexture("Interface\\Buttons\\UI-RefreshButton")
+        tx:SetSize(16, 16)
+        return tx
+      end)
+      a:SetPoint("TOPLEFT", child, "TOPLEFT", cx + CHAIN_W + 3, -(cy + top + CHAIN_ICON / 2 - 8))
+    end
+  end
+  return y + lines * (cellH + 8) + 2
+end
+
 -- The talent trees (WA-034): three panels side by side, each talent an icon at its row and column
 -- with its rank, the prerequisite lines, the open talents lit, the best next point marked.
 --   b.talents = { tabs (T.PlanTrees), ranks (the plan), cur (now), open(name) -> bool,
@@ -895,6 +1121,10 @@ function DrawBlocks(child, blocks, x, y, w, detail)
       y = DrawEdit(child, b.edit, x, y, w)
     elseif b.talents then
       y = DrawTalents(child, b, x, y, w)
+    elseif b.slider then
+      y = DrawSlider(child, b, x, y, w)
+    elseif b.chain then
+      y = DrawChain(child, b, x, y, w)
     elseif b.empty then
       local t = Text(child, "WowAssistantFontHeader")
       t:SetWidth(w)
@@ -2456,6 +2686,158 @@ UI.TalentRedraw = TalentRedraw
 
 local function S2(n) return WA.Talent.Signed(n) end
 
+-- A redraw for the leveling path: the plan did not change, so its DPS is not computed again.
+local function GuideRedraw(msg)
+  UI.talentKeep = true
+  TalentRedraw(msg)
+end
+local function RanksKey(ranks)
+  local k = {}
+  for name, r in pairs(ranks) do if r > 0 then k[#k + 1] = name .. "=" .. r end end
+  table.sort(k)
+  return table.concat(k, ";")
+end
+
+-- The recommended leveling path: a Forever site's leveling guide per spec, a slider for the
+-- level (10-60), the path as a chain of icons, the trees at that level.
+local function GuideSection(class, pt, cur, st)
+  local T = WA.Talent
+  local guides = T.Guides(class)
+  if #guides == 0 then return nil end
+  if not (st.guide and guides[st.guide]) then st.guide = T.GuideFor(class, cur) end
+  local g = guides[st.guide]
+  local first, last = T.GUIDE_FIRST, T.GUIDE_LAST
+  local myLevel = tonumber(UnitLevel and UnitLevel("player")) or 0
+  local level = math.max(first, math.min(last, st.guideLevel or myLevel))
+  local ranks, pick, nextPick = T.GuideAt(g, level)
+  local data = T.Data(class) or {}
+  local treeName = {}
+  for _, tr in ipairs(data.trees or {}) do treeName[tr.id] = tr.name end
+  local function Info(name)
+    local x, d = pt.byName[name], T.Find(class, name)
+    local icon = x and x.icon or (d and d.icon and ("Interface\\Icons\\" .. d.icon)) or "Interface\\Icons\\INV_Misc_QuestionMark"
+    return icon, (x and x.max) or (d and d.max) or 1, d
+  end
+  local function Icon(name, size)
+    return ("|T%s:%d:%d:0:0:64:64:5:59:5:59|t"):format((Info(name)), size, size)
+  end
+  local picks = T.GuidePicks(g)
+  local function LevelsOf(name)
+    local out = {}
+    for _, p in ipairs(picks) do if p.name == name then out[#out + 1] = p.level end end
+    return out
+  end
+  local function Go(lv) st.guideLevel = math.max(first, math.min(last, lv)) GuideRedraw() end
+
+  local blocks = {}
+  local specs = {}
+  for i, x in ipairs(guides) do
+    specs[#specs + 1] = { label = x.spec, width = 130, active = i == st.guide, onClick = function() st.guide = i GuideRedraw() end }
+  end
+  Add(blocks, { buttons = specs })
+  local marks = {}
+  for lv = first, last, 10 do marks[#marks + 1] = { lv, tostring(lv) } end
+  Add(blocks, { slider = { min = first, max = last, value = level, label = L"Level", text = (L"Level %d"):format(level),
+    marks = marks, you = (myLevel >= first and myLevel <= last) and myLevel or nil, onChange = Go,
+    button = (myLevel >= first and myLevel ~= level) and { label = L"My level", onClick = function() Go(myLevel) end } or nil } })
+
+  -- this level's point, the next one, the points per tree
+  local per = {}
+  for _, tr in ipairs(data.trees or {}) do per[#per + 1] = 0 end
+  local tabOf = {}
+  for _, tr in ipairs(data.trees or {}) do tabOf[tr.id] = tr.tab end
+  for _, p in ipairs(picks) do
+    if p.level <= level and tabOf[p.tree] then per[tabOf[p.tree]] = (per[tabOf[p.tree]] or 0) + 1 end
+  end
+  local line = {}
+  if pick then
+    local _, max = Info(pick.name)
+    line[#line + 1] = (L"Level %d: %s %s %d/%d"):format(level, Icon(pick.name, 16), Color(HEX.gold, pick.name), pick.rank, max)
+      .. (pick.tree ~= g.tree and Muted(" (" .. (treeName[pick.tree] or "?") .. ")") or "")
+  end
+  if nextPick then
+    local _, max = Info(nextPick.name)
+    line[#line + 1] = Muted((L"next, at level %d: "):format(nextPick.level)) .. Icon(nextPick.name, 14) .. " " .. nextPick.name .. (" %d/%d"):format(nextPick.rank, max)
+  end
+  line[#line + 1] = Muted((L"%d points: %s"):format(level - first + 1, table.concat(per, "/")))
+  Add(blocks, { p = table.concat(line, "   ·   ") })
+
+  -- your talents against the path at your level
+  if myLevel >= first and T.PlanSpent(pt, cur) > 0 then
+    local at = math.min(last, myLevel)
+    local diff = T.GuideDiff(g, at, cur)
+    if #diff == 0 then
+      Add(blocks, { tips = { { level = "good", title = (L"At your level (%d)"):format(at), text = L"your talents follow this path." } } })
+    else
+      local parts = {}
+      for i, d in ipairs(diff) do
+        if i > 6 then parts[#parts + 1] = (L"and %d more"):format(#diff - 6) break end
+        parts[#parts + 1] = ("%s %d → %d"):format(d.name, d.yours, d.guide)
+      end
+      Add(blocks, { tips = { { level = "info", title = (L"At your level (%d) the path differs (yours → the path):"):format(at), text = table.concat(parts, ", ") } } })
+    end
+  end
+
+  -- the whole path, one step per talent (following levels of the same talent together)
+  local items = {}
+  for _, gr in ipairs(T.GuideGroups(g)) do
+    local icon, max, d = Info(gr.name)
+    local state = (level >= gr.from and level <= gr.to) and "active" or (gr.to < level and "done" or "todo")
+    local range = gr.from == gr.to and tostring(gr.from) or (gr.from .. "–" .. gr.to)
+    items[#items + 1] = { icon = icon, top = (L"Lv %s"):format(range), label = gr.name, badge = ("%d/%d"):format(gr.rank, max), state = state,
+      tip = function(tt)
+        tt:AddLine(gr.name, 1, 0.82, 0)
+        tt:AddLine(WA.Fix((L"Levels %s: rank %d → %d of %d"):format(range, gr.rank0, gr.rank, max)), 1, 1, 1)
+        if gr.tree ~= g.tree then tt:AddLine(WA.Fix((L"From the %s tree"):format(treeName[gr.tree] or "?")), 0.4, 0.8, 1) end
+        if d and d.desc and d.desc[gr.rank] then tt:AddLine(WA.Fix(d.desc[gr.rank]), 1, 0.82, 0.5, true) end
+        tt:AddLine(WA.Fix(L"Click: show the trees at this level"), 0.62, 0.57, 0.48)
+      end,
+      onClick = function() Go(gr.to) end }
+  end
+  Add(blocks, { chain = { items = items, arrows = true } })
+
+  -- the trees at that level: gold glow the point of the level, green the next
+  local function Tip(x, tt)
+    local r = ranks[x.name] or 0
+    tt:AddLine(x.name, 1, 0.82, 0)
+    tt:AddLine(WA.Fix((L"This path at level %d: %d/%d"):format(level, r, x.max)), 1, 1, 1)
+    local d = x.data
+    if d and d.desc then tt:AddLine(WA.Fix(d.desc[math.max(1, math.min(r, x.max))] or ""), 1, 0.82, 0.5, true) end
+    local lv = LevelsOf(x.name)
+    tt:AddLine(" ")
+    if #lv > 0 then
+      tt:AddLine(WA.Fix(L"The path takes it at level " .. table.concat(lv, ", ")), 0.4, 0.8, 1, true)
+      tt:AddLine(WA.Fix(L"Click: go to the level of its next point"), 0.62, 0.57, 0.48)
+    else
+      tt:AddLine(WA.Fix(L"This path does not take it."), 0.62, 0.57, 0.48)
+    end
+  end
+  local function Click(x)
+    local lv = LevelsOf(x.name)
+    if #lv == 0 then return end
+    for _, v in ipairs(lv) do if v > level then return Go(v) end end
+    Go(lv[1])
+  end
+  Add(blocks, { talents = { tabs = pt.tabs, ranks = ranks, cur = ranks, open = function(name) return nextPick ~= nil and nextPick.name == name end,
+    best = pick and pick.name, tip = Tip, onClick = Click } })
+
+  local whole = T.GuideAt(g, last)
+  Add(blocks, { buttons = {
+    { label = (L"Level %d into the plan"):format(level), width = 180, onClick = function()
+      st.ranks, st.saved = CopyRanks(ranks), nil
+      TalentRedraw({ level = "good", title = L"Loaded into the plan:", text = (L"%s path, level %d (%d points)"):format(g.spec, level, level - first + 1) })
+    end },
+    { label = L"The whole path into the plan", width = 210, onClick = function()
+      st.ranks, st.saved = CopyRanks(whole), nil
+      TalentRedraw({ level = "good", title = L"Loaded into the plan:", text = (L"%s path, level %d (%d points)"):format(g.spec, last, last - first + 1) })
+    end },
+  } })
+  Add(blocks, { p = L"The slider or ‹ › moves the level: the trees show the path then, the gold glow is that level's point, green the next. Click a step or a talent to go to its level. One point a level from 10 to 60; the path is only advice: you learn the talents yourself in the game.", muted = true })
+  Add(blocks, { p = (L"Source: the %s leveling guide (%s), as Kami Labs lists it (%s, updated %s). Each point was checked against Wowhead Forever's talent data with the game's rules (ranks, the points a row needs, prerequisites).")
+    :format(g.from, g.fromUrl, g.url, g.modified), muted = true })
+  return Section("talent.guide", (L"Recommended leveling path: %s"):format(g.spec), blocks, myLevel < last)
+end
+
 function UI.pages.talent()
   local T = WA.Talent
   local class = G.Class()
@@ -2473,11 +2855,16 @@ function UI.pages.talent()
   local free = math.max(0, total - spent)
 
   -- the plan's worth (the model with your gear): the whole plan, each change, each talent
+  -- (a redraw for the leveling path keeps the last one while the plan is the same)
   local value, err
-  if G.Supported() and WA.Model and WA.Model.Context then
+  local key = RanksKey(ranks) .. "|" .. free
+  if UI.talentKeep and UI.talentMemo and UI.talentMemo.key == key then
+    value, err = UI.talentMemo.value, UI.talentMemo.err
+  elseif G.Supported() and WA.Model and WA.Model.Context then
     local ok, v = pcall(function() return T.PlanValue(class, G.ModelInput(), WA.Model.Context, ranks, free) end)
     if ok then value = v else err = tostring(v) end
   end
+  UI.talentMemo, UI.talentKeep = { key = key, value = value, err = err }, nil
   local rows = {}
   for _, row in ipairs(value and value.values and value.values.rows or {}) do rows[row.name] = row end
   local best = value and value.values and value.values.best
@@ -2613,6 +3000,9 @@ function UI.pages.talent()
   end
   Add(out, { talents = { tabs = pt.tabs, ranks = ranks, cur = cur, open = Open, best = best and best.name, tip = Tip, onClick = Click } })
   Add(out, { p = L"Left-click: a point into the plan, right-click: a point out. The plan is only a plan: you learn the talent yourself in the game's talent window. Blue rank: the plan differs from now here; gold frame: the most valuable next point.", muted = true })
+
+  -- the recommended leveling path
+  Add(out, GuideSection(class, pt, cur, st))
 
   -- the plan against now, change by change
   local diffRows = {}

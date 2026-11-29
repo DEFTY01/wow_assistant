@@ -1363,6 +1363,105 @@ function T.PlanDelete(i)
   if list[i] then table.remove(list, i) end
 end
 
+---------------------------------------------------------------------------
+-- Leveling paths: the Forever sites' leveling guides (LevelGuides.lua, from
+-- scripts/build-level-guides.mjs), one talent point per level from 10 to 60, each point checked
+-- against the talent data with the game's rules when it was built.
+---------------------------------------------------------------------------
+T.GUIDE_FIRST, T.GUIDE_LAST = 10, 60
+
+-- A class's guides in the order of its trees: { { spec, tree, role, from, fromUrl, url, modified,
+-- picks = { { tree, talent } } } }.
+function T.Guides(class)
+  local all = _G.WowAssistantLevelGuides
+  local list = all and class and all[class]
+  if not list then return {} end
+  local tab = {}
+  for _, tr in ipairs((T.Data(class) or {}).trees or {}) do tab[tr.id] = tr.tab or 0 end
+  local out = {}
+  for _, g in ipairs(list) do out[#out + 1] = g end
+  table.sort(out, function(a, b) return (tab[a.tree] or 0) < (tab[b.tree] or 0) end)
+  return out
+end
+
+-- Every point of a guide: { { level, tree, name, rank } }, level 10 first.
+function T.GuidePicks(guide)
+  local first = (_G.WowAssistantLevelGuides and _G.WowAssistantLevelGuides.first) or T.GUIDE_FIRST
+  local out, ranks = {}, {}
+  for i, p in ipairs(guide and guide.picks or {}) do
+    ranks[p[2]] = (ranks[p[2]] or 0) + 1
+    out[i] = { level = first + i - 1, tree = p[1], name = p[2], rank = ranks[p[2]] }
+  end
+  return out
+end
+
+-- The guide at a level: its ranks then (every point up to that level), the point of that level,
+-- the next one. -> ranks, pick or nil, next or nil
+function T.GuideAt(guide, level)
+  local ranks, pick, nextPick = {}, nil, nil
+  for _, p in ipairs(T.GuidePicks(guide)) do
+    if p.level <= level then
+      ranks[p.name] = p.rank
+      if p.level == level then pick = p end
+    elseif not nextPick then
+      nextPick = p
+    end
+  end
+  return ranks, pick, nextPick
+end
+
+-- The guide's points grouped where the same talent comes on following levels: { { from, to,
+-- tree, name, rank0 (before), rank (after) } }.
+function T.GuideGroups(guide)
+  local out = {}
+  for _, p in ipairs(T.GuidePicks(guide)) do
+    local last = out[#out]
+    if last and last.name == p.name and last.to == p.level - 1 then
+      last.to, last.rank = p.level, p.rank
+    else
+      out[#out + 1] = { from = p.level, to = p.level, tree = p.tree, name = p.name, rank0 = p.rank - 1, rank = p.rank }
+    end
+  end
+  return out
+end
+
+-- The guide that fits your talents: the one of the tree you have the most points in (the first
+-- tree without points). -> index
+function T.GuideFor(class, ranks)
+  local guides = T.Guides(class)
+  local per = {}
+  for _, d in ipairs((T.Data(class) or {}).talents or {}) do
+    per[d.tree] = (per[d.tree] or 0) + ((ranks or {})[d.name] or 0)
+  end
+  local best, most = 1, 0
+  for i, g in ipairs(guides) do
+    if (per[g.tree] or 0) > most then best, most = i, per[g.tree] end
+  end
+  return best
+end
+
+-- Your talents against the guide at your level: { { name, guide, yours } } where they differ,
+-- the guide's points first in its order.
+function T.GuideDiff(guide, level, ranks)
+  local want = T.GuideAt(guide, level)
+  local out, seen = {}, {}
+  for _, p in ipairs(T.GuidePicks(guide)) do
+    if p.level > level then break end
+    if not seen[p.name] then
+      seen[p.name] = true
+      local g, y = want[p.name] or 0, (ranks or {})[p.name] or 0
+      if g ~= y then out[#out + 1] = { name = p.name, guide = g, yours = y } end
+    end
+  end
+  local extra = {}
+  for name, y in pairs(ranks or {}) do
+    if y > 0 and not seen[name] then extra[#extra + 1] = { name = name, guide = 0, yours = y } end
+  end
+  table.sort(extra, function(a, b) return a.name < b.name end)
+  for _, e in ipairs(extra) do out[#out + 1] = e end
+  return out
+end
+
 local function F2(n)
   local s = ("%.2f"):format(n)
   return WA.lang == "hu" and (s:gsub("%.", ",")) or s
