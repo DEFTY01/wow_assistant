@@ -1,7 +1,8 @@
 -- WoW Assistant: the suggested rotation (WA-006): the rogue's Combat (WA-007b), Assassination
 -- (WA-007a) and Subtlety (WA-007c); the warrior's Arms (WA-008a) and Fury (WA-008b); the mage's
 -- Arcane (WA-009a), Fire (WA-009b) and Frost (WA-009c); the hunter's Beast Mastery (WA-011a),
--- Marksmanship (WA-011b) and Survival (WA-011c).
+-- Marksmanship (WA-011b) and Survival (WA-011c); the warlock's Affliction (WA-010a), Demonology
+-- (WA-010b) and Destruction (WA-010c).
 --
 -- A rotation is a calculation, not a verdict: it says what order the class model expects the most
 -- damage from, with the numbers behind it, and sets your recorded fights beside it. A gap between
@@ -2713,6 +2714,475 @@ local function HunterRotation(ctx, tab)
     land = land, rap = rap, norm = norm, list = listKey, arcCd = arcCd }
 end
 
+---------------------------------------------------------------------------
+-- Warlock: Affliction (WA-010a), Demonology (WA-010b), Destruction (WA-010c)
+---------------------------------------------------------------------------
+-- WoWSims Forever's spell rows (sim/core/spelldata/spells_auto_gen.go) and its warlock code
+-- (sim/warlock/*.go). A rank's damage is its base points (the middle of the roll) + its gain per
+-- level up to its last level; its share of spell power is the row's SP coefficient. Every warlock
+-- DoT's tick can crit (the rows' Periodic Can Crit; corruption.go "rolling only the crit"); the
+-- application rolls the hit.
+-- Shadow Bolt { level, id, base, gain a level, last level, cast, share of spell power }; rank 10 is a book's
+R.SHADOW_BOLT = { { 1, 686, 13, 0.2, 5, 1.7, 0.486 }, { 6, 695, 23, 0.3, 11, 2.2, 0.629 }, { 12, 705, 40, 0.6, 17, 2.8, 0.8 },
+  { 20, 1088, 58, 0.8, 25, 3, 0.857 }, { 28, 1106, 78, 1.2, 33, 3, 0.857 }, { 36, 7641, 101, 1.2, 41, 3, 0.857 },
+  { 44, 11659, 141, 1.4, 49, 3, 0.857 }, { 52, 11660, 191, 1.6, 57, 3, 0.857 }, { 60, 11661, 251, 1.8, 65, 3, 0.857 } }
+R.SHADOW_BOLT_BOOK = { 60, 25307, 268, 1.9, 65, 3, 0.857 }
+-- Corruption { level, id, a tick, duration }: a tick every 3 s, 20% of spell power a tick, a 2 s cast; rank 7 is a book's
+R.CORRUPTION = { { 4, 172, 10, 12 }, { 14, 6222, 13, 15 }, { 24, 6223, 22, 18 }, { 34, 7648, 28, 18 }, { 44, 11671, 40, 18 },
+  { 54, 11672, 57, 18 } }
+R.CORRUPTION_BOOK = { 60, 25311, 73, 18 }
+R.CORR_TICK, R.CORR_SP, R.CORR_CAST = 3, 0.2, 2
+-- Bane of Agony { level, id, a tick }: 24 s, a tick every 2 s, 13.3% of spell power a tick, instant;
+-- its base ramps half, full, one and a half by thirds of its duration (agony.go): once on average
+R.AGONY = { { 8, 980, 6 }, { 18, 1014, 10 }, { 28, 6217, 14 }, { 38, 11711, 21 }, { 48, 11712, 33 }, { 58, 11713, 46 } }
+R.AGONY_DUR, R.AGONY_TICK, R.AGONY_SP = 24, 2, 0.133
+-- Bane of Doom: one tick of 1742 + 400% of spell power after 60 s, 60 s cooldown, instant (doom.go)
+R.DOOM = { id = 603, level = 60, base = 1742, sp = 4, dur = 60, cd = 60 }
+-- Immolate { level, id, hit, hit gain a level, last level, a tick }: the hit 20% of spell power, the
+-- ticks 13% each, 5 over 15 s, a 2 s cast (immolate.go); rank 8 is a book's
+R.IMMOLATE = { { 1, 348, 8, 0.7, 5, 3 }, { 10, 707, 17, 0.8, 15, 6 }, { 20, 1094, 32, 1.2, 25, 12 }, { 30, 2941, 56, 1.5, 35, 19 },
+  { 40, 11665, 72, 1.6, 45, 25 }, { 50, 11667, 106, 1.9, 55, 38 }, { 60, 11668, 146, 2.3, 65, 52 } }
+R.IMMOLATE_BOOK = { 60, 25309, 158, 2.3, 65, 55 }
+R.IMMO_HIT_SP, R.IMMO_TICK_SP, R.IMMO_TICK, R.IMMO_DUR, R.IMMO_CAST = 0.2, 0.13, 3, 15, 2
+-- Siphon Life (talent) { level, id, a tick }: 30 s, a tick every 3 s, 5% of spell power a tick, instant
+R.SIPHON = { { 30, 18265, 11 }, { 38, 18879, 19 }, { 48, 18880, 29 }, { 58, 18881, 41 } }
+R.SIPHON_DUR, R.SIPHON_TICK, R.SIPHON_SP = 30, 3, 0.05
+-- Incinerate (talent) { level, id, base, gain a level, last level }: a 2.5 s cast, 71.4% of spell
+-- power, +25% while an Immolate burns on the target (incinerate.go)
+R.INCINERATE = { { 40, 412758, 97, 1.1, 49 }, { 50, 1293812, 145, 1.3, 59 }, { 60, 1293813, 217, 1.4, 69 } }
+R.INCIN_CAST, R.INCIN_SP, R.INCIN_IMMO = 2.5, 0.714, 0.25
+-- Conflagrate (talent): instant, 42.9% of spell power, 10 s cooldown; it needs your Immolate and
+-- consumes it unless Shadow and Flame keeps it (conflagrate.go)
+R.CONFLAG = { { 25, 1293817, 95, 0.9, 30 }, { 32, 1293818, 122, 0.9, 38 }, { 40, 17962, 146, 1, 46 }, { 48, 18930, 194, 1.1, 54 },
+  { 54, 18931, 239, 1.2, 60 }, { 60, 18932, 282, 1.3, 66 } }
+R.CONFLAG_SP, R.CONFLAG_CD = 0.429, 10
+-- Shadowburn (talent): instant, 42.9% of spell power, 15 s cooldown, a Soul Shard a cast (shadowburn.go)
+R.SHADOWBURN = { { 20, 17877, 66, 0.9, 24 }, { 24, 18867, 80, 1, 30 }, { 32, 18868, 118, 1.3, 38 }, { 40, 18869, 148, 1.3, 46 },
+  { 48, 18870, 203, 1.6, 54 }, { 56, 18871, 266, 1.8, 62 } }
+R.BURN_SP, R.BURN_CD = 0.429, 15
+-- Wrack (talent): a 6 s channel, a tick a second of 25.2 + 1.75 a level from 40 to 60, 20.02% of
+-- spell power a tick; while it channels, your Corruption, Siphon Life and Bane of Agony on the target
+-- tick 100% faster, every tick full, the expiry unchanged (wrack.go). The APL stops it after 2 ticks
+-- once one of them runs out.
+R.WRACK = { 40, 1316697, 25.2, 1.75, 60, sp = 0.2002, ticks = 6, speedup = 1 }
+-- Amplify Curse (talent): the next Bane of Agony +50% for its whole duration; 3 min cooldown (agony.go)
+R.AMPLIFY = { id = 18288, cd = 180 }
+R.WARLOCK_GCD = 1.5
+local WLB = SIM .. "ui/specs/warlock/dps/builds/"
+R.WARLOCK_APL = { aff = WLB .. "aff_wrack.build.json", demo = WLB .. "demo_shadow_brand.build.json", destro = WLB .. "destro.build.json",
+  ruin = WLB .. "sm_ruin.build.json" }
+
+local function WarlockRotation(ctx, tab)
+  local p, sh = ctx.params, ctx.sheet
+  if not (p and sh and p.spellMiss) then return nil, L"the model gave no numbers" end
+  local input = ctx.input or {}
+  local tal = input.talents or {}
+  local level = ctx.level or input.level or 0
+  local knownIds = input.knownIds
+  local specName = ({ "Affliction", "Demonology", "Destruction" })[tab]
+  local listKey = ({ "aff", "demo", "destro" })[tab]
+  local function T(name) return Talent(ctx, name) end
+  local function Book(list, book)
+    if level >= book[1] and knownIds and knownIds[book[2]] then return book, true end
+    return Rank(list, level), false
+  end
+  local notes, tips = {}, {}
+  local sb, sbBook = Book(R.SHADOW_BOLT, R.SHADOW_BOLT_BOOK)
+  if not sb then return nil, L"the model gave no numbers" end
+  local corr, corrBook = Book(R.CORRUPTION, R.CORRUPTION_BOOK)
+  local immo, immoBook = Book(R.IMMOLATE, R.IMMOLATE_BOOK)
+  local agony = Rank(R.AGONY, level)
+  local tBane, tImpCorr, tNight, tSiphon, tSoul = T("Bane"), T("Improved Corruption"), T("Nightfall"), T("Siphon Life"), T("Soul Siphon")
+  local tPand, tWrack, tISB, tAmp = T("Pandemic"), T("Wrack"), T("Improved Shadow Bolt"), T("Amplify Curse")
+  local tInc, tConf, tBurn, tFB, tSaF = T("Incinerate"), T("Conflagrate"), T("Shadowburn"), T("Fire and Brimstone"), T("Shadow and Flame")
+
+  -- what each spec's WoWSims list casts on one target
+  local siphon = tab == 1 and tSiphon and Rank(R.SIPHON, level) or nil
+  local wrack = tab == 1 and tWrack and level >= R.WRACK[1] and R.WRACK or nil
+  local doom = tab ~= 1 and level >= R.DOOM.level
+  local useImmo = tab ~= 1 and immo or nil
+  local incin = tab == 3 and tInc and Rank(R.INCINERATE, level) or nil
+  local conf = tab == 3 and tConf and useImmo and Rank(R.CONFLAG, level) or nil
+  local burn = tab == 3 and tBurn and Rank(R.SHADOWBURN, level) or nil
+  local amp = tab == 1 and tAmp and agony and not doom
+
+  -- spell power, crit and the chance to land (Warlock.lua's sheet and its spell miss)
+  local spS = sh.sp or 0
+  local buffSp = spS - (input.sp or 0)
+  local spF = input.spFire and (input.spFire + buffSp) or spS
+  local buffCrit = (sh.spellCrit or 0) - (input.spellCrit or 0)
+  local mal = tal.malevolence or 0
+  local malOnSheet = input.spellCritFire ~= nil and (input.spellCrit or 0) - input.spellCritFire >= mal - 0.05
+  local critS = (sh.spellCrit or 0) + (malOnSheet and 0 or mal)
+  local critF = (input.spellCritFire or input.spellCrit or 0) + buffCrit
+  local land = 1 - math.max(1, p.spellMiss - (sh.spellHit or 0)) / 100
+  local pand = tPand and (tPand.vals[1] or 0) or 0
+  local ruin = tal.ruin or 0
+  local cmP, cmD = 1.5 + 0.5 * pand / 100, 1.5 + 0.5 * ruin / 100
+  local function CF(c, cm) return 1 + math.max(0, math.min(c, 100)) / 100 * (cm - 1) end
+  local sm, ag = (tal.shadowMastery or 0) / 100, (tal.agonizing or 0) / 100
+  local fb = tFB and (tFB.vals[1] or 0) or 0
+  local GCD = R.WARLOCK_GCD
+
+  -- casts: the Bane talent takes its time off Shadow Bolt, Immolate and Incinerate, Improved Corruption off Corruption
+  local baneCut = tBane and (tBane.vals[1] or 0) or 0
+  local sbCast = math.max(GCD, sb[6] - baneCut)
+  local corrCast = math.max(GCD, R.CORR_CAST - (tImpCorr and (tImpCorr.vals[1] or 0) or 0))
+  local immoCast = math.max(GCD, R.IMMO_CAST - baneCut)
+  local incCast = math.max(GCD, R.INCIN_CAST - baneCut)
+  local nfChance = tNight and (tNight.vals[1] or 0) / 100 or 0
+  local keep = tSaF and (tSaF.vals[5] or 0) / 100 or 0
+
+  -- damage: a tick, a hit (before Improved Shadow Bolt and Shadow and Flame, which come from the plan)
+  local corrTick = corr and (corr[3] + R.CORR_SP * spS) * CF(critS, cmP) * (1 + sm + (tal.impCorruption or 0) / 100) or 0
+  local agonyTick = agony and (agony[3] + R.AGONY_SP * spS) * CF(critS, cmP) * (1 + sm + (tal.impAgony or 0) / 100) or 0
+  local doomHit = doom and (R.DOOM.base + R.DOOM.sp * spS) * CF(critS, cmP) * (1 + sm) or 0
+  local siphonTick = siphon and (siphon[3] + R.SIPHON_SP * spS) * CF(critS, cmP) * (1 + sm) or 0
+  local immoHit = useImmo and (Amt(useImmo, level) + R.IMMO_HIT_SP * spF) * CF(critF, cmD) * (1 + ag + (tal.aftermath or 0) / 100) or 0
+  local immoTick = useImmo and (useImmo[6] + R.IMMO_TICK_SP * spF) * CF(critF, cmD) * (1 + ag) or 0
+  local sbHit = land * (Amt(sb, level) + sb[7] * spS) * CF(critS, cmD) * (1 + sm + ag)
+  local incHit = incin and land * (Amt(incin, level) + R.INCIN_SP * spF) * CF(critF, cmD) * (1 + ag) or 0
+  local confHit = conf and land * (Amt(conf, level) + R.CONFLAG_SP * spF) * CF(critF + fb, cmD) * (1 + ag) or 0
+  local burnHit = burn and land * (Amt(burn, level) + R.BURN_SP * spS) * CF(critS, cmD) * (1 + sm + ag) or 0
+  local dotsUp = 1 + (agony and 1 or 0) + (siphon and 1 or 0)
+  local soul = tSoul and math.min((tSoul.vals[1] or 0) * dotsUp, tSoul.vals[2] or 0) / 100 or 0
+  local wrackTick = wrack and (Amt(wrack, level) + wrack.sp * spS) * CF(critS, cmP) * (1 + sm) * (1 + soul) or 0
+
+  -- the WoWSims list played out for 5 minutes on one target (after 30 s to settle). A DoT's cast
+  -- counts its misses (it is cast again: its time / the chance to land); ticks build up while it is
+  -- up, twice as fast under Wrack; Nightfall's chance builds up with every Corruption and Wrack tick
+  -- and the Shadow Trance comes at a whole one; Conflagrate consumes Immolate at 1 − Shadow and Flame's chance.
+  local WARM, SPAN = 30, 300
+  local n = { sb = 0, sbNF = 0, corr = 0, agony = 0, doom = 0, siphon = 0, immo = 0, wrack = 0, inc = 0, incImmo = 0, conf = 0, burn = 0,
+    tCorr = 0, tAgony = 0, tSiphon = 0, tImmo = 0, tWrack = 0, xCorr = 0, xAgony = 0, xSiphon = 0, proc = 0 }
+  local t = 0
+  local ex = { bane = -1, corr = -1, siphon = -1, immo = -1 }
+  local doomReady, confReady, burnReady = 0, 0, 0
+  local nfAcc, trance, keepAcc = 0, false, 0
+  local function Add(k, v) if t >= WARM then n[k] = n[k] + (v or 1) end end
+  local function Up(e, dt) return math.max(0, math.min(dt, e - t)) end
+  local function Pass(dt, channel)
+    local x = channel and R.WRACK.speedup * land or 0
+    local uc, ua, us, ui = corr and Up(ex.corr, dt) or 0, (not doom and agony) and Up(ex.bane, dt) or 0, siphon and Up(ex.siphon, dt) or 0,
+      useImmo and Up(ex.immo, dt) or 0
+    Add("tCorr", uc / R.CORR_TICK) Add("tAgony", ua / R.AGONY_TICK) Add("tSiphon", us / R.SIPHON_TICK) Add("tImmo", ui / R.IMMO_TICK)
+    if channel then
+      Add("xCorr", x * uc / R.CORR_TICK) Add("xAgony", x * ua / R.AGONY_TICK) Add("xSiphon", x * us / R.SIPHON_TICK)
+      Add("tWrack", dt)
+    end
+    nfAcc = nfAcc + nfChance * ((1 + x) * uc / R.CORR_TICK + (channel and land * dt or 0))
+    t = t + dt
+    if nfAcc >= 1 then nfAcc = nfAcc - 1 trance = true Add("proc") end
+  end
+  while t < WARM + SPAN do
+    local ct
+    if doom and t >= doomReady and ex.bane <= t then
+      Add("doom") doomReady = t + R.DOOM.cd ct = GCD / land ex.bane = t + ct + R.DOOM.dur Pass(ct)
+    elseif agony and not doom and ex.bane <= t then
+      Add("agony") ct = GCD / land ex.bane = t + ct + R.AGONY_DUR Pass(ct)
+    elseif tab == 3 and useImmo and ex.immo <= t then
+      Add("immo") ct = immoCast / land ex.immo = t + ct + R.IMMO_DUR Pass(ct)
+    elseif corr and ex.corr <= t then
+      Add("corr") ct = corrCast / land ex.corr = t + ct + corr[4] Pass(ct)
+    elseif siphon and ex.siphon <= t then
+      Add("siphon") ct = GCD / land ex.siphon = t + ct + R.SIPHON_DUR Pass(ct)
+    elseif tab == 2 and useImmo and ex.immo <= t then
+      Add("immo") ct = immoCast / land ex.immo = t + ct + R.IMMO_DUR Pass(ct)
+    elseif conf and t >= confReady and ex.immo > t then
+      Add("conf") confReady = t + R.CONFLAG_CD
+      keepAcc = keepAcc + (1 - keep) * land
+      if keepAcc >= 1 then keepAcc = keepAcc - 1 ex.immo = t end
+      Pass(GCD)
+    elseif burn and t >= burnReady then
+      Add("burn") burnReady = t + R.BURN_CD Pass(GCD)
+    elseif tab == 3 and useImmo and incin and ex.immo - t < incCast then
+      -- the destro list renews Immolate when less than Incinerate's cast is left
+      Add("immo") ct = immoCast / land ex.immo = t + ct + R.IMMO_DUR Pass(ct)
+    elseif trance then
+      trance = false Add("sbNF") Pass(GCD)
+    elseif wrack then
+      local due = math.huge
+      for _, e in ipairs({ ex.corr, (not doom and agony) and ex.bane or math.huge, siphon and ex.siphon or math.huge }) do due = math.min(due, e) end
+      local len = math.max(2, math.min(wrack.ticks, math.ceil(due - t)))
+      Add("wrack") Pass(len, true)
+    elseif incin then
+      ct = incCast
+      Add("inc") if ex.immo > t + ct then Add("incImmo") end
+      Pass(ct)
+    else
+      Add("sb") Pass(sbCast)
+    end
+  end
+  local pr = {}
+  for k, v in pairs(n) do pr[k] = v / SPAN end
+
+  -- Improved Shadow Bolt: a Shadow Bolt crit leaves +x% Shadow damage taken for 12 s; Shadow and
+  -- Flame: a Conflagrate hit +x% Shadow damage for 20 s, a Shadowburn hit +x% Fire damage. Their
+  -- time up: the chance that one of the casts in that window left it (1 − (1 − p)^casts)
+  local function Uptime(rate, chance, dur) return rate > 0 and 1 - (1 - math.min(1, chance)) ^ (rate * dur) or 0 end
+  local isb = tISB and (tISB.vals[1] or 0) / 100 or 0
+  local isbUp = isb > 0 and Uptime(pr.sb + pr.sbNF, land * math.min(critS, 100) / 100, tISB.vals[2] or 12) or 0
+  local safS = tSaF and conf and (tSaF.vals[1] or 0) / 100 or 0
+  local safF = tSaF and burn and (tSaF.vals[3] or 0) / 100 or 0
+  local safSUp = safS > 0 and Uptime(pr.conf, land, tSaF.vals[2] or 20) or 0
+  local safFUp = safF > 0 and Uptime(pr.burn, land, tSaF.vals[4] or 20) or 0
+  local sM = (1 + isb * isbUp) * (1 + safS * safSUp)
+  local fM = 1 + safF * safFUp
+
+  -- damage per cast (each) and the rotation's DPS; Wrack's row has the ticks it adds to the DoTs, as
+  -- WoWSims records them on it
+  local function Per(total, casts) return casts > 0 and total / casts or 0 end
+  local corrTicks = corr and corr[4] / R.CORR_TICK or 0
+  local each = {
+    sb = sbHit * sM,
+    corr = Per(pr.tCorr, pr.corr) * corrTick * sM,
+    agony = R.AGONY_DUR / R.AGONY_TICK * agonyTick * sM,
+    doom = doomHit * sM,
+    siphon = R.SIPHON_DUR / R.SIPHON_TICK * siphonTick * sM,
+    immo = (immoHit + Per(pr.tImmo, pr.immo) * immoTick) * fM,
+    wrack = Per(pr.tWrack * land * wrackTick + pr.xCorr * corrTick + pr.xAgony * agonyTick + pr.xSiphon * siphonTick, pr.wrack) * sM,
+    inc = Per(pr.inc * incHit + pr.incImmo * incHit * R.INCIN_IMMO, pr.inc) * fM,
+    conf = confHit * fM,
+    burn = burnHit * sM,
+  }
+  if pr.corr <= 0 then each.corr = corrTicks * corrTick * sM end
+  if pr.immo <= 0 then each.immo = (immoHit + R.IMMO_DUR / R.IMMO_TICK * immoTick) * fM end
+  if pr.wrack <= 0 and wrack then each.wrack = land * wrack.ticks * wrackTick * sM end
+  local plan = { sb = pr.sb + pr.sbNF, corr = pr.corr, agony = pr.agony, doom = pr.doom, siphon = pr.siphon, immo = pr.immo,
+    wrack = pr.wrack, inc = pr.inc, conf = pr.conf, burn = pr.burn }
+  local rotDps = 0
+  for k, r in pairs(plan) do rotDps = rotDps + r * (each[k] or 0) end
+
+  -- your fights at the same model: casts from the log, else the hits (a DoT's ticks / its ticks a cast)
+  local combat = ctx.combat
+  local secs = combat and combat.seconds or 0
+  local measured = secs > 0
+  local castN = combat and combat.casts or {}
+  local function Ab(name)
+    for _, a in ipairs(combat and combat.abilities or {}) do if a.name == name then return a end end
+    return nil
+  end
+  local function Rate(name, per)
+    if not measured then return 0 end
+    local c = castN[name]
+    if c and c > 0 then return c / secs end
+    local a = Ab(name) or Ab(name .. " (dot)")
+    return a and a.n / math.max(1, per or 1) / secs or 0
+  end
+  local own = { ["Shadow Bolt"] = true, ["Corruption (dot)"] = true, ["Bane of Agony (dot)"] = true, ["Bane of Doom (dot)"] = true,
+    ["Siphon Life (dot)"] = true, Immolate = true, ["Immolate (dot)"] = true, Wrack = true, ["Wrack (dot)"] = true, Incinerate = true,
+    Conflagrate = true, Shadowburn = true }
+  local off, proc = 0, 0
+  if measured then
+    local Wl = WA.Warlock
+    for _, a in ipairs(combat.abilities or {}) do
+      if not own[a.name] then
+        if Wl and Wl.Kind(a.name) == "pet" then proc = proc + (a.dmg or 0) else off = off + (a.dmg or 0) end
+      end
+    end
+    off, proc = off / secs, proc / secs
+  end
+  local dps = rotDps + proc
+  local nowR, now
+  if measured then
+    nowR = { sb = Rate("Shadow Bolt"), corr = corr and Rate("Corruption", corrTicks) or nil, agony = agony and Rate("Bane of Agony", R.AGONY_DUR / R.AGONY_TICK) or nil,
+      doom = doom and Rate("Bane of Doom") or nil, siphon = siphon and Rate("Siphon Life", R.SIPHON_DUR / R.SIPHON_TICK) or nil,
+      immo = useImmo and Rate("Immolate") or nil, wrack = wrack and Rate("Wrack", wrack.ticks) or nil, inc = incin and Rate("Incinerate") or nil,
+      conf = conf and Rate("Conflagrate") or nil, burn = burn and Rate("Shadowburn") or nil }
+    now = proc + off
+    for k, r in pairs(nowR) do now = now + r * (each[k] or 0) end
+  end
+  local fights = measured and math.max(1, combat.fights or 1) or nil
+  local function PerMin(x) return F1(x * 60) .. L"/min" end
+  local function Used(name) return fights and (F1((castN[name] or 0) / fights) .. L" per fight") or nil end
+
+  -- per ability
+  local rows = {}
+  local function Row(key, name, when, from)
+    local p0, nr = plan[key] or 0, nowR and nowR[key] or nil
+    if p0 <= 0 and not (nr and nr > 0) then return end
+    rows[#rows + 1] = { name = name, plan = p0 > 0 and (when):format(PerMin(p0)) or L"not suggested",
+      measured = nr and PerMin(nr) or nil, diff = nr and (p0 - nr) * (each[key] or 0) or nil,
+      from = from .. (L". %s damage per cast"):format(F1(each[key] or 0)) }
+  end
+  local outS = (L"%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(math.min(critS, 100)), F1(cmD))
+  local outF = (L"%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(math.min(critF, 100)), F1(cmD))
+  local dotOut = (L"%d%% land, its ticks crit %d%% (a crit does %s×)"):format(Round(land * 100), Round(math.min(critS, 100)), F1(cmP))
+  local function BookTag(has) return has and L", a book" or "" end
+  if doom then
+    Row("doom", "Bane of Doom", L"%s, whenever it is ready",
+      (L"%s%d (from level %d): one tick of %d + 400%% of spell power after %d s, %d s cooldown, instant; only one Bane on a target; %s"):format(
+        WH, R.DOOM.id, R.DOOM.level, R.DOOM.base, R.DOOM.dur, R.DOOM.cd, dotOut))
+  end
+  if agony and not doom then
+    Row("agony", "Bane of Agony", L"%s, whenever it is not on the target",
+      (L"%s%d (from level %d): %d ticks over %d s of %d (half, full, one and a half by thirds) + 13.3%% of spell power, instant; %s"):format(
+        WH, agony[2], agony[1], R.AGONY_DUR / R.AGONY_TICK, R.AGONY_DUR, agony[3], dotOut))
+  end
+  if useImmo then
+    Row("immo", "Immolate", conf and L"%s, when it is not on the target or before it runs out" or L"%s, whenever it is not on the target",
+      (L"%s%d (from level %d%s): a hit of %s + 20%% of spell power, then %d ticks of %d + 13%% of spell power over %d s; a %s s cast; %s%s"):format(
+        WH, useImmo[2], useImmo[1], BookTag(immoBook), AmtText(useImmo, level), R.IMMO_DUR / R.IMMO_TICK, useImmo[6], R.IMMO_DUR, F1(immoCast), outF,
+        conf and (L"; Conflagrate consumes it %d%% of the time (Shadow and Flame)"):format(Round((1 - keep) * 100)) or ""))
+  end
+  if corr then
+    Row("corr", "Corruption", L"%s, whenever it is not on the target",
+      (L"%s%d (from level %d%s): %d ticks of %d + 20%% of spell power over %d s; %s%s; %s"):format(
+        WH, corr[2], corr[1], BookTag(corrBook), corrTicks, corr[3], corr[4], corrCast <= GCD and L"instant" or (L"a %s s cast"):format(F1(corrCast)),
+        tImpCorr and (L" (Improved Corruption rank %s)"):format(tImpCorr.rank) or "", dotOut))
+  end
+  if siphon then
+    Row("siphon", "Siphon Life", L"%s, whenever it is not on the target",
+      (L"%s%d (from level %d): %d ticks of %d + 5%% of spell power over %d s, instant; %s"):format(
+        WH, siphon[2], siphon[1], R.SIPHON_DUR / R.SIPHON_TICK, siphon[3], R.SIPHON_DUR, dotOut))
+  end
+  if conf then
+    Row("conf", "Conflagrate", L"%s, whenever it is ready and Immolate is on the target",
+      (L"%s%d (from level %d): %s + 42.9%% of spell power, instant, %d s cooldown%s; %s"):format(
+        WH, conf[2], conf[1], AmtText(conf, level), R.CONFLAG_CD, fb > 0 and (L", crit +%d%% (Fire and Brimstone)"):format(fb) or "", outF))
+  end
+  if burn then
+    Row("burn", "Shadowburn", L"%s, whenever it is ready",
+      (L"%s%d (from level %d): %s + 42.9%% of spell power, instant, %d s cooldown, a Soul Shard a cast; %s"):format(
+        WH, burn[2], burn[1], AmtText(burn, level), R.BURN_CD, outS))
+  end
+  if wrack then
+    Row("wrack", "Wrack", L"%s, when the DoTs are up",
+      (L"%s%d (from level %d): a 6 s channel, a tick a second of %s + 20%% of spell power%s; while it channels your DoTs on the target tick twice as fast (those ticks are counted here, as WoWSims records them); %s"):format(
+        WH, wrack[2], wrack[1], AmtText(wrack, level), soul > 0 and (L", +%d%% (Soul Siphon, %d DoTs)"):format(Round(soul * 100), dotsUp) or "", dotOut))
+  end
+  if incin then
+    Row("inc", "Incinerate", L"%s, otherwise",
+      (L"%s%d (from level %d): %s + 71.4%% of spell power, +25%% while Immolate burns on the target (%d%% of them here); a %s s cast; %s"):format(
+        WH, incin[2], incin[1], AmtText(incin, level), Round(Per(pr.incImmo, pr.inc) * 100), F1(incCast), outF))
+  end
+  Row("sb", "Shadow Bolt", (wrack or incin) and L"%s, on a Shadow Trance" or L"%s, otherwise",
+    (L"%s%d (from level %d%s): %s + %s of spell power; a %s s cast%s; %s"):format(
+      WH, sb[2], sb[1], BookTag(sbBook), AmtText(sb, level), F1(sb[7] * 100) .. "%", F1(sbCast),
+      tBane and (L" (Bane rank %s: −%s s)"):format(tBane.rank, F1(baneCut)) or "", outS))
+  if measured and off > 0.05 then
+    rows[#rows + 1] = { name = L"Other casts", plan = L"none on one target", measured = F1(off) .. L" DPS", diff = -off,
+      from = (L"spells off the WoWSims %s list and the wand, measured (several targets, running, mana): the suggestion gives their time to its own list"):format(listKey) }
+  end
+
+  -- cooldowns: what one use is worth (not in the DPS above)
+  local cooldowns = {}
+  if amp then
+    local gain = (tAmp.vals[1] or 0) / 100 * each.agony
+    cooldowns[#cooldowns + 1] = { name = "Amplify Curse", value = gain, plan = L"right before Bane of Agony, whenever it is ready" .. (L": +%d damage"):format(Round(gain)),
+      measured = Used("Amplify Curse"),
+      from = (L"%s%d: the next Bane of Agony +%d%% for its whole duration (%d damage a Bane here); 3 min cooldown"):format(
+        WH, R.AMPLIFY.id, tAmp.vals[1] or 0, Round(each.agony)) }
+  end
+
+  -- the order to press things in (the WoWSims Forever lists)
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  if doom then P("Bane of Doom", L"whenever it is ready (more than 60 s of the fight left)") end
+  if amp then P("Amplify Curse", L"right before Bane of Agony, whenever it is ready") end
+  if agony and not doom then P("Bane of Agony", L"when it is not on the target") end
+  if tab == 3 and useImmo then P("Immolate", L"when it is not on the target") end
+  if corr then P("Corruption", L"when it is not on the target") end
+  if siphon then P("Siphon Life", L"when it is not on the target") end
+  if tab == 2 and useImmo then P("Immolate", L"when it is not on the target") end
+  if conf then P("Conflagrate", L"whenever it is ready and Immolate is on the target") end
+  if burn then P("Shadowburn", L"whenever it is ready (a Soul Shard a cast)") end
+  if tab == 3 and incin and useImmo then P("Immolate", L"when less than Incinerate's cast is left on it") end
+  if tNight and (wrack or incin) then P("Shadow Bolt", L"on a Shadow Trance (Nightfall: instant)") end
+  P("Life Tap", L"below 30% mana (mana is not in the calculation)")
+  if wrack then P("Wrack", L"when the DoTs are up; stop it after 2 ticks once one runs out")
+  elseif incin then P("Incinerate", L"otherwise")
+  else P("Shadow Bolt", tNight and L"otherwise; at once on a Shadow Trance (Nightfall: instant)" or L"otherwise") end
+
+  -- the notes
+  notes[#notes + 1] = (L"How: the WoWSims %s list is played out for %d minutes on one target: the DoTs whenever they are not up, the global cooldown, the casts and the cooldowns; a missed DoT is cast again."):format(
+    ({ aff = "aff_wrack", demo = "demo_shadow_brand", destro = "destro" })[listKey], SPAN / 60)
+  notes[#notes + 1] = L"A calculation, not a mistake: the measured column is the average of your fights (several targets, running, mana and short fights are in it), the suggested one is the model's best order on one target."
+  notes[#notes + 1] = (L"Hit and crit from the warlock model: %d%% of spells land (%s%% miss with your %s%% hit); %s%% shadow crit%s, %s%% fire crit; a Destruction crit does %s× (Ruin), a DoT's %s× (Pandemic)."):format(
+    Round(land * 100), F1(p.spellMiss), F1(sh.spellHit or 0), F1(critS), (mal > 0 and not malOnSheet) and (L" (with Malevolence's +%d%%)"):format(mal) or "",
+    F1(critF), F1(cmD), F1(cmP))
+  if tNight then
+    notes[#notes + 1] = (L"Nightfall (rank %s): every Corruption and Wrack tick has a %s%% chance to give a Shadow Trance, an instant Shadow Bolt; in the calculation %s a minute."):format(
+      tNight.rank, F1(nfChance * 100), F1(pr.proc * 60))
+  end
+  if isbUp > 0 then notes[#notes + 1] = (L"Improved Shadow Bolt: +%d%% Shadow damage taken %d%% of the time (a Shadow Bolt crit in the last %d s)."):format(Round(isb * 100), Round(isbUp * 100), tISB.vals[2] or 12) end
+  if safSUp > 0 or safFUp > 0 then
+    notes[#notes + 1] = (L"Shadow and Flame: +%d%% Shadow damage %d%% of the time (Conflagrate), +%d%% Fire damage %d%% of the time (Shadowburn)."):format(
+      Round(safS * 100), Round(safSUp * 100), Round(safF * 100), Round(safFUp * 100))
+  end
+  if tab == 1 and not wrack then
+    notes[#notes + 1] = level < R.WRACK[1] and L"Wrack needs level 40: until then Shadow Bolt fills the time between the DoTs (the WoWSims sm_ruin list)."
+      or L"Without the Wrack talent Shadow Bolt fills the time between the DoTs (the WoWSims sm_ruin list)."
+  end
+  if tab == 1 and level >= R.DOOM.level then notes[#notes + 1] = L"The aff_wrack list casts Bane of Doom only on several targets: on one it keeps Bane of Agony up." end
+  if tab == 3 and not incin then notes[#notes + 1] = L"Without the Incinerate talent Shadow Bolt is the filler." end
+  if tab == 2 then notes[#notes + 1] = L"The demo_shadow_brand list casts Searing Pain to keep Demonic Brand on the target for the demon; that is the demon's damage, so it is not modelled here." end
+  if burn then notes[#notes + 1] = L"Shadowburn takes a Soul Shard a cast: without shards it waits; the calculation casts it on its cooldown, as the WoWSims list does with its shards." end
+  notes[#notes + 1] = L"The demon is not in the suggested DPS: with fights its damage is in both columns."
+  local function BookNote(name, book, has)
+    if level < book[1] then return end
+    notes[#notes + 1] = has and (L"%s's top rank (%s%d) is from a book: it counts because your spellbook has it."):format(name, WH, book[2])
+      or (L"%s's top rank (%s%d) is from a book: it counts once your spellbook has it."):format(name, WH, book[2])
+  end
+  BookNote("Shadow Bolt", R.SHADOW_BOLT_BOOK, sbBook)
+  if corr then BookNote("Corruption", R.CORRUPTION_BOOK, corrBook) end
+  if useImmo then BookNote("Immolate", R.IMMOLATE_BOOK, immoBook) end
+  notes[#notes + 1] = L"The calculation does not count mana: Life Tap refills it, its time is not in the plan."
+  notes[#notes + 1] = L"Not in the DPS above from the WoWSims list: your assigned curse (Curse of the Elements, Recklessness), trinkets and potions, Death Coil and Searing Pain at the end of the fight, and the area part (Hellfire, Bane of Havoc)."
+  notes[#notes + 1] = (L"Order: the WoWSims Forever %s list (%s)."):format(({ aff = "aff_wrack", demo = "demo_shadow_brand", destro = "destro" })[listKey], R.WARLOCK_APL[listKey])
+
+  local parts = {}
+  if doom then parts[#parts + 1] = "Bane of Doom" elseif agony then parts[#parts + 1] = "Bane of Agony" end
+  if corr then parts[#parts + 1] = "Corruption" end
+  if siphon then parts[#parts + 1] = "Siphon Life" end
+  if useImmo then parts[#parts + 1] = "Immolate" end
+  if conf then parts[#parts + 1] = L"Conflagrate on cooldown" end
+  if burn then parts[#parts + 1] = L"Shadowburn on cooldown" end
+  parts[#parts + 1] = wrack and L"Wrack between them" or (incin and L"Incinerate between them" or L"Shadow Bolt between them")
+  local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
+
+  -- pro tips
+  local dotShare = rotDps > 0 and (plan.corr * each.corr + plan.agony * each.agony + plan.doom * each.doom + plan.siphon * each.siphon
+    + plan.immo * each.immo) / rotDps or 0
+  tips[#tips + 1] = { title = L"DoTs first",
+    text = (L"%s%% of the suggested damage is your DoTs and their hits: renew each one as soon as it runs out, before any filler."):format(Round(dotShare * 100)) }
+  if wrack then
+    tips[#tips + 1] = { title = L"Wrack with every DoT up",
+      text = (L"While Wrack channels your Corruption, Siphon Life and Bane of Agony tick twice as fast: a Wrack does %d with them here. Start it only when they are all on the target; stop it after 2 ticks if one runs out."):format(Round(each.wrack)) }
+  end
+  if tNight then
+    tips[#tips + 1] = { title = L"Shadow Trance: an instant Shadow Bolt",
+      text = (L"Nightfall gives a Shadow Trance about %s times a minute: cast the instant Shadow Bolt (%d damage) before the next filler."):format(F1(pr.proc * 60), Round(each.sb)) }
+  end
+  if doom then
+    tips[#tips + 1] = { title = L"Bane of Doom over Bane of Agony",
+      text = (L"Only one Bane fits on a target: Bane of Doom does %d after 60 s and is ready again by then, so the %s list keeps it up instead of Bane of Agony."):format(Round(each.doom), listKey) }
+  end
+  if conf then
+    tips[#tips + 1] = { title = L"Conflagrate on cooldown",
+      text = (L"%d damage every %d s; it needs your Immolate%s."):format(Round(each.conf), R.CONFLAG_CD,
+        keep >= 1 and L", and Shadow and Flame keeps the Immolate burning" or L" and consumes it: cast Immolate again right after") }
+  end
+  if burn then
+    tips[#tips + 1] = { level = "warn", title = L"Shadowburn needs Soul Shards",
+      text = (L"Every Shadowburn (%d damage) takes a Soul Shard: carry them into the fight (Drain Soul on a dying target makes one)."):format(Round(each.burn)) }
+  end
+  if incin and useImmo then
+    tips[#tips + 1] = { title = L"Incinerate after Immolate",
+      text = (L"Incinerate does +25%% while Immolate burns on the target: %d with it. Renew Immolate when less than Incinerate's cast is left on it."):format(Round(incHit * (1 + R.INCIN_IMMO) * fM)) }
+  end
+  if not wrack and not incin then
+    tips[#tips + 1] = { title = L"Shadow Bolt between the DoTs",
+      text = (L"Shadow Bolt (%d damage, a %s s cast) fills every gap; with the Bane talent its cast is shorter."):format(Round(each.sb), F1(sbCast)) }
+  end
+  tips[#tips + 1] = { title = L"Life Tap instead of drinking",
+    text = L"Life Tap turns health into mana in a global cooldown: the WoWSims lists cast it below 30% mana, and with nothing else to do." }
+
+  return { spec = specName, dps = dps, now = now, fightSecs = fights and secs / fights or nil, priority = priority, tips = tips, rows = rows,
+    cooldowns = cooldowns, notes = notes, summary = summary, plan = plan, raw = pr, each = each, rotDps = rotDps, other = proc, off = off,
+    nowRates = nowR, land = land, critS = critS, critF = critF, sbCast = sbCast, corrCast = corrCast, list = listKey }
+end
+
 -- The rotations' spells by name: { a spell id (the first rank), its icon } from Wowhead Forever
 -- (nether.wowhead.com/forever/tooltip/spell/<id>, read 2026-11-29: the name and the icon). The
 -- icon draws the chain on the Combat page, the id gives the game's own tooltip.
@@ -2768,6 +3238,18 @@ R.SPELL = {
   ["Summon Hawk"] = { 1293241, "ability_hunter_animalhandler" },
   ["Hunter's Mark"] = { 1130, "ability_hunter_snipershot" },
   ["Rapid Fire"] = { 3045, "ability_hunter_runningshot" },
+  ["Shadow Bolt"] = { 686, "spell_shadow_shadowbolt" },
+  ["Corruption"] = { 172, "spell_shadow_abominationexplosion" },
+  ["Bane of Agony"] = { 980, "spell_shadow_curseofsargeras" },
+  ["Bane of Doom"] = { 603, "spell_shadow_auraofdarkness" },
+  ["Siphon Life"] = { 18265, "spell_shadow_requiem" },
+  ["Immolate"] = { 348, "spell_fire_immolation" },
+  ["Wrack"] = { 1316697, "ability_deathknight_hemorrhagicfever" },
+  ["Incinerate"] = { 412758, "spell_fire_burnout" },
+  ["Conflagrate"] = { 1293817, "spell_fire_fireball" },
+  ["Shadowburn"] = { 17877, "spell_shadow_scourgebuild" },
+  ["Amplify Curse"] = { 18288, "spell_shadow_contagion" },
+  ["Life Tap"] = { 1454, "spell_shadow_burningspirit" },
 }
 
 -- A priority entry's spells: "Presence of Mind, Arcane Power" is two, each with its id and icon.
@@ -2807,7 +3289,9 @@ R.SPECS = { ROGUE = { [1] = function(ctx) return RogueRotation(ctx, 1) end, [2] 
   WARRIOR = { [1] = function(ctx) return WarriorRotation(ctx, 1) end, [2] = function(ctx) return WarriorRotation(ctx, 2) end },
   MAGE = { [1] = ArcaneMage, [2] = FireMage, [3] = FrostMage },
   HUNTER = { [1] = function(ctx) return HunterRotation(ctx, 1) end, [2] = function(ctx) return HunterRotation(ctx, 2) end,
-    [3] = function(ctx) return HunterRotation(ctx, 3) end } }
+    [3] = function(ctx) return HunterRotation(ctx, 3) end },
+  WARLOCK = { [1] = function(ctx) return WarlockRotation(ctx, 1) end, [2] = function(ctx) return WarlockRotation(ctx, 2) end,
+    [3] = function(ctx) return WarlockRotation(ctx, 3) end } }
 
 -- The rotation for the context's class and spec; nil and why when there is none (yet).
 function R.Build(ctx)

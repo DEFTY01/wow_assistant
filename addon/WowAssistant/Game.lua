@@ -835,6 +835,8 @@ function G.ModelInput()
     local ammoLink = GetInventoryItemLink("player", INVSLOT_AMMO or 0)
     input.ammoDps = AmmoDps(ammoLink) or 0
     input.ammoId = ammoLink and tonumber(ammoLink:match("item:(%d+)")) or nil
+    -- the spellbook's ids tell a book's rank (Serpent Sting rank 9, Rotation.lua)
+    input.knownIds = KnownSpellIds()
     local known = KnownSpells()
     if known then
       input.known = { ["Aimed Shot"] = known["Aimed Shot"] or nil, ["Arcane Shot"] = known["Arcane Shot"] or false,
@@ -875,6 +877,8 @@ function G.ModelInput()
     -- fire (school 3) beside it: Malevolence is shadow crit, so the gap tells whether the sheet has it
     input.spellCritFire = Read("scrit3", GetSpellCritChance, 3)
     input.spellHit = Read("shit", GetSpellHitModifier) or 0
+    -- the spellbook's ids tell a book's rank (Shadow Bolt, Corruption, Immolate; Rotation.lua)
+    input.knownIds = KnownSpellIds()
   elseif input.class == "MAGE" then
     local _, int = Read("stat4", UnitStat, "player", 4)
     input.int = int or 0
