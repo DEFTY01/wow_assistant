@@ -212,7 +212,16 @@ local function Me()
   local _, _, classId = UnitClass("player")
   return faction == "Alliance" and 1 or (faction == "Horde" and 2 or 0), raceId, classId
 end
--- A quest of LearnData: { id, name, side (1, 2, 3 both), level, race mask, class mask, starts at, zone }.
+-- Whether the client says you know a spell id. Only a yes counts: a no is not trusted (the
+-- Forever client does not answer it for every spell, see G.WeaponSkills).
+local function ClientKnows(id)
+  local isSpell = IsPlayerSpell or IsSpellKnown
+  if not isSpell or not id then return false end
+  local ok, v = pcall(isSpell, id)
+  return ok and v and true or false
+end
+-- A quest of LearnData: { id, name, side (1, 2, 3 both), level, race mask, class mask, starts at,
+-- zone, kind, need = { { "item" | "npc" | "object", id, name, count, mobs, their zone } } }.
 function G.QuestFits(q, side, raceId, classId)
   if (q[3] == 1 or q[3] == 2) and side ~= 0 and q[3] ~= side then return false end
   return HasBit(q[5], raceId) and HasBit(q[6], classId)
@@ -222,41 +231,105 @@ local function QuestWhere(q)
   return (L"Quest: %s"):format(q[2]) .. (((q[4] or 0) > 0) and (L" (from level %d)"):format(q[4]) or "")
     .. (at and (L" · starts at " .. at) or "")
 end
--- An item that teaches: who sells it on your side, the quests that give it, whether it drops.
--- nil when Wowhead Forever names no way to get it.
-local function ItemWhere(it, side, raceId, classId)
-  local parts = {}
+-- What a quest asks for (Wowhead Forever's quest page): each item with how many you have (bags and
+-- bank) and its price (G.Book: a vendor's, else the auction house's from your scans), the mobs it
+-- drops from; the mobs to kill and the objects to use. cost: the copper of the items you miss;
+-- unpriced: an item you miss has no price.
+local function QuestNeeds(q, ctx)
+  local needs, cost, unpriced = {}, 0, false
+  for _, n in ipairs(q.need or {}) do
+    local e = { kind = n[1], id = n[2], name = n[3] or "?", qty = n[4] or 1, mobs = n[5] or "", zone = n[6] or "" }
+    if e.kind == "item" and e.id then
+      e.have = math.min(ctx.owned[e.id] or 0, e.qty)
+      local p = ctx.book.unit(e.id)
+      if p then
+        e.price, e.source = p.price, p.source
+        cost = cost + (e.qty - e.have) * p.price
+      elseif e.qty > e.have then unpriced = true end
+    end
+    needs[#needs + 1] = e
+  end
+  return needs, cost, unpriced
+end
+-- An item that teaches: who sells it on your side, the quests that give it, whether it drops; the
+-- price is the cheapest of the vendors on your side and the auction house (your scans). nil when
+-- Wowhead Forever names no way to get it.
+local function ItemWay(it, side, raceId, classId, ctx)
+  local parts, vendorCost = {}, nil
   for _, v in ipairs(it.vendors or {}) do
     if side == 0 or (side == 1 and v[3]) or (side == 2 and v[4]) then
-      parts[#parts + 1] = L"sold by " .. v[1] .. (((v[2] or "") ~= "") and (", " .. v[2]) or "")
-      if #parts == 2 then break end
+      if #parts < 2 then parts[#parts + 1] = L"sold by " .. v[1] .. (((v[2] or "") ~= "") and (", " .. v[2]) or "") end
+      if (v[5] or 0) > 0 and (not vendorCost or v[5] < vendorCost) then vendorCost = v[5] end
     end
   end
+  local questNeeds
   for _, q in ipairs(it.quests or {}) do
-    if G.QuestFits(q, side, raceId, classId) then parts[#parts + 1] = QuestWhere(q) break end
+    if G.QuestFits(q, side, raceId, classId) then
+      parts[#parts + 1] = QuestWhere(q)
+      questNeeds = q
+      break
+    end
   end
-  if it.drop then parts[#parts + 1] = L"drops from mobs" end
+  if it.drop then parts[#parts + 1] = L"drops from mobs" .. (((it.dropFrom or "") ~= "") and (": " .. it.dropFrom) or "") end
+  local p = ctx.book.unit(it.id)
+  local ah = p and p.source == "AH" and p.price or nil
+  if ah then parts[#parts + 1] = L"on the auction house" end
   if #parts == 0 then return nil end
-  return (L"Item: %s"):format(it.name) .. " · " .. table.concat(parts, " · ")
+  local have = math.min(ctx.owned[it.id] or 0, 1)
+  local price, source = vendorCost, vendorCost and "vendor" or nil
+  if ah and (not price or ah < price) then price, source = ah, "AH" end
+  local needs = { { kind = "item", id = it.id, name = it.name, qty = 1, have = have, price = price, source = source, mobs = "", zone = "" } }
+  local cost, unpriced = 0, false
+  if have == 0 then
+    if price then cost = price
+    elseif questNeeds then
+      -- no vendor or auction for the book: what its quest asks for
+      local qn, qc, qu = QuestNeeds(questNeeds, ctx)
+      for _, e in ipairs(qn) do needs[#needs + 1] = e end
+      cost, unpriced = qc, qu
+    else unpriced = true end
+  end
+  return { text = (L"Item: %s"):format(it.name) .. " · " .. table.concat(parts, " · "), how = "item",
+    needs = needs, cost = cost, unpriced = unpriced }
 end
 -- The ways to learn one LearnData spell that fit you: quests first, else the items.
-local function Ways(x, side, raceId, classId)
-  local ways, how = {}, nil
+-- { { text, how = "quest" | "item", needs, cost, unpriced } }
+local function Ways(x, side, raceId, classId, ctx)
+  local ways = {}
   for _, q in ipairs(x.quests or {}) do
-    if G.QuestFits(q, side, raceId, classId) then ways[#ways + 1] = QuestWhere(q) how = "quest" end
+    if G.QuestFits(q, side, raceId, classId) then
+      local needs, cost, unpriced = QuestNeeds(q, ctx)
+      ways[#ways + 1] = { text = QuestWhere(q), how = "quest", needs = needs, cost = cost, unpriced = unpriced }
+    end
   end
   if #ways == 0 then
     for _, it in ipairs(x.items or {}) do
-      local w = ItemWhere(it, side, raceId, classId)
-      if w then ways[#ways + 1] = w how = "item" end
+      local w = ItemWay(it, side, raceId, classId, ctx)
+      if w then ways[#ways + 1] = w end
     end
   end
-  return ways, how
+  return ways
 end
+local function Texts(ways)
+  local t = {}
+  for _, w in ipairs(ways) do t[#t + 1] = w.text end
+  return table.concat(t, "\n")
+end
+-- A row's how, where, what it needs and costs: from its first way.
+local function Fill(row, ways)
+  local w = ways[1]
+  row.how, row.where, row.tip = w and w.how or "?", w and w.text or "?", Texts(ways)
+  row.needs = w and w.needs or {}
+  row.cost = w and (w.cost > 0 or not w.unpriced) and w.cost or nil
+  row.unpriced = w and w.unpriced or false
+  return row
+end
+local function Ctx() return { owned = G.Owned(), book = G.Book() } end
 
 -- Your class's spells that a quest or an item teaches and you do not know yet (a higher rank
--- counts as known), with where: only the quests your side, race and class can take.
--- { { name, rank, level, how = "quest" | "item", where, tip } } by level.
+-- counts as known, and so does a spell the client says you know), with where: only the quests
+-- your side, race and class can take, what they ask for and what that costs.
+-- { { name, rank, level, how = "quest" | "item", where, tip, needs, cost, unpriced } } by level.
 function G.ClassLearnRows()
   local learn = G.ClassLearn()
   if not learn then return {} end
@@ -265,80 +338,129 @@ function G.ClassLearnRows()
   for _, sp in ipairs(WA.char and WA.char.spells or {}) do
     if sp.name then best[sp.name] = math.max(best[sp.name] or -1, tonumber((sp.rank or ""):match("(%d+)")) or 0) end
   end
+  local ctx = Ctx()
   local rows = {}
   for _, x in ipairs(learn.spells or {}) do
     local want = tonumber((x.rank or ""):match("^Rank (%d+)$"))
-    local known = best[x.name] ~= nil and (not want or best[x.name] >= want)
+    local known = (best[x.name] ~= nil and (not want or best[x.name] >= want)) or ClientKnows(x.id)
     if not known then
-      local ways, how = Ways(x, side, raceId, classId)
-      if #ways > 0 then
-        rows[#rows + 1] = { name = x.name, rank = x.rank or "", level = x.level or 0, how = how, where = ways[1],
-          tip = table.concat(ways, "\n") }
-      end
+      local ways = Ways(x, side, raceId, classId, ctx)
+      if #ways > 0 then rows[#rows + 1] = Fill({ name = x.name, rank = x.rank or "", level = x.level or 0 }, ways) end
     end
   end
   M.Stable(rows, function(a, b) return a.level < b.level end)
   return rows
 end
 
--- Your professions' ranks and the spells a quest or an item teaches in them (specializations,
--- recipes), with where. A profession is yours when the client lists its skill line; all: every
--- profession of LearnData, yours first.
--- { { name, skill, cap, mine, ranks = { { rank, level, cap, how = "trainer" | "quest" | "item", where, tip,
---       state = "have" | "next" | "later" | "?" } },
---     spells = { { name, skill, level, how, where, tip, known } } } }
-function G.ProfLearn(all)
-  local data = WowAssistantLearn and WowAssistantLearn.professions
-  if not data then return {} end
-  local side, raceId, classId = Me()
+-- Your professions from the client: the skill line API where the client has it, else the
+-- profession API (the Forever client has no skill lines) with the profession's spells in the
+-- spellbook (their subtext names the rank, "Expert"). { [name] = { skill, cap, skillLine, ranks } },
+-- also by skill line id.
+function G.MyProfessions()
   local mine = {}
   if GetNumSkillLines then
     for i = 1, GetNumSkillLines() do
       local name, isHeader, _, rank, _, _, maxRank = GetSkillLineInfo(i)
-      if name and not isHeader then mine[name] = { skill = rank or 0, cap = maxRank or 0 } end
+      if name and not isHeader then mine[name] = { skill = rank or 0, cap = maxRank or 0, ranks = {} } end
     end
   end
-  -- the profession trainer lists each rank as "<Rank> <Profession>" and marks the learned ones
-  local byName = {}
-  for _, t in pairs(WA.char and WA.char.trainer or {}) do
-    if t.tradeskill and t.name then byName[t.name] = t.state end
+  if GetProfessions and GetProfessionInfo then
+    local slots = { GetProfessions() }
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
+    for i = 1, 10 do
+      local index = slots[i]
+      local name, _, rank, maxRank, numSpells, offset, skillLine
+      if index then name, _, rank, maxRank, numSpells, offset, skillLine = GetProfessionInfo(index) end
+      if name and not mine[name] then
+        local e = { skill = rank or 0, cap = maxRank or 0, skillLine = skillLine, ranks = {} }
+        for k = 1, numSpells or 0 do
+          local sub
+          if C_SpellBook and C_SpellBook.GetSpellBookItemInfo then
+            local ok, info = pcall(C_SpellBook.GetSpellBookItemInfo, (offset or 0) + k, bank)
+            sub = ok and info and info.subName
+          elseif GetSpellBookItemName then
+            local ok, _, s = pcall(GetSpellBookItemName, (offset or 0) + k, BOOKTYPE_PROFESSION or "professions")
+            sub = ok and s
+          end
+          if sub and sub ~= "" then e.ranks[sub] = true end
+        end
+        mine[name] = e
+        if skillLine then mine[skillLine] = e end
+      end
+    end
   end
+  return mine
+end
+-- The profession trainer names a rank "<Rank> <Profession>"; on Forever also "Apprentice
+-- Blacksmith", "Apprentice Engineer": the same word stem.
+local function SameProf(word, prof)
+  if word == prof then return true end
+  local n = 0
+  while n < #word and n < #prof and word:byte(n + 1) == prof:byte(n + 1) do n = n + 1 end
+  return n >= 3 and n >= math.min(#word, #prof) - 3
+end
+
+-- Your professions' ranks and the spells a quest or an item teaches in them (specializations,
+-- recipes), with where, what the quest asks for and what it costs. Your professions, skill and
+-- cap come from the client (G.MyProfessions); all: every profession of LearnData, yours first.
+-- { { name, skill, cap, mine, ranks = { { rank, level, cap, how = "trainer" | "quest" | "item" | "?",
+--       where, tip, needs, cost, unpriced, state = "have" | "next" | "later" | "?" } },
+--     spells = { { name, skill, level, how, where, tip, needs, cost, unpriced, known } } } }
+function G.ProfLearn(all)
+  local data = WowAssistantLearn and WowAssistantLearn.professions
+  if not data then return {} end
+  local side, raceId, classId = Me()
+  local mine = G.MyProfessions()
+  local trainer = {}
+  for _, t in pairs(WA.char and WA.char.trainer or {}) do
+    if t.tradeskill and t.name then trainer[#trainer + 1] = t end
+  end
+  local ctx = Ctx()
   local out = {}
   for _, p in ipairs(data) do
-    local have = mine[p.name]
+    local have = mine[p.name] or mine[p.skill]
     if have or all then
-      local known = have and WA.charDB and WA.charDB.known and WA.charDB.known[p.skill] or {}
+      -- the trainer window's rows of this profession: rank -> state ("used" learned)
+      local byRank = {}
+      for _, t in ipairs(trainer) do
+        local rank, rest = t.name:match("^(%S+) (.+)$")
+        if rank and SameProf(rest, p.name) then byRank[rank] = t.state end
+      end
+      local known = WA.charDB and WA.charDB.known and WA.charDB.known[p.skill] or {}
       local e = { name = p.name, skillLine = p.skill, skill = have and have.skill or 0, cap = have and have.cap or 0,
         mine = have ~= nil, ranks = {}, spells = {} }
       -- the rank you have: the first comes with the profession; a higher one when the trainer marks
-      -- it learned (client) or your skill cap reaches its cap (Wowhead Forever)
+      -- it learned, the spellbook names it, the client knows its spell, or your skill cap (client)
+      -- reaches its cap (Wowhead Forever)
       local haveI = have and 1 or 0
       for i, r in ipairs(p.ranks or {}) do
-        local t = byName[r.rank .. " " .. p.name]
-        if have and (t == "used" or (t == nil and (r.cap or 0) > 0 and have.cap >= r.cap)) then haveI = i end
+        local t = byRank[r.rank]
+        if have and (t == "used" or have.ranks[r.rank] or ClientKnows(r.id)
+          or (t == nil and (r.cap or 0) > 0 and have.cap >= r.cap)) then haveI = i end
       end
       local prev
       for i, r in ipairs(p.ranks or {}) do
-        local ways, how = Ways(r, side, raceId, classId)
-        if #ways == 0 and r.trainer then ways, how = { L"at the trainer" }, "trainer" end
+        local ways = Ways(r, side, raceId, classId, ctx)
+        if #ways == 0 and r.trainer then ways = { { text = L"at the trainer", how = "trainer", needs = {}, cost = 0 } } end
         local state
         if i <= haveI then state = "have"
         elseif i == haveI + 1 then
           -- not learned yet: you do not have the profession, the trainer offers it, or your cap is below it
-          local t = byName[r.rank .. " " .. p.name]
+          local t = byRank[r.rank]
           local notYet = not have or (t ~= nil and t ~= "used") or ((r.cap or 0) > 0 and have.cap < r.cap)
           state = notYet and "next" or "?"
         else state = prev == "?" and "?" or "later" end
         prev = state
-        -- no trainer, quest or item in the data: not guessed
-        e.ranks[#e.ranks + 1] = { rank = r.rank, level = r.level or 0, cap = r.cap or 0, how = how or "?",
-          where = ways[1] or "?", tip = table.concat(ways, "\n"), state = state }
+        -- no trainer, quest or item in the data: not guessed ("?")
+        local row = Fill({ rank = r.rank, level = r.level or 0, cap = r.cap or 0, state = state }, ways)
+        if row.how == "trainer" then row.cost = nil end
+        e.ranks[#e.ranks + 1] = row
       end
       for _, x in ipairs(p.spells or {}) do
-        local ways, how = Ways(x, side, raceId, classId)
+        local ways = Ways(x, side, raceId, classId, ctx)
         if #ways > 0 then
-          e.spells[#e.spells + 1] = { name = x.name, skill = x.skill or 0, level = x.level or 0, how = how, where = ways[1],
-            tip = table.concat(ways, "\n"), known = known[x.name] == true }
+          e.spells[#e.spells + 1] = Fill({ name = x.name, skill = x.skill or 0, level = x.level or 0,
+            known = known[x.name] == true or ClientKnows(x.id) }, ways)
         end
       end
       M.Stable(e.spells, function(a, b) return a.skill < b.skill end)

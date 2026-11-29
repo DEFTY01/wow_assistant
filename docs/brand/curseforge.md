@@ -58,7 +58,8 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
 ### Plan and gear
 - **Plan**: what to buy and what to do next, from your level, gold, skills and class.
 - **Only your class's spells**, and the ones a quest or an item teaches: which quest, where it
-  starts, or who sells the book, for your side and race only (Wowhead Forever).
+  starts, or who sells the book, for your side and race only (Wowhead Forever). What the quest asks
+  for, how many you have, and what the rest costs on the AH or at a merchant.
 - **Gear**: what is worth replacing and which dungeon or quest drops the upgrade, scored with your
   class's damage model. Only what your class may use, from dungeons meant for your level; a weapon
   type you have not learned yet comes with the weapon master who teaches it.
@@ -101,7 +102,8 @@ The lists show as many rows as fit the window, with a scroll bar.
 - The cheapest route to the next skill cap, with a shopping list.
 - Reads the recipes you know from the profession window.
 - **Where each rank is learned**: Apprentice to Artisan for every profession, with the quest or
-  the book when the trainer does not teach it, and where to get it.
+  the book when the trainer does not teach it, where to get it and what it costs. Your professions,
+  skill and rank are read from your character.
 - **On the AH**: what each of your crafts brings on the auction house after the 5% cut (or from a
   merchant, when that pays more), with the materials for one craft and the profit.
 - **Auction house prices in item tooltips**, and what one craft brings for an item you make

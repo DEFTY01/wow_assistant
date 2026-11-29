@@ -99,6 +99,23 @@ local function ScanSkills()
   char.skills = skills
 end
 
+-- Your professions as the client gives them (Game.lua G.MyProfessions: the skill line API, else the
+-- profession API): skill, cap and the ranks the spellbook names. Saved so the numbers can be checked.
+local function ScanProfessions()
+  local G = WA.Game
+  if not (G and G.MyProfessions) then return end
+  local list = {}
+  for name, p in pairs(G.MyProfessions()) do
+    if type(name) == "string" then
+      local ranks = {}
+      for r in pairs(p.ranks or {}) do ranks[#ranks + 1] = r end
+      table.sort(ranks)
+      list[name] = { skill = p.skill, cap = p.cap, skillLine = p.skillLine, ranks = ranks }
+    end
+  end
+  char.professions = list
+end
+
 local function ScanSpells()
   local spells = {}
   if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines then
@@ -213,6 +230,7 @@ local function ScanApi()
     build = build,
     interface = interface,
     skillLines = GetNumSkillLines ~= nil,
+    professions = GetProfessions ~= nil and GetProfessionInfo ~= nil,
     spellTabs = GetNumSpellTabs ~= nil,
     cSpellBook = C_SpellBook ~= nil and C_SpellBook.GetNumSpellBookSkillLines ~= nil,
     trainer = GetNumTrainerServices ~= nil,
@@ -232,6 +250,7 @@ local function ScanAll()
   Safe("money", ScanMoney)
   Safe("inventory", ScanInventory)
   Safe("skills", ScanSkills)
+  Safe("professions", ScanProfessions)
   Safe("spells", ScanSpells)
   Safe("trainer", CleanTrainer)
   Safe("api", ScanApi)
@@ -1033,8 +1052,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
   elseif event == "SKILL_LINES_CHANGED" or event == "PLAYER_LEVEL_UP" then
     Safe("money", ScanMoney)
     Safe("skills", ScanSkills)
+    Safe("professions", ScanProfessions)
   elseif event == "SPELLS_CHANGED" then
     Safe("spells", ScanSpells)
+    Safe("professions", ScanProfessions)
     Safe("trainer", CleanTrainer)
   elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
     Safe("trainer", ScanTrainer)

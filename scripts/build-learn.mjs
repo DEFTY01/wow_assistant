@@ -3,15 +3,18 @@
 //
 //   - each class's spell names (the trainer list is judged by them: another class's list, or a pet
 //     trainer's, is not yours)
-//   - class spells a quest or an item teaches: the quests (side, races, start NPC and its zone)
-//     and the items (sold by whom and where, a quest reward, or a drop)
+//   - class spells a quest or an item teaches: the quests (side, races, start NPC, its zone and
+//     coordinates, and the objectives: items with their count and the mobs that drop them, mobs,
+//     objects) and the items (sold by whom, where and for how much, a quest reward, or a drop and
+//     the mobs it drops from)
 //   - each profession's ranks (Apprentice … Artisan) and the spells a quest teaches (a rank, a
 //     specialization, a recipe), with the same where
 //
 // The data comes from the Forever pages of wowhead.com (class and profession spell lists, spell,
-// quest, item and NPC pages), saved to data/wowhead/learn.json by hand from a browser: Wowhead
+// quest and item pages, the zone list), saved to data/wowhead/learn.json by hand from a browser: Wowhead
 // refuses scripted requests. That file and the output are generated Wowhead data and stay out of
-// the repo. Training costs are not taken: the trainer window gives the real ones.
+// the repo. Training costs are not taken: the trainer window gives the real ones. Item prices on
+// the auction house come from the player's scans in the game, not from here.
 //
 // In the game only the playing class's part is built (each class is a function), the rest is
 // dropped (Game.lua, G.ClassLearn).
@@ -53,19 +56,34 @@ function quest(q) {
   const page = d.quests?.[q.id] ?? {};
   const st = page.start;
   const who = st ? st.name : "";
-  const where = st && st.type === "npc" ? npcZone(st.id) : "";
+  // the quest page's map gives the start's zone and coordinates
+  const c = Array.isArray(page.coord) && page.coord.length === 2 ? ` (${Number(page.coord[0]).toFixed(1)}, ${Number(page.coord[1]).toFixed(1)})` : "";
+  const where = page.zone ? page.zone + c : (st && st.type === "npc" ? npcZone(st.id) : "");
   const kind = st ? st.type : "";
-  return `{ ${n(q.id)}, ${s(page.title || q.name)}, ${n(q.side)}, ${n(q.reqlevel || q.level)}, ${n(q.reqrace)}, ${n(q.reqclass)}, ${s(who)}, ${s(where)}, ${s(kind)} }`;
+  // what the quest asks for (its objectives): { kind, id, name, count, the mobs the item drops from, their zone }
+  const need = (page.need ?? []).slice(0, 8).map((x) =>
+    `{ ${s(x.type)}, ${n(x.id)}, ${s(x.name)}, ${n(x.qty || 1)}, ${s((x.mobs ?? []).slice(0, 3).join(", "))}, ${s(x.dropZone || "")} }`);
+  return `{ ${n(q.id)}, ${s(page.title || q.name)}, ${n(q.side)}, ${n(q.reqlevel || q.level)}, ${n(q.reqrace)}, ${n(q.reqclass)}, ${s(who)}, ${s(where)}, ${s(kind)}, need = { ${need.join(", ")} } }`;
 }
-// An item that teaches: { id, name, vendors = { { npc, zone, alliance ok, horde ok } }, quests, drop }
+// Wowhead's react pair [Alliance, Horde]: 1 friendly, 0 neutral, -1 hostile, null not there. No
+// pair at all: not known, both.
+const reacts = (r, i) => (!Array.isArray(r) || r.length === 0 ? true : r[i] === 1 || r[i] === 0);
+// An item that teaches: { id, name, vendors = { { npc, zone, alliance ok, horde ok, copper } }, quests,
+// drop, dropFrom (the mobs that drop it most) }
 function item(it) {
   const page = d.items?.[it.id] ?? {};
   const vendors = (page.soldBy ?? []).slice(0, 6).map((v) => {
     const r = v.react ?? [];
-    return `{ ${s(v.name)}, ${s(npcZone(v.id))}, ${r[0] === -1 ? "false" : "true"}, ${r[1] === -1 ? "false" : "true"} }`;
+    const zone = (v.location ?? []).map((z) => d.zones?.[z]).filter(Boolean).join(", ") || npcZone(v.id);
+    const cost = Array.isArray(v.cost) && Array.isArray(v.cost[0]) ? v.cost[0][0] : Array.isArray(v.cost) ? v.cost[0] : 0;
+    return `{ ${s(v.name)}, ${s(zone)}, ${reacts(r, 0)}, ${reacts(r, 1)}, ${n(cost)} }`;
   });
   const quests = (page.rewardFrom ?? []).map(quest);
-  return `{ id = ${n(it.id)}, name = ${s(page.title || it.name)}, vendors = { ${vendors.join(", ")} }, quests = { ${quests.join(", ")} }, drop = ${page.droppedBy > 0 ? "true" : "false"} }`;
+  const dropFrom = (page.dropTop ?? []).slice(0, 3).map((m) => {
+    const z = (m.location ?? []).map((x) => d.zones?.[x]).filter(Boolean)[0];
+    return z ? `${m.name} (${z})` : m.name;
+  }).join(", ");
+  return `{ id = ${n(it.id)}, name = ${s(page.title || it.name)}, vendors = { ${vendors.join(", ")} }, quests = { ${quests.join(", ")} }, drop = ${page.droppedBy > 0 ? "true" : "false"}, dropFrom = ${s(dropFrom)} }`;
 }
 // How a spell is learned outside the trainer, or nil when only a trainer teaches it.
 function learn(id) {
@@ -118,9 +136,14 @@ for (const [slug, [skill, name]] of Object.entries(PROFESSIONS)) {
     const l = learn(x.id);
     const sp = d.spells?.[x.id] ?? {};
     if (isRank) {
-      // the rank's skill cap, as the spell's Wowhead Forever text gives it ("… up to 150 …"); 0 when it does not
-      const cap = Number((String(sp.desc ?? "").match(/(?:up to|maximum(?: skill)?(?: of)?|max(?:imum)? skill(?: level)?(?: of)?|skill level(?: of)?)\s*(\d{2,3})\b/i) ?? [])[1] ?? 0);
-      ranks.push({ order: RANKS.indexOf(rank), text: `{ id = ${n(x.id)}, rank = ${s(rank)}, level = ${n(sp.reqlevel)}, cap = ${n(cap)}, trainer = ${(sp.npc ?? []).length > 0 ? "true" : "false"},` +
+      // the rank's skill cap, as the spell's Wowhead Forever text gives it ("… up to a maximum potential skill of 150"); 0 when it does not
+      const cap = Number((String(sp.desc ?? "").match(/(?:\bskill|\bup to)\s+(?:of\s+|level\s+(?:of\s+)?)?(\d{2,3})\b/i) ?? [])[1] ?? 0);
+      const capOk = cap >= 50 ? cap : 0;
+      const trainer = (sp.npc ?? []).length > 0;
+      // Forever lists each rank twice (the second, a custom id, with no source): the one with a
+      // way to learn it stays, else the lower id
+      const score = (l ? 2 : 0) + (trainer ? 1 : 0);
+      ranks.push({ order: RANKS.indexOf(rank), id: Number(x.id), score, text: `{ id = ${n(x.id)}, rank = ${s(rank)}, level = ${n(sp.reqlevel)}, cap = ${n(capOk)}, trainer = ${trainer ? "true" : "false"},` +
         ` quests = { ${(l?.quests ?? []).join(", ")} }, items = { ${(l?.items ?? []).join(", ")} } }` });
     } else if (l) {
       profSpells++;
@@ -128,9 +151,14 @@ for (const [slug, [skill, name]] of Object.entries(PROFESSIONS)) {
         ` trainer = ${l.trainer ? "true" : "false"}, quests = { ${l.quests.join(", ")} }, items = { ${l.items.join(", ")} } }`);
     }
   }
-  ranks.sort((a, b) => a.order - b.order);
+  const best = new Map();
+  for (const r of ranks) {
+    const b = best.get(r.order);
+    if (!b || r.score > b.score || (r.score === b.score && r.id < b.id)) best.set(r.order, r);
+  }
+  const oneEach = [...best.values()].sort((a, b) => a.order - b.order);
   lines.push(`    { skill = ${skill}, name = ${s(name)},`);
-  lines.push(`      ranks = { ${ranks.map((r) => r.text).join(",\n        ")} },`);
+  lines.push(`      ranks = { ${oneEach.map((r) => r.text).join(",\n        ")} },`);
   lines.push(`      spells = {${spells.length ? "\n        " + spells.join(",\n        ") + "\n      " : " "}},`);
   lines.push("    },");
 }

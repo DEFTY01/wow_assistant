@@ -1061,12 +1061,12 @@ function UI.pages.plan()
       local later = r.level > p.level
       rows[#rows + 1] = { cells = { Cell(later and Muted(r.level) or r.level, r.level),
         Cell(r.name .. ((r.rank or ""):match("^Rank") and Muted(" " .. r.rank) or ""), r.name),
-        r.how == "quest" and L"quest" or L"item", r.where }, tip = r.tip }
+        r.how == "quest" and L"quest" or L"item", UI.LearnCost(r), r.where }, tip = UI.LearnTip(r) }
     end
     out[#out + 1] = Section("plan.learn", L"Learn from quests and items", {
-      { p = L"Your class's spells that a quest or an item teaches, not the trainer (Wowhead Forever): only the quests your side and race can take.", muted = true },
-      { table = { id = "plan.learn", cols = { { L"Level", 50 }, { L"Ability", 170 }, { L"How", 60 }, { L"Where", 0, flex = true } },
-        rows = rows } } }, true, #rows)
+      { p = L"Your class's spells that a quest or an item teaches, not the trainer (Wowhead Forever): only the quests your side and race can take. Cost: what you still have to buy for it (vendor, or the auction house from your scans); hover a row for what the quest asks for.", muted = true },
+      { table = { id = "plan.learn", cols = { { L"Level", 50 }, { L"Ability", 170 }, { L"How", 60 }, { L"Cost", 80, "RIGHT" },
+        { L"Where", 0, flex = true } }, rows = rows } } }, true, #rows)
   end
   if #p.combat > 0 then
     local tips = {}
@@ -1122,7 +1122,7 @@ function UI.pages.plan()
   if p.profLearn and #p.profLearn > 0 then
     local rows = UI.ProfLearnRows(p.profLearn, true)
     out[#out + 1] = Section("plan.proflearn", L"Profession ranks: where to learn them", {
-      { p = L"Each rank of your professions and the spells a quest or an item teaches (Wowhead Forever), with where the quest starts or who sells the item. Your rank comes from the trainer window.", muted = true },
+      { p = L"Each rank of your professions and the spells a quest or an item teaches (Wowhead Forever), with where the quest starts or who sells the item. Your professions, skill and rank come from your character (its skill cap, the spellbook, the trainer window). Cost: what you still have to buy; hover a row for what the quest asks for.", muted = true },
       UI.ProfLearnTable("plan.proflearn", rows) }, false, #rows)
   end
   if #p.consumables > 0 then
@@ -2256,6 +2256,45 @@ end
 -- How each rank of a profession and the spells a quest or an item teaches in it are learned
 -- (Game.lua G.ProfLearn): your rank marked, where the quest starts or who sells the item for the
 -- rest. soon: only the spells you do not know up to 75 points above your skill cap.
+-- What a quest or a book asks for, one line each (Game.lua QuestNeeds): how many, how many you
+-- have, the price each (a vendor's, or the auction house's from your scans), the mobs it drops from.
+function UI.NeedLines(needs)
+  local out = {}
+  for _, n in ipairs(needs or {}) do
+    local count = (n.qty or 1) > 1 and (n.qty .. "× ") or ""
+    local s
+    if n.kind == "item" then
+      s = count .. n.name
+      if (n.have or 0) > 0 then s = s .. Muted((L" (you have %d)"):format(n.have)) end
+      if n.price then
+        s = s .. " · " .. (n.source == "vendor" and L"vendor" or L"AH") .. " " .. Money(n.price) .. ((n.qty or 1) > 1 and L" each" or "")
+      elseif (n.have or 0) < (n.qty or 1) then
+        s = s .. " · " .. Muted(L"no price yet (scan the auction house)")
+      end
+      if (n.mobs or "") ~= "" then s = s .. " · " .. L"drops from " .. n.mobs .. (((n.zone or "") ~= "") and (" (" .. n.zone .. ")") or "") end
+    else
+      -- a mob or an object: Wowhead's objective as it stands ("Big Will", "Injured Deathguard healed")
+      s = count .. n.name
+    end
+    out[#out + 1] = s
+  end
+  return out
+end
+function UI.LearnTip(r)
+  local lines = UI.NeedLines(r.needs)
+  if #lines == 0 then return r.tip end
+  return (r.tip or "") .. "\n\n" .. L"Needs:" .. "\n" .. table.concat(lines, "\n")
+end
+-- What is left to buy for a row: the missing items at their price; "+?" when one has no price.
+function UI.LearnCost(r)
+  if r.cost and r.cost > 0 then return Cell(Money(r.cost) .. (r.unpriced and Muted(" +?") or ""), r.cost) end
+  if r.unpriced then return Cell("?", 0) end
+  local items = false
+  for _, n in ipairs(r.needs or {}) do if n.kind == "item" then items = true end end
+  if r.cost == 0 and items then return Cell(Color(HEX.good, L"you have it"), 0) end
+  return Cell(Muted("–"), 0)
+end
+
 function UI.ProfLearnRows(list, soon)
   local STATE = { have = L"learned", next = L"next", later = L"later" }
   local HOW = { trainer = L"trainer", quest = L"quest", item = L"item" }
@@ -2266,13 +2305,14 @@ function UI.ProfLearnRows(list, soon)
       local state = STATE[r.state] or "?"
       local now = r.state == "next" or r.state == "?"
       rows[#rows + 1] = { cells = { pr.name, now and (r.rank .. Muted(cap)) or Muted(r.rank .. cap), now and state or Muted(state),
-        HOW[r.how] or r.how, now and r.where or Muted(r.where) }, tip = r.tip }
+        HOW[r.how] or r.how, r.state == "have" and Cell(Muted("–"), 0) or UI.LearnCost(r), now and r.where or Muted(r.where) },
+        tip = r.state == "have" and r.tip or UI.LearnTip(r) }
     end
     for _, s in ipairs(pr.spells or {}) do
       if not s.known and (not soon or s.skill <= (pr.cap or 0) + 75) then
         local ready = (s.skill or 0) <= (pr.skill or 0)
         rows[#rows + 1] = { cells = { pr.name, s.name .. ((s.skill or 0) > 0 and Muted(" (" .. s.skill .. ")") or ""),
-          ready and L"now" or Muted((L"at %d"):format(s.skill)), HOW[s.how] or s.how, s.where }, tip = s.tip }
+          ready and L"now" or Muted((L"at %d"):format(s.skill)), HOW[s.how] or s.how, UI.LearnCost(s), s.where }, tip = UI.LearnTip(s) }
       end
     end
   end
@@ -2280,7 +2320,7 @@ function UI.ProfLearnRows(list, soon)
 end
 function UI.ProfLearnTable(id, rows)
   return { table = { id = id, cols = { { L"Profession", 100 }, { L"Rank or spell", 170 }, { L"State", 70 }, { L"How", 60 },
-    { L"Where", 0, flex = true } }, rows = rows } }
+    { L"Cost", 80, "RIGHT" }, { L"Where", 0, flex = true } }, rows = rows } }
 end
 -- The Professions page: the ranks of every profession (yours first) and the quest-taught spells.
 function UI.ProfLearnSections()
