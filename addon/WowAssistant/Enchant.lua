@@ -102,7 +102,8 @@ end
 
 local STAT_HU = WA.LR { str = "Strength", agi = "Agility", sta = "Stamina", int = "Intellect", spi = "Spirit", armor = L"armor", def = "Defense",
   dodge = "% dodge", block = "% block", heal = L"healing", sp = "spell damage", mp5 = L"mana / 5 s", dmg = L"weapon damage",
-  crit = "% crit", haste = L"% haste", resAll = L"all resistances", run = L"% run speed", threat = "% threat" }
+  crit = "% crit", haste = L"% haste", resAll = L"all resistances", run = L"% run speed", threat = "% threat",
+  ap = "Attack Power", rap = "Ranged Attack Power", hit = "% hit", hp = L"health", mana = "mana" }
 function E.Describe(stats)
   local bits = {}
   for k, v in pairs(stats) do

@@ -775,7 +775,7 @@ end
 -- A row of icons with their names under them, arrows between when it is a sequence (b.chain =
 -- { items = { { icon, label, top (a line above), badge (on the icon's corner), state = "active"
 -- (gold frame and glow) | "done" (green) | "todo" (dimmed) | nil, spell (a spell id for the
--- game's tooltip), tip (text, or function(tooltip)), onClick } }, arrows, loop (circling arrows
+-- game's tooltip), itemId (an item's tooltip; shift-click searches it on the AH), tip (text, or function(tooltip)), onClick } }, arrows, loop (circling arrows
 -- after the last one: it starts over) }). Lines wrap.
 local CHAIN_ICON, CHAIN_W, CHAIN_ARROW = 36, 88, 22
 local function DrawChain(child, b, x, y, w)
@@ -826,16 +826,21 @@ local function DrawChain(child, b, x, y, w)
       hl:SetAllPoints(bt.icon)
       bt:SetScript("OnEnter", function(self)
         local d = self.item
-        if not d or (not d.tip and not d.spell) then return end
+        if not d or (not d.tip and not d.spell and not d.itemId) then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         local used = d.spell and GameTooltip.SetSpellByID and pcall(GameTooltip.SetSpellByID, GameTooltip, d.spell)
+        if not used and d.itemId then used = pcall(GameTooltip.SetItemByID, GameTooltip, d.itemId) end
         if not used and d.label then GameTooltip:AddLine(d.label, 1, 0.82, 0) end
         if type(d.tip) == "function" then d.tip(GameTooltip)
         elseif d.tip then GameTooltip:AddLine(WA.Fix(d.tip), 1, 0.82, 0.5, true) end
         GameTooltip:Show()
       end)
       bt:SetScript("OnLeave", function() GameTooltip:Hide() end)
-      bt:SetScript("OnClick", function(self) if self.item and self.item.onClick then self.item.onClick() end end)
+      bt:SetScript("OnClick", function(self, button)
+        local d = self.item
+        if d and d.itemId and WA.ItemClick(d.itemId, button) then return end -- shift: search it on the AH
+        if d and d.onClick then d.onClick() end
+      end)
       return bt
     end)
     cell.item = it
@@ -2209,9 +2214,8 @@ local function Weapon(w)
 end
 
 -- Enchants for what you wear, for your role (Enchant.lua); every class, with or without a damage model.
-local function EnchantBlocks(ctx)
-  local r = G.EnchantReport(ctx)
-  local out = {}
+-- the role buttons the enchants and the boosts share (WA.charDB.role)
+local function RoleButtons()
   local cur = WA.charDB and WA.charDB.role or nil
   local function Pick(role)
     return function()
@@ -2220,12 +2224,18 @@ local function EnchantBlocks(ctx)
       UI.Draw()
     end
   end
-  out[#out + 1] = { buttons = {
+  return { buttons = {
     { label = L"Role: automatic", width = 150, active = cur == nil, onClick = Pick(nil) },
     { label = "DPS", width = 70, active = cur == "dps", onClick = Pick("dps") },
     { label = "Tank", width = 70, active = cur == "tank", onClick = Pick("tank") },
     { label = L"Healer", width = 90, active = cur == "healer", onClick = Pick("healer") },
   } }
+end
+
+local function EnchantBlocks(ctx)
+  local r = G.EnchantReport(ctx)
+  local out = {}
+  out[#out + 1] = RoleButtons()
   local how
   if r.useModel then how = L"the value is the damage model's DPS with your current item"
   elseif r.profile then how = (L"the value is the %s weight (EP, %s %s)"):format(r.profile.name, WA.Enchant.SIM, r.profile.source)
@@ -2267,11 +2277,130 @@ local function EnchantBlocks(ctx)
   return out, n
 end
 
+-- Stones, oils, poisons, kits and scopes (Boost.lua): a row of icons with what to put on each
+-- item now, the table with the value, the price and what is on it, and the pro tips.
+local function MoneyShort(c)
+  if not c then return nil end
+  c = math.floor(c + 0.5)
+  if c >= 10000 then return ("%dg"):format(math.floor(c / 10000)) end
+  if c >= 100 then return ("%ds"):format(math.floor(c / 100)) end
+  return ("%dc"):format(c)
+end
+UI.MoneyShort = MoneyShort
+local function BoostIcon(b, size)
+  return ("|TInterface\\Icons\\%s:%d:%d:0:0:64:64:5:59:5:59|t"):format(b.icon or "INV_Misc_QuestionMark", size or 14, size or 14)
+end
+local function ProfName(id)
+  local R = WowAssistantRecipes
+  return id and id > 0 and R and R.professions and R.professions[id] or nil
+end
+
+local function BoostBlocks(ctx)
+  local Bo = WA.Boost
+  local r = G.BoostReport(ctx)
+  local out = { RoleButtons() }
+  local how
+  if r.useModel then how = L"the value is the damage model's DPS with your current item"
+  elseif r.profile then how = (L"the value is the %s weight (EP, %s %s)"):format(r.profile.name, WA.Enchant.SIM, r.profile.source)
+  else how = L"no damage model or weight table for this class yet: the list shows what fits, unvalued" end
+  out[#out + 1] = { p = ("%s: %s. %s."):format(Color(HEX.gold, WA.Enchant.ROLE_HU[r.role]), r.reason, how) .. (r.borrowed and (" " .. Color(HEX.warn, r.borrowed .. ".")) or "") }
+  if r.missing then
+    out[#out + 1] = { tips = { { level = "warn", text = L"Boosts.lua is missing: node scripts/build-boosts.mjs --install" } } }
+    return out, 0
+  end
+  local function SlotName(slot) return WA.Model.SLOT_HU[(slot:gsub("_[12]$", ""))] or slot end
+  local function Why(x)
+    if x.b.proc then return L"chance on hit: not valued (its rate is not in the model)" end
+    if x.b.vs then return (L"only against %s"):format(x.b.vs) end
+    if next(x.b.stats) == nil and (x.b.dmg or 0) == 0 then return L"no number to value" end
+    return r.useModel and L"not in the DPS" or L"not in the weights"
+  end
+  local function Tip(x, row)
+    local t = { x.b.text }
+    if x.how then t[#t + 1] = x.how end
+    if x.unsure then t[#t + 1] = (L"Needs an item of level %d or more: the item's level is not known yet."):format(x.b.minIlvl) end
+    local maker = ProfName(x.b.skill)
+    if maker then t[#t + 1] = (L"Made with %s."):format(maker) end
+    if x.source == "vendor" then t[#t + 1] = L"Sold by a vendor." end
+    if row.replaces and x.b.kind ~= "temp" and x.b.kind ~= "imbue" then t[#t + 1] = L"Replaces the enchant on the item." end
+    return table.concat(t, "\n")
+  end
+  local function Now(row)
+    local n = row.now
+    if n and n.b then
+      local left = n.ms and n.ms > 0 and (L", %d min left"):format(math.floor(n.ms / 60000 + 0.5)) or ""
+      return Color(HEX.good, n.b.name .. left)
+    end
+    if n and n.id then return Color(HEX.good, L"a temporary enchant") end
+    if row.replaces then return Color(HEX.warn, L"replaces its enchant") end
+    return Muted(L"nothing on it")
+  end
+
+  -- the icons: what to put on each item now
+  local detail = State().detail["gear.boost"]
+  local items, n = {}, 0
+  for _, row in ipairs(r.rows) do
+    local top = row.best[1] or row.listed[1]
+    local b = top.b
+    local on = row.now and row.now.b and row.now.b.id == b.id
+    if not row.minor then
+      if row.best[1] and not on then n = n + 1 end
+      local value = top.value and (r.useModel and ("+%.1f DPS"):format(top.value) or ("%.1f EP"):format(top.value)) or Why(top)
+      items[#items + 1] = { icon = "Interface\\Icons\\" .. b.icon, top = SlotName(row.slot), label = b.name, itemId = b.id,
+        badge = MoneyShort(top.cost), state = on and "done" or nil,
+        tip = Bo.GROUP_HU[row.group] .. " · " .. value .. "\n" .. Tip(top, row) .. (on and ("\n" .. L"It is on the item now.") or "") }
+    end
+  end
+  if #items == 0 then
+    out[#out + 1] = { p = Muted(L"Nothing to put on the items you wear at your level.") }
+    return out, 0
+  end
+  out[#out + 1] = { chain = { items = items } }
+
+  -- the table: the best ones and what else fits (the minor ones on the details)
+  local rows = {}
+  local function Rows(row)
+    local first = true
+    local function AddRow(x, valued)
+      local b = x.b
+      local value = valued and (r.useModel and Gain(x.value) or Color(HEX.good, F1(x.value))) or Muted("–")
+      local effect = valued and Bo.Describe(b) or Muted(Why(x))
+      rows[#rows + 1] = { cells = {
+        Cell(first and SlotName(row.slot) or "", row.slot .. row.group),
+        Cell(first and Muted(Bo.GROUP_HU[row.group]) or "", row.group),
+        Cell(BoostIcon(b) .. " " .. Item(b.name, b.quality), b.name),
+        Cell(value, valued and x.value or -1), effect,
+        Cell(x.cost and (Money(x.cost) .. (x.source == "vendor" and Muted(L" vendor") or "")) or Muted("–"), x.cost or math.huge),
+        Cell(first and Now(row) or "", row.slot) },
+        itemId = b.id, tip = Tip(x, row), first = first }
+      first = false
+    end
+    for _, x in ipairs(row.best) do AddRow(x, true) end
+    for i, x in ipairs(row.listed) do
+      if #row.best == 0 and i == 1 then AddRow(x, false) elseif detail then AddRow(x, false) end
+    end
+  end
+  for _, row in ipairs(r.rows) do
+    if detail or not row.minor then Rows(row) end
+  end
+  local shown = {}
+  for _, row in ipairs(rows) do if detail or row.first then shown[#shown + 1] = row end end
+  out[#out + 1] = { table = { id = "gear.boost", cols = { { L"Slot", 92 }, { L"Kind", 110, extra = true }, { L"Item", 0, flex = true },
+    { r.unit, 56, "RIGHT" }, { L"What it gives", 170 }, { L"Price", 92, "RIGHT" }, { L"Now", 190, extra = true } },
+    rows = shown, empty = L"Nothing fits the items you wear." } }
+  local tips = Bo.Tips(r, UnitLevel("player"))
+  if #tips > 0 then out[#out + 1] = { tips = tips } end
+  out[#out + 1] = { p = Muted((L"Sources: %s (which weapon takes which, what each gives), the items' Wowhead Forever pages (the level, the text). Price: your AH scans, or the vendor. Shift-click an item to search it on the AH. Details: every rank and what else fits."):format(WowAssistantBoosts.sim or "WoWSims Forever")), muted = true }
+  return out, n
+end
+
 function UI.pages.gear()
   if not G.Supported() then
     local out = NotSupported("gear", L"Gear")
     local blocks, n = EnchantBlocks(nil)
     out[#out + 1] = Section("gear.enchant", L"Enchants for your role", blocks, true, n)
+    local bblocks, bn = BoostBlocks(nil)
+    out[#out + 1] = Section("gear.boost", L"Stones, oils and kits", bblocks, true, bn)
     return out
   end
   local ctx = G.Context()
@@ -2379,6 +2508,8 @@ function UI.pages.gear()
 
   local eblocks, en = EnchantBlocks(ctx)
   out[#out + 1] = Section("gear.enchant", L"Enchants for your role", eblocks, true, en)
+  local bblocks, bn = BoostBlocks(ctx)
+  out[#out + 1] = Section("gear.boost", L"Stones, oils and kits", bblocks, true, bn)
 
   local checks, on = {}, 0
   for _, b in ipairs(g.buffs) do

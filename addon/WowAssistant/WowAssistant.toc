@@ -32,6 +32,8 @@ Priest.lua
 Paladin.lua
 Enchants.lua
 Enchant.lua
+Boosts.lua
+Boost.lua
 Pets.lua
 Combat.lua
 Routes.lua

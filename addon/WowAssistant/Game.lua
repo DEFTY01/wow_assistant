@@ -934,6 +934,29 @@ function G.EnchantReport(ctx)
   })
 end
 
+-- The stones, oils, kits and scopes for what you wear (Boost.lua), with the role the enchants use.
+function G.BoostReport(ctx)
+  local equipped, order = G.Equipped()
+  local form
+  if G.Class() == "DRUID" and GetShapeshiftFormID then
+    local id = GetShapeshiftFormID()
+    form = (id == 5 or id == 8) and "bear" or id == 1 and "cat" or nil
+  end
+  -- the temporary enchant on each hand: GetWeaponEnchantInfo gives has, time left (ms), charges, id
+  local we = {}
+  if GetWeaponEnchantInfo then
+    local hasMh, mhMs, _, mhId, hasOh, ohMs, _, ohId = GetWeaponEnchantInfo()
+    if hasMh and mhId then we.MAIN_HAND = { id = mhId, ms = mhMs } end
+    if hasOh and ohId then we.OFF_HAND = { id = ohId, ms = ohMs } end
+  end
+  local isSpell = IsPlayerSpell or (IsSpellKnown and function(id) return IsSpellKnown(id) end)
+  return WA.Boost.Report({
+    class = G.Class(), level = UnitLevel("player"), tab = (G.MainTalentTab()), form = form,
+    override = WA.charDB and WA.charDB.role or nil, equipped = equipped, slotOrder = order, ctx = ctx, book = G.Book(),
+    known = isSpell and function(id) return isSpell(id) and true or false end or nil, weaponEnchant = we,
+  })
+end
+
 -- The talents' effect on the stat weights, as one note line (WA-033); kept until the level, the
 -- gear, the talents or the recorded fights change.
 local shiftCache = {}
