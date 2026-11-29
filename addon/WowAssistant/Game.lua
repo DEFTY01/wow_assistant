@@ -738,6 +738,15 @@ local function KnownSpells()
   return known
 end
 
+-- The same by spell id (a book's rank is a spell of its own); nil when the book was never read.
+local function KnownSpellIds()
+  local list = WA.char and WA.char.spells
+  if not list or #list == 0 then return nil end
+  local known = {}
+  for _, s in ipairs(list) do if s.id then known[s.id] = true end end
+  return known
+end
+
 -- Which weapon types this character has learned: { [subclass] = true / false }, nil when the
 -- game does not tell. With skill lines the class models check them themselves (nil here). Else:
 -- the weapon skill spells (IsPlayerSpell), trusted only when every weapon you wear reads as
@@ -857,6 +866,12 @@ function G.ModelInput()
     input.spellCrit = GetSpellCritChance and math.max(GetSpellCritChance(3) or 0, GetSpellCritChance(5) or 0) or 0
     input.spellCritFire = GetSpellCritChance and (GetSpellCritChance(3) or 0) or nil
     input.spellCritFrost = GetSpellCritChance and (GetSpellCritChance(5) or 0) or nil
+    -- arcane (school 7): Arcane Blast, Arcane Missiles, Arcane Wrath; Arcane Wrath also counts 5% of
+    -- your maximum mana. The spellbook's ids tell a book's rank (Rotation.lua).
+    input.spArcane = GetSpellBonusDamage and (GetSpellBonusDamage(7) or 0) or 0
+    input.spellCritArcane = GetSpellCritChance and (GetSpellCritChance(7) or 0) or nil
+    input.maxMana = UnitPowerMax and UnitPowerMax("player", 0) or nil
+    input.knownIds = KnownSpellIds()
     input.spellHit = GetSpellHitModifier and (GetSpellHitModifier() or 0) or 0
     input.tab = (G.MainTalentTab())
   elseif input.class == "WARRIOR" then

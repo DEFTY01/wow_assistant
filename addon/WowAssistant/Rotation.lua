@@ -1,5 +1,6 @@
 -- WoW Assistant: the suggested rotation (WA-006): the rogue's Combat (WA-007b), Assassination
--- (WA-007a) and Subtlety (WA-007c); the warrior's Arms (WA-008a) and Fury (WA-008b).
+-- (WA-007a) and Subtlety (WA-007c); the warrior's Arms (WA-008a) and Fury (WA-008b); the mage's
+-- Arcane (WA-009a), Fire (WA-009b) and Frost (WA-009c).
 --
 -- A rotation is a calculation, not a verdict: it says what order the class model expects the most
 -- damage from, with the numbers behind it, and sets your recorded fights beside it. A gap between
@@ -1252,9 +1253,1033 @@ local function WarriorRotation(ctx, tab)
     mhRage = mhRage, ohRage = ohRage, hsCost = hsCost, other = other, nowRates = nowR, U0 = U0 }
 end
 
+---------------------------------------------------------------------------
+-- Mage (WA-009a Arcane, WA-009b Fire, WA-009c Frost)
+---------------------------------------------------------------------------
+-- The spell rows: WoWSims Forever d5144855 sim/core/spelldata/spells_auto_gen.go (the game files),
+-- the numbers Wowhead Forever's spell pages show too (www.wowhead.com/forever/spell=<id>: the
+-- tooltip's base points, gain per level and last level, the effects and their SP mod; read
+-- 2026-11-29). A rank's damage at your level is its base points plus the gain per level from the
+-- rank's level up to its last level (sim/core/spelldata/effect.go AverageAt); Wowhead's tooltip shows
+-- it at that last level. The trainer's ranks count (the WoWSims lists cast them: 10181, 10151,
+-- 10212); a book's rank (Frostbolt XI, Fireball XII, Arcane Missiles VIII) counts once your
+-- spellbook has it.
+-- Frostbolt: { level, id, base points, gain per level, last level, cast s, spell power share }
+R.FROSTBOLT = { { 4, 116, 19, 0.2, 8, 1.5, 0.407 }, { 8, 205, 29, 0.3, 12, 1.8, 0.489 }, { 14, 837, 46, 0.5, 18, 2.2, 0.597 },
+  { 20, 7322, 70, 0.8, 24, 2.6, 0.706 }, { 26, 8406, 104, 1.3, 30, 3, 0.814 }, { 32, 8407, 134, 1.7, 36, 3, 0.814 },
+  { 38, 8408, 181, 2, 42, 3, 0.814 }, { 44, 10179, 244, 2.3, 48, 3, 0.814 }, { 50, 10180, 308, 2.6, 54, 3, 0.814 },
+  { 56, 10181, 386, 2.9, 60, 3, 0.814 } }
+R.FROSTBOLT_BOOK = { 60, 25304, 475, 3.2, 64, 3, 0.814 }
+-- Ice Lance (talent): { level, id, base points, gain per level, last level, spell power share };
+-- instant, 8 s cooldown on category 19, which Fire Blast shares; +300% against a Frozen target. No
+-- rank states a spell power share: WoWSims measured 0.115 in game for the level-56 rank
+-- (tools/database/overrides EV-0171).
+R.ICE_LANCE = { { 20, 1312002, 28, 0.35, 26 }, { 28, 400640, 36, 0.4, 32 }, { 34, 1240044, 45, 0.5, 40 },
+  { 42, 1240045, 79, 0.7, 48 }, { 48, 1240046, 98, 0.7, 56 }, { 56, 1240047, 145, 0.9, 64, 0.115 } }
+R.IL_CD, R.IL_FROZEN = 8, 3
+-- Cone of Cold: { level, id, base points, gain per level, last level }; SP mod 0.129, instant, 10 s cooldown
+R.CONE = { { 26, 120, 97, 0.8, 31 }, { 34, 8492, 144, 1, 39 }, { 42, 10159, 204, 1.2, 47 }, { 50, 10160, 267, 1.3, 55 },
+  { 58, 10161, 340, 1.5, 63 } }
+R.CONE_SP, R.CONE_CD = 0.129, 10
+-- Ice Barrier (talent): { level, id }; instant, 30 s cooldown. Every cast gives Frigid Power
+-- (1326891): +15% damage of Frostbolt, Ice Lance, Cone of Cold, Blizzard, Frost Nova and Frostfire
+-- Bolt for 1 min; +5% more while the shield holds (13033 effect 2).
+R.BARRIER = { { 40, 11426 }, { 46, 13031 }, { 52, 13032 }, { 58, 13033 } }
+R.BARRIER_CD, R.FRIGID = 30, { id = 1326891, pct = 15, dur = 60, shield = 5 }
+R.COLD_SNAP = { id = 12472, cd = 600 }
+R.FOF = { id = 400647, aura = 400669, dur = 15 }
+R.WINTERS = { id = 11180, debuff = 12579 }
+R.POM = { id = 12043, cd = 180 }
+R.ARCANE_POWER = { id = 12042, cd = 180, dur = 15, pct = 30 }
+R.MAGE_GCD = 1.5
+-- Fireball: { level, id, base points, gain per level, last level, cast s, spell power share, burn per
+-- 2 s, burn s }; the burn takes no spell power
+R.FIREBALL = { { 1, 133, 18, 0.2, 5, 1.5, 0.429, 1, 4 }, { 6, 143, 32, 0.3, 10, 2, 0.571, 1, 6 },
+  { 12, 145, 51, 0.6, 16, 2.5, 0.714, 2, 6 }, { 18, 3140, 77, 0.9, 22, 3, 0.857, 3, 8 }, { 24, 8400, 120, 1.4, 28, 3.5, 1, 4, 8 },
+  { 30, 8401, 153, 1.8, 34, 3.5, 1, 6, 8 }, { 36, 8402, 187, 2.3, 40, 3.5, 1, 6, 8 }, { 42, 10148, 235, 2.2, 46, 3.5, 1, 8, 8 },
+  { 48, 10149, 300, 2.4, 52, 3.5, 1, 10, 8 }, { 54, 10150, 374, 2.7, 58, 3.5, 1, 12, 8 }, { 60, 10151, 451, 3, 64, 3.5, 1, 14, 8 } }
+R.FIREBALL_BOOK = { 60, 25306, 483, 3, 64, 3.5, 1, 15, 8 }
+-- Fire Blast: { level, id, base points, gain per level, last level }; SP mod 0.429, instant, 8 s
+-- cooldown on category 19
+R.FIRE_BLAST = { { 6, 2136, 28, 0.6, 11 }, { 14, 2137, 58, 1, 19 }, { 22, 2138, 100, 1.4, 27 }, { 30, 8412, 163, 1.8, 35 },
+  { 38, 8413, 236, 2.2, 43 }, { 46, 10197, 331, 2.6, 51 }, { 54, 10199, 438, 3, 59 } }
+R.BLAST_SP, R.BLAST_CD = 0.429, 8
+-- Scorch: { level, id, base points, gain per level, last level }; SP mod 0.429, 1.5 s cast
+R.SCORCH = { { 22, 2948, 39, 0.8, 26 }, { 28, 8444, 55, 1, 32 }, { 34, 8445, 69, 1, 38 }, { 40, 8446, 93, 1.2, 44 },
+  { 46, 10205, 116, 1.4, 50 }, { 52, 10206, 150, 1.5, 56 }, { 58, 10207, 178, 1.7, 62 } }
+R.SCORCH_SP, R.SCORCH_CAST = 0.429, 1.5
+-- Pyroblast (talent): { level, id, base points, gain per level, last level, burn per 3 s }; SP mod 1,
+-- 6 s cast; the burn: 4 ticks in 12 s, SP mod 0.15 each
+R.PYROBLAST = { { 20, 11366, 110, 1.5, 24, 11 }, { 24, 12505, 134, 1.7, 30, 14 }, { 30, 12522, 191, 2.1, 36, 19 },
+  { 36, 12523, 245, 2.4, 42, 25 }, { 42, 12524, 311, 2.7, 48, 31 }, { 48, 12525, 394, 3, 54, 38 }, { 54, 12526, 481, 3.4, 60, 46 },
+  { 60, 18809, 583, 4.6, 66, 53 } }
+R.PYRO_CAST, R.PYRO_TICKS, R.PYRO_TICK_SP, R.PYRO_DOT = 6, 4, 0.15, 12
+-- Arcane Blast (talent): { level, id, base points, gain per level, last level }; SP mod 0.429, 1.5 s
+-- cast. Every cast first adds an Arcane Charge (400573): +12% of your Intellect as spell damage each,
+-- up to 4, for 18 s from the first (nothing renews them; sim/mage/arcane_charge.go, arcane_blast.go)
+R.ARCANE_BLAST = { { 20, 400574, 32, 0.5, 28 }, { 30, 1239696, 78, 0.8, 38 }, { 40, 1239697, 101, 1, 48 },
+  { 50, 1239699, 168, 1.3, 58 }, { 60, 1239700, 236, 1.6, 68 } }
+R.AB_SP, R.AB_CAST = 0.429, 1.5
+R.CHARGES = { id = 400573, pct = 12, max = 4, dur = 18 }
+-- Arcane Missiles: { level, channel id, missile id, missile base points, gain per level, last level,
+-- missiles, the missile's own level }; a missile a second (SP mod 0.286 each)
+R.MISSILES = { { 8, 5143, 7268, 24, 0.2, 12, 3, 8 }, { 16, 5144, 7269, 34, 0.3, 20, 4, 16 }, { 24, 5145, 7270, 47, 0.4, 28, 5, 24 },
+  { 32, 8416, 8419, 66, 0.6, 36, 5, 32 }, { 40, 8417, 8418, 95, 0.7, 44, 5, 40 }, { 48, 10211, 10273, 130, 0.8, 52, 5, 48 },
+  { 56, 10212, 10274, 171, 0.9, 60, 5, 56 } }
+R.MISSILES_BOOK = { 56, 25345, 25346, 209, 1, 64, 5, 60 }
+R.AM_SP = 0.286
+-- Arcane Wrath (talent): { level, id, base points, gain per level, last level }; SP mod 1, 3.5 s cast,
+-- 6 s cooldown; 5% of your maximum mana counts as its spell damage (sim/mage/arcane_wrath.go)
+R.ARCANE_WRATH = { { 25, 1326079, 120, 1.4, 35 }, { 36, 1326080, 187, 2.3, 47 }, { 48, 1326081, 300, 2.4, 59 },
+  { 60, 1326082, 451, 3, 71 } }
+R.AW_CAST, R.AW_CD, R.AW_MANA = 3.5, 6, 5
+-- the talents' buffs and debuffs
+R.FIRE_VULN = { id = 22959, recast = 5 }  -- Improved Scorch's debuff; the list renews it with 5 s left
+R.HEATING = { id = 400625, talent = 400624 }
+R.IGNITE = { id = 412538 }
+R.BARRAGE = { id = 400589, tick = 0.5 }
+-- Combustion: the crit buff (28682) starts at one stack and gains one a landed Fire hit, up to 10;
+-- 3 crits end it, and its 3 min cooldown starts then (sim/mage/combustion.go)
+R.COMBUSTION = { id = 11129, buff = 28682, stacks = 10, cd = 180 }
+local APLS = SIM .. "ui/specs/mage/dps/apls/"
+R.MAGE_APL = { frost = APLS .. "frost.apl.json", fire = APLS .. "deepFire.apl.json", arcane = APLS .. "arcane.apl.json" }
+
+-- A rank's damage at a level ({ level, id, base points, gain per level, last level, ... })
+local function Amt(r, level, base)
+  return r[3] + r[4] * math.max(0, math.min(level, r[5]) - (base or r[1]))
+end
+-- the same, said: "397.6 at your level (386 + 2.9 a level from 56 to 60)"
+local function Num(x) return math.abs(x - Round(x)) < 0.05 and tostring(Round(x)) or F1(x) end
+local function AmtText(r, level, base)
+  return (L"%s at your level (%s + %s a level from %d to %d)"):format(Num(Amt(r, level, base)), Num(r[3]), Num(r[4]), base or r[1], r[5])
+end
+
+-- What every mage spec reads: spell power and crit by school (the client's, with the buffs the gear
+-- model adds), the chance to land (Mage.lua MG.Dps), and the fights.
+local function MageBase(ctx)
+  local MG = WA.Mage
+  local p, sh = ctx.params, ctx.sheet
+  if not (MG and p and sh and p.spellMiss) then return nil end
+  local input = ctx.input or {}
+  local schoolSp = p.school == "fire" and (input.spFire or input.sp or 0) or (input.spFrost or input.sp or 0)
+  local schoolCrit = (p.school == "fire" and input.spellCritFire or input.spellCritFrost) or input.spellCrit or 0
+  local buffSp, buffCrit = sh.sp - schoolSp, sh.spellCrit - schoolCrit
+  local b = { MG = MG, p = p, sh = sh, input = input, level = ctx.level or 0 }
+  b.sp = { frost = (input.spFrost or input.sp or 0) + buffSp, fire = (input.spFire or input.sp or 0) + buffSp,
+    arcane = (input.spArcane or input.sp or 0) + buffSp }
+  b.crit = { frost = (input.spellCritFrost or input.spellCrit or 0) + buffCrit, fire = (input.spellCritFire or input.spellCrit or 0) + buffCrit,
+    arcane = (input.spellCritArcane or input.spellCrit or 0) + buffCrit }
+  b.miss = math.max(1, p.spellMiss - (sh.spellHit or 0)) / 100
+  b.land = 1 - b.miss
+  b.dmgMult = p.dmgMult or 1
+  -- the expected damage of one cast: landed × (base + share × spell power) × crit × the multipliers
+  function b.Damage(school, base, coef, critPct, critMult, extra)
+    local c = math.max(0, math.min(critPct, 100)) / 100
+    return b.land * (base + coef * b.sp[school]) * (1 + c * (critMult - 1)) * b.dmgMult * (extra or 1)
+  end
+  local combat = ctx.combat
+  local secs = combat and combat.seconds or 0
+  b.combat, b.secs, b.measured = combat, secs, secs > 0
+  b.T0 = b.measured and secs / math.max(1, combat.fights) or nil
+  b.castN = combat and combat.casts or {}
+  function b.Ab(name)
+    for _, a in ipairs(combat and combat.abilities or {}) do if a.name == name then return a end end
+    return nil
+  end
+  -- a single-target spell: its damage events a second; an area spell: its casts where the log has them
+  function b.Rate(name, area)
+    if not b.measured then return 0 end
+    local c = b.castN[name]
+    if area and c and c > 0 then return c / secs end
+    local a = b.Ab(name)
+    return a and a.n / secs or 0
+  end
+  -- the measured damage a second outside what a spec counts (own): casts and the wand, which take
+  -- the time the suggestion gives its own list, and the rest (procs, in both columns)
+  function b.Split(own, offExtra)
+    local off, proc = 0, 0
+    if not b.measured then return 0, 0 end
+    for _, a in ipairs(combat.abilities or {}) do
+      if not own[a.name] then
+        if MG.Kind(a.name) == "other" and not (offExtra and offExtra[a.name]) then proc = proc + (a.dmg or 0)
+        else off = off + (a.dmg or 0) end
+      end
+    end
+    return off / secs, proc / secs
+  end
+  -- casts a second of a spell whose damage comes in several hits (Arcane Missiles): the log's casts,
+  -- else its hits / hits per cast
+  function b.Casts(name, per)
+    if not b.measured then return 0 end
+    local c = b.castN[name]
+    if c and c > 0 then return c / secs end
+    local a = b.Ab(name)
+    return a and a.n / math.max(1, per or 1) / secs or 0
+  end
+  -- the uptime of a buff of yours in the fights (the meter samples them); nil when no fight has buffs
+  function b.Uptime(name)
+    local auras = combat and combat.auras
+    if not (b.measured and auras and #auras > 0) then return nil end
+    for _, a in ipairs(auras) do if a.name == name then return math.min(1, (a.uptimePct or 0) / 100) end end
+    return 0
+  end
+  function b.PerMin(x) return F1(x * 60) .. L"/min" end
+  -- a talent's crit for one school (Critical Mass, Arcane Impact): the client's crit of that school
+  -- has it when it is that much above the frost crit (Mage.lua's rule); else it is added here
+  function b.TalentCrit(school, add)
+    if not add or add <= 0 then return 0 end
+    local own = school == "fire" and input.spellCritFire or input.spellCritArcane
+    if own and input.spellCritFrost and own - input.spellCritFrost >= add - 0.05 then return 0 end
+    return add
+  end
+  -- the trainer's rank for your level, or the book's when your spellbook has it
+  function b.Rank(list, book)
+    if book and b.level >= book[1] and input.knownIds and input.knownIds[book[2]] then return book, true end
+    return Rank(list, b.level), false
+  end
+  -- a book's rank, said: whether it counts
+  function b.BookNote(notes, spell, rankNo, book, has, tome, trainerNo)
+    if b.level < book[1] then return end
+    notes[#notes + 1] = has and (L"%s rank %d (%s%d) is from a book (%s): it counts because your spellbook has it."):format(spell, rankNo, WH, book[2], tome)
+      or (L"%s rank %d (%s%d) is from a book (%s): it counts once your spellbook has it (the WoWSims list casts the trainer's rank %d)."):format(spell, rankNo, WH, book[2], tome, trainerNo)
+  end
+  -- a row of the table: suggested a minute, measured a minute, the DPS between them (each = the
+  -- damage of one cast, its burns and Ignite included)
+  function b.Row(rows, pr, nowR, each, key, name, when, from)
+    local p0, nr = pr[key] or 0, nowR and nowR[key] or nil
+    if p0 <= 0 and not (nr and nr > 0) then return end
+    rows[#rows + 1] = { name = name, plan = p0 > 0 and (when):format(b.PerMin(p0)) or L"not suggested",
+      measured = nr and b.PerMin(nr) or nil, diff = nr and (p0 - nr) * (each[key] or 0) or nil,
+      from = from .. (L". %s damage per cast"):format(F1(each[key] or 0)) }
+  end
+  -- the casts off the list, measured
+  function b.Other(rows, off, list)
+    if b.measured and off > 0.05 then
+      rows[#rows + 1] = { name = L"Other casts", plan = L"none on one target", measured = F1(off) .. L" DPS", diff = -off,
+        from = (L"spells off the WoWSims %s list and the wand, measured (several targets, running, mana): the suggestion gives their time to its own list"):format(list) }
+    end
+  end
+  local fights = b.measured and math.max(1, combat.fights) or nil
+  function b.Used(name) return fights and (F1((b.castN[name] or 0) / fights) .. L" per fight") or nil end
+  -- Presence of Mind: the next spell with a cast time is instant, which saves its cast less the
+  -- global cooldown; Arcane Power: +30% for 15 s. What one use is worth at this rotation's DPS.
+  function b.PoM(list, spell, cast, rotDps, when)
+    local saved = math.max(0, cast - R.MAGE_GCD)
+    local gain = saved * rotDps
+    list[#list + 1] = { name = "Presence of Mind", value = gain, plan = when .. (L": +%d damage"):format(Round(gain)), measured = b.Used("Presence of Mind"),
+      from = (L"%s%d: your next spell with a cast time is instant; 3 min cooldown, from when it is used. Worth the %s s it saves on %s (its %s s cast less the 1.5 s global cooldown) at %s DPS of this rotation"):format(
+        WH, R.POM.id, F1(saved), spell, F1(cast), F1(rotDps)) }
+  end
+  function b.AP(list, rotDps, when)
+    local gain = R.ARCANE_POWER.dur * R.ARCANE_POWER.pct / 100 * rotDps
+    list[#list + 1] = { name = "Arcane Power", value = gain, plan = when .. (L": +%d damage"):format(Round(gain)), measured = b.Used("Arcane Power"),
+      from = (L"%s%d: +%d%% spell damage for %d s (on %s DPS of this rotation), +30%% mana cost; 3 min cooldown"):format(
+        WH, R.ARCANE_POWER.id, R.ARCANE_POWER.pct, R.ARCANE_POWER.dur, F1(rotDps)) }
+  end
+  return b
+end
+
+---------------------------------------------------------------------------
+-- Mage, Frost (WA-009c)
+---------------------------------------------------------------------------
+local function FrostMage(ctx)
+  local b = MageBase(ctx)
+  if not b then return nil, L"the model gave no numbers" end
+  local level, land = b.level, b.land
+  local fb, fbBook = b.Rank(R.FROSTBOLT, R.FROSTBOLT_BOOK)
+  if not fb then return nil, L"Frostbolt needs level 4" end
+  local notes = {}
+  local function T(name) return Talent(ctx, name) end
+  local tImpFb, tShards, tShatter, tFoF, tWC = T("Improved Frostbolt"), T("Ice Shards"), T("Shatter"), T("Fingers of Frost"), T("Winter's Chill")
+  local tICoC, tIL, tIB, tCS, tIncin = T("Improved Cone of Cold"), T("Ice Lance"), T("Ice Barrier"), T("Cold Snap"), T("Incineration")
+  local tPoM, tAP, tFrostbite = T("Presence of Mind"), T("Arcane Power"), T("Frostbite")
+
+  -- what the level and the talents give
+  local fbCast = math.max(R.MAGE_GCD, fb[6] - (tImpFb and tImpFb.vals[1] or 0))
+  local fbCoef = fb[7]
+  local il = tIL and tFoF and Rank(R.ICE_LANCE, level)
+  local cone = Rank(R.CONE, level)
+  local coneOn = cone and tWC and true or false
+  local ib = tIB and Rank(R.BARRIER, level)
+  local critMult = 1.5 + 0.5 * (tShards and tShards.vals[1] or 0) / 100
+  local shatter = (tFoF and tShatter) and (tShatter.vals[1] or 0) or 0
+  local fofChance = tFoF and (tFoF.vals[1] or 0) / 100 or 0
+  local fofCharges = tFoF and (tFoF.vals[2] or 1) or 0
+  local wcChance = tWC and (tWC.vals[1] or 0) / 100 or 0
+  local wcTaken = tWC and (tWC.vals[2] or 0) / 100 or 0
+  local wcCoef = tWC and (tWC.vals[3] or 0) / 100 or 0
+  local wcMax = tWC and (tWC.vals[4] or 5) or 5
+  local iCoC = tICoC and (tICoC.vals[1] or 0) / 100 or 0
+  local incin = tIncin and (tIncin.vals[1] or 0) or 0
+  local crit = b.crit.frost
+  local frigid = ib and R.FRIGID.pct / 100 or 0
+
+  -- damage per cast, without Frigid Power (Mage.lua's outcomes: landed, crit × the frost crit bonus)
+  local function D(base, coef, c, extra) return b.Damage("frost", base, coef, c, critMult, extra) end
+  local fbBase = Amt(fb, level)
+  local cast = { fb = D(fbBase, fbCoef, crit), fbF = D(fbBase, fbCoef, crit + shatter) }
+  if il then cast.il = D(Amt(il, level), il[6] or 0, crit + incin + shatter, 1 + R.IL_FROZEN) end
+  local function Cone(k, frozen)
+    return D(Amt(cone, level), R.CONE_SP + wcCoef * k, crit + (frozen and shatter or 0), (1 + iCoC) * (1 + wcTaken * k))
+  end
+
+  -- the WoWSims Frost list played out for 5 minutes (after 30 s to settle), with the procs at their
+  -- expected rate: each landed Chill (Frostbolt, Cone of Cold) adds Fingers of Frost's chance, and at
+  -- a whole one the charges come; each landed Frostbolt (and a frozen Ice Lance) adds Winter's Chill's
+  local WARM, SPAN = 30, 300
+  local function Plan(useCS)
+    local n = { fb = 0, fbF = 0, il = 0, coc = 0, cocK = 0, cocF = 0, ib = 0, cs = 0, proc = 0 }
+    local t, fof, fofAcc, wc, wcAcc = 0, 0, 0, 0, 0
+    local ilReady, coneReady, ibReady, csReady, fpEnd = 0, 0, 0, 0, -1
+    local function Add(k, v) if t >= WARM then n[k] = n[k] + (v or 1) end end
+    local function Chill()
+      fofAcc = fofAcc + fofChance * land
+      if fofAcc >= 1 then fofAcc = fofAcc - 1 fof = fofCharges Add("proc") end
+    end
+    local function Stack(x)
+      wcAcc = wcAcc + x
+      while wcAcc >= 1 do wcAcc = wcAcc - 1 if wc < wcMax then wc = wc + 1 end end
+    end
+    while t < WARM + SPAN do
+      if useCS and t >= csReady and coneReady - t >= 7 then
+        coneReady, csReady = t, t + R.COLD_SNAP.cd
+        Add("cs")
+      end
+      if coneOn and wc >= wcMax and t >= coneReady then
+        local frozen = fof > 0
+        Add("coc") Add("cocK", wc)
+        if frozen then Add("cocF") fof = fof - 1 end
+        wc = 0
+        Chill()
+        coneReady = t + R.CONE_CD
+        t = t + R.MAGE_GCD
+      elseif ib and t >= ibReady and fpEnd - t <= 3 then
+        Add("ib")
+        fpEnd, ibReady = t + R.FRIGID.dur, t + R.BARRIER_CD
+        t = t + R.MAGE_GCD
+      else
+        -- Frostbolt; with the last charge an Ice Lance right after it (in the same spell batch) still
+        -- finds the target Frozen: one charge for both (sim/mage/talents_frost.go, EV-0030)
+        local frozen = fof > 0
+        local done = t + fbCast
+        Add("fb")
+        if frozen then Add("fbF") end
+        local lance = il and frozen and fof == 1 and done >= ilReady
+        if frozen then fof = fof - 1 end
+        Stack(wcChance * land)
+        if lance then
+          Add("il")
+          ilReady = done + R.IL_CD
+          Stack(wcChance * land)
+        end
+        Chill()
+        t = done + (lance and R.MAGE_GCD or 0)
+      end
+    end
+    local r = {}
+    for k, v in pairs(n) do r[k] = v / SPAN end
+    return r
+  end
+  local pr = Plan(tCS and coneOn)
+  local fbEach = pr.fb > 0 and (cast.fb * (pr.fb - pr.fbF) + cast.fbF * pr.fbF) / pr.fb or cast.fb
+  local cocK = pr.coc > 0 and pr.cocK / pr.coc or wcMax
+  local cocEach = coneOn and (pr.coc > 0 and (Cone(cocK, true) * pr.cocF + Cone(cocK, false) * (pr.coc - pr.cocF)) / pr.coc or Cone(cocK, false)) or 0
+  local each = { fb = fbEach, il = cast.il or 0, coc = cocEach }
+  local fpPlan = ib and 1 or 0
+  local function Frost(r) return (r.fb or 0) * each.fb + (r.il or 0) * each.il + (r.coc or 0) * each.coc end
+  local rotDps = Frost(pr) * (1 + frigid * fpPlan)
+
+  -- your fights at the same model
+  local own = { Frostbolt = true, ["Ice Lance"] = true, ["Cone of Cold"] = true }
+  local off, proc = b.Split(own, { Ignite = true })
+  local dps = rotDps + proc
+  local nowR, now, fpNow
+  if b.measured then
+    nowR = { fb = b.Rate("Frostbolt"), il = b.Rate("Ice Lance"), coc = b.Rate("Cone of Cold", true) }
+    fpNow = ib and b.Uptime("Frigid Power") or nil
+    local fpN = fpNow or fpPlan
+    now = Frost(nowR) * (1 + frigid * fpN) + proc + off
+  end
+
+  -- per ability: suggested, measured, the DPS between them (the parts add up to the whole gap)
+  local rows = {}
+  local mult = 1 + frigid * fpPlan
+  local function Row(key, name, when, from)
+    local p0, nr = pr[key] or 0, nowR and nowR[key] or nil
+    if p0 <= 0 and not (nr and nr > 0) then return end
+    rows[#rows + 1] = { name = name, plan = p0 > 0 and (when):format(b.PerMin(p0)) or L"not suggested",
+      measured = nr and b.PerMin(nr) or nil, diff = nr and (p0 - nr) * each[key] * mult or nil,
+      from = from .. (L". %s damage per cast"):format(F1(each[key] * mult)) }
+  end
+  local outcome = (L"%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(math.min(crit, 100)), F1(critMult))
+  local frozenShare = pr.fb > 0 and pr.fbF / pr.fb or 0
+  Row("fb", "Frostbolt", L"%s, whenever nothing above is due",
+    (L"%s%d (from level %d%s): %s, %s of spell power (Wowhead's SP mod); %s s cast%s; %s%s"):format(
+      WH, fb[2], fb[1], fbBook and L", a book" or "", AmtText(fb, level), F1(fbCoef * 100) .. "%", F1(fbCast),
+      tImpFb and (L" (Improved Frostbolt rank %s: −%s s)"):format(tImpFb.rank, F1(tImpFb.vals[1] or 0)) or "", outcome,
+      tFoF and (L"; %d%% of them on a Frozen target (Fingers of Frost), crit +%d%% there (Shatter)"):format(Round(frozenShare * 100), shatter) or ""))
+  if il then
+    Row("il", "Ice Lance", L"%s, right after the Frostbolt that uses the last Fingers of Frost charge",
+      (L"%s%d (from level %d): %s, +300%% on a Frozen target%s; instant, 8 s cooldown (shared with Fire Blast); crit +%d%% (Shatter)%s"):format(
+        WH, il[2], il[1], AmtText(il, level),
+        il[6] and (L", %s of spell power (WoWSims measured it in game, EV-0171)"):format(F1(il[6] * 100) .. "%") or L", no spell power share (no rank states one; WoWSims measured 11.5% only for the level-56 rank)",
+        shatter, incin > 0 and (L", +%d%% (Incineration)"):format(incin) or ""))
+  end
+  if coneOn then
+    Row("coc", "Cone of Cold", L"%s, at 5 stacks of Winter's Chill",
+      (L"%s%d (from level %d): %s, %s of spell power; Winter's Chill (%s%d) %d stacks: +%d%% damage taken and +%d%% of spell power each%s; instant, %d s cooldown; one target"):format(
+        WH, cone[2], cone[1], AmtText(cone, level), F1(R.CONE_SP * 100) .. "%", WH, R.WINTERS.debuff, Round(cocK),
+        Round(wcTaken * 100), Round(wcCoef * 100), iCoC > 0 and (L"; Improved Cone of Cold +%d%%"):format(Round(iCoC * 100)) or "", R.CONE_CD))
+  end
+  if ib then
+    local frostNow = nowR and Frost(nowR) or 0
+    rows[#rows + 1] = { name = "Frigid Power",
+      plan = (L"kept up by Ice Barrier (%s): +%d%% Frost damage"):format(b.PerMin(pr.ib), R.FRIGID.pct),
+      measured = fpNow and (L"%d%% of the time"):format(Round(fpNow * 100)) or nil,
+      diff = nowR and frostNow * frigid * (fpPlan - (fpNow or fpPlan)) or nil,
+      from = (L"%s%d: +%d%% to Frostbolt, Ice Lance and Cone of Cold for %d s from every Ice Barrier (%s%d, from level %d: instant, %d s cooldown); the list recasts it when 3 s are left. The +%d%% while the shield holds is not counted (it breaks when you take damage). Measured: the buff's time in your fights"):format(
+        WH, R.FRIGID.id, R.FRIGID.pct, R.FRIGID.dur, WH, ib[2], ib[1], R.BARRIER_CD, R.FRIGID.shield) }
+  end
+  b.Other(rows, off, "Frost")
+
+  -- cooldowns: what one use is worth (not in the DPS above)
+  local cooldowns = {}
+  local cdWhen = L"when Fingers of Frost is up, if ready"
+  if tPoM then b.PoM(cooldowns, "Frostbolt", fbCast, rotDps, cdWhen) end
+  if tAP then b.AP(cooldowns, rotDps, cdWhen) end
+
+  -- the order to press things in (the WoWSims Forever Frost list)
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  P("Evocation", L"at 5% mana or less, after a mana gem (mana is not in the calculation)")
+  if tPoM or tAP then P(tPoM and tAP and "Presence of Mind, Arcane Power" or (tPoM and "Presence of Mind" or "Arcane Power"), cdWhen) end
+  if tCS and coneOn then P("Cold Snap", L"right after Cone of Cold (it finishes its cooldown)") end
+  if coneOn then P("Cone of Cold", L"at 5 stacks of Winter's Chill on the target") end
+  if il then P("Ice Lance", L"right after the Frostbolt that uses the last Fingers of Frost charge") end
+  if ib then P("Ice Barrier", L"before the pull, then when Frigid Power has 3 s or less left") end
+  P("Frostbolt", L"otherwise")
+
+  -- the notes
+  notes[#notes + 1] = (L"How: the WoWSims Frost list is played out for %d minutes on one target, with the procs at their expected rate (the share of a proc builds up with every landed spell, and the proc comes at a whole one)."):format(SPAN / 60)
+  notes[#notes + 1] = L"A calculation, not a mistake: the measured column is the average of your fights (several targets, running, mana and short fights are in it), the suggested one is the model's best order on one target."
+  if tFoF then
+    notes[#notes + 1] = (L"Fingers of Frost (%s%d, rank %s): a landed Frostbolt or Cone of Cold gives %d charge(s) with a %d%% chance%s; every damage spell uses one. A boss cannot be rooted, so this is the only way the target is Frozen (WoWSims). In the calculation %s procs a minute."):format(
+      WH, R.FOF.id, tFoF.rank, fofCharges, Round(fofChance * 100),
+      tFrostbite and L" (Frostbite's chance is part of this one, not added to it)" or "", F1(pr.proc * 60))
+  else
+    notes[#notes + 1] = L"Without Fingers of Frost the target is never Frozen on a boss (it cannot be rooted): Shatter and Ice Lance add nothing, as in WoWSims."
+  end
+  if tWC and not cone then notes[#notes + 1] = L"Winter's Chill raises Cone of Cold, which needs level 26." end
+  if tCS and coneOn then
+    local gap = pr.coc > 0 and 1 / pr.coc or 0
+    if gap >= R.CONE_CD then
+      notes[#notes + 1] = (L"Cold Snap: on one target Cone of Cold waits for 5 stacks of Winter's Chill (every %s s here), longer than its %d s cooldown, so finishing the cooldown adds nothing; it pays off on several targets."):format(F1(gap), R.CONE_CD)
+    end
+  end
+  b.BookNote(notes, "Frostbolt", 11, R.FROSTBOLT_BOOK, fbBook, "Tome of Frostbolt XI", 10)
+  notes[#notes + 1] = L"The calculation does not count mana: Evocation, the mana gem and the wand are not in it, and neither is Frost Channeling."
+  notes[#notes + 1] = L"Not in the DPS above from the WoWSims list: the area part (3 or more targets: Blizzard, Cone of Cold and Ice Lance with Fingers of Frost), trinkets and the other cooldowns it uses when Fingers of Frost is up."
+  notes[#notes + 1] = (L"Order: the WoWSims Forever Frost list (%s)."):format(R.MAGE_APL.frost)
+
+  local parts = { "Frostbolt" }
+  if il then parts[#parts + 1] = L"Ice Lance after the last Fingers of Frost charge" end
+  if coneOn then parts[#parts + 1] = L"Cone of Cold at 5 Winter's Chill" end
+  if ib then parts[#parts + 1] = L"Ice Barrier kept up" end
+  local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
+
+  return { spec = "Frost", dps = dps, now = now, fightSecs = b.T0, priority = priority, rows = rows, cooldowns = cooldowns,
+    notes = notes, summary = summary, plan = pr, cast = cast, each = each, rotDps = rotDps, other = proc, off = off,
+    nowRates = nowR, frigid = { plan = fpPlan, now = fpNow, pct = frigid }, fbCast = fbCast, critMult = critMult, land = land }
+end
+
+-- Arcane Missiles' missile as a rank row: { the missile's level, its id, base points, gain per level, last level }
+local function MissileRow(r) return { r[8], r[3], r[4], r[5], r[6] } end
+local function Cap(c) return math.max(0, math.min(c or 0, 100)) / 100 end
+
+-- The chance that something one of these casts left on the target is still on it: casts =
+-- { { time, chance it left it }, ... } in time order, each lasting dur from its time
+local function Live(list, now, dur)
+  local miss = 1
+  for i = #list, 1, -1 do
+    local e = list[i]
+    if now - e[1] >= dur then break end
+    miss = miss * (1 - e[2])
+  end
+  return 1 - miss
+end
+
+-- The landed Fire hits Combustion lasts (sim/mage/combustion.go): the crit starts at one stack, a
+-- landed hit rolls at the stacks it finds and then adds one (up to max), a crit spends one of the
+-- charges; c0 = the hits' own crit chance (0..1)
+local function CombustionHits(c0, per, charges, max)
+  local memo = {}
+  local function E(k, j)
+    if j <= 0 then return 0 end
+    local key = k * 100 + j
+    if memo[key] then return memo[key] end
+    local p = math.min(1, c0 + per * k)
+    local k2 = math.min(max, k + 1)
+    local v
+    if p >= 1 then v = 1 + E(k2, j - 1)
+    elseif k2 == k then v = (1 + p * E(k, j - 1)) / math.max(p, 1e-6)
+    else v = 1 + p * E(k2, j - 1) + (1 - p) * E(k2, j) end
+    memo[key] = v
+    return v
+  end
+  return E(1, charges)
+end
+
+---------------------------------------------------------------------------
+-- Mage, Fire (WA-009b)
+---------------------------------------------------------------------------
+-- The WoWSims Forever deep Fire list played out: Pyroblast at 3 stacks of Heating Up, Fire Blast on
+-- cooldown, Scorch while Fire Vulnerability is short of 5 stacks or has under 5 s left, an Arcane
+-- Blast when its charge is gone, Arcane Missiles on Missile Barrage, Fireball when Fire Blast will
+-- not be ready before it lands, Scorch otherwise. The talents' rules: sim/mage/talents_fire.go,
+-- scorch.go, fireball.go, pyroblast.go, combustion.go, talents_arcane.go.
+local function FireMage(ctx)
+  local b = MageBase(ctx)
+  if not b then return nil, L"the model gave no numbers" end
+  local level, land, input = b.level, b.land, b.input
+  local fbR, fbBook = b.Rank(R.FIREBALL, R.FIREBALL_BOOK)
+  if not fbR then return nil, L"the model gave no numbers" end
+  local notes = {}
+  local function T(name) return Talent(ctx, name) end
+  local tIncin, tAccel, tIgnite, tPyro, tImpFB = T("Incineration"), T("Accelerant"), T("Ignite"), T("Pyroblast"), T("Improved Fire Blast")
+  local tIS, tHeat, tCM, tFP, tComb = T("Improved Scorch"), T("Heating Up"), T("Critical Mass"), T("Fire Power"), T("Combustion")
+  local tAB, tMB, tAI, tAMind, tPoM, tAP = T("Arcane Blast"), T("Missile Barrage"), T("Arcane Impact"), T("Arcane Mind"), T("Presence of Mind"), T("Arcane Power")
+
+  -- what the level and the talents give
+  local blast = Rank(R.FIRE_BLAST, level)
+  local scorch = Rank(R.SCORCH, level)
+  local pyro = tPyro and tHeat and Rank(R.PYROBLAST, level)
+  local ab = tAB and Rank(R.ARCANE_BLAST, level)
+  local am, amBook
+  if tMB then am, amBook = b.Rank(R.MISSILES, R.MISSILES_BOOK) end
+  local mv = am and MissileRow(am)
+  local fbCast = math.max(R.MAGE_GCD, fbR[6] - (tAccel and tAccel.vals[1] or 0))
+  local blastCd = R.BLAST_CD - (tImpFB and tImpFB.vals[1] or 0)
+  local incin = tIncin and (tIncin.vals[1] or 0) or 0
+  local cmAdd = b.TalentCrit("fire", tCM and tCM.vals[1] or 0)
+  local aiAdd = b.TalentCrit("arcane", tAI and tAI.vals[1] or 0)
+  local cFire, cArc = b.crit.fire + cmAdd, b.crit.arcane + aiAdd
+  local arcCritMult = 1.5 + 0.5 * (tAMind and tAMind.vals[2] or 0) / 100
+  local ignite = tIgnite and (tIgnite.vals[1] or 0) / 100 or 0
+  local igniteDur = tIgnite and (tIgnite.vals[2] or 4) or 4
+  local isChance = tIS and (tIS.vals[1] or 0) / 100 or 0
+  local fvPer = tIS and (tIS.vals[2] or 0) / 100 or 0
+  local fvDur, fvMax = tIS and (tIS.vals[3] or 30) or 30, tIS and (tIS.vals[4] or 5) or 5
+  local heatPct, heatMax = tHeat and (tHeat.vals[2] or 0) / 100 or 0, tHeat and (tHeat.vals[3] or 3) or 3
+  local fpPer = tFP and (tFP.vals[1] or 0) / 100 or 0
+  local mbAB, mbFb = tMB and (tMB.vals[1] or 0) / 100 or 0, tMB and (tMB.vals[2] or 0) / 100 or 0
+  local chargeSp = R.CHARGES.pct / 100 * (input.int or 0)
+  local pyroCast = math.max(R.MAGE_GCD, R.PYRO_CAST * (1 - heatPct * heatMax))
+  local amTime = am and math.max(R.MAGE_GCD, am[7] * R.BARRAGE.tick) or 0
+  local fbTick, fbDur = fbR[8], fbR[9]
+  local pyroEvery = R.PYRO_DOT / R.PYRO_TICKS
+
+  -- the WoWSims deep Fire list played out for 5 minutes (after 30 s to settle), with the procs at
+  -- their expected rate: each landed spell adds its chance, and at a whole one the proc comes
+  local WARM, SPAN = 30, 300
+  local keys = { "pyro", "blast", "scorch", "ab", "am", "fb" }
+  local n, dmg = {}, {}
+  for _, k in ipairs(keys) do n[k], dmg[k] = 0, 0 end
+  local part = { ignite = 0, fbBurn = 0, pyroBurn = 0 }
+  local t, blastReady = 0, 0
+  local heat, heatAcc = 0, 0
+  local fv, fvAcc, fvEnd = 0, 0, -1
+  local ch, chEnd = 0, -1
+  local mbAcc, mbUp = 0, false
+  local igList, fbList, pyList = {}, {}, {}
+  local acc = { fv = 0, fp = 0, ch = 0, n = 0, hit = 0, crit = 0, fire = 0 }
+  local function Expire(now)
+    if now > fvEnd then fv = 0 end
+    if now >= chEnd then ch = 0 end
+  end
+  local function Count(k, now, d)
+    if now >= WARM then n[k] = n[k] + 1 dmg[k] = dmg[k] + d end
+  end
+  local function Heat(x)
+    if not pyro then return end
+    heatAcc = heatAcc + x
+    while heatAcc >= 1 do heatAcc = heatAcc - 1 heat = math.min(heatMax, heat + 1) end
+  end
+  local function Barrage(x)
+    if not am or mbUp then return end
+    mbAcc = mbAcc + x
+    if mbAcc >= 1 then mbAcc = mbAcc - 1 mbUp = true end
+  end
+  -- a Fire spell's hit at now: Fire Vulnerability's stacks, Fire Power's count of your Fire effects
+  -- (Fire Vulnerability, Ignite, the Fireball and Pyroblast burns, up to 4), Arcane Instability
+  local function Fire(k, now, base, coef, critPct)
+    local count = (fv > 0 and 1 or 0) + (ignite > 0 and Live(igList, now, igniteDur) or 0) + Live(fbList, now, fbDur) + Live(pyList, now, R.PYRO_DOT)
+    count = math.min(4, count)
+    local M = (1 + fvPer * fv) * (1 + fpPer * count) * b.dmgMult
+    local sp = b.sp.fire + chargeSp * ch
+    local H = (base + coef * sp) * M
+    local c = Cap(critPct)
+    local d = land * H * (1 + c * 0.5)
+    local ig = land * c * H * 1.5 * ignite
+    if now >= WARM then
+      n[k] = n[k] + 1 dmg[k] = dmg[k] + d + ig
+      part.ignite = part.ignite + ig
+      acc.fv, acc.fp, acc.ch, acc.n = acc.fv + fv, acc.fp + count, acc.ch + ch, acc.n + 1
+      acc.hit, acc.crit = acc.hit + H, acc.crit + c
+    end
+    if ignite > 0 then igList[#igList + 1] = { now, land * c } end
+    return M, c, sp
+  end
+  local function Scorch(now)
+    local done = now + R.SCORCH_CAST
+    Expire(done)
+    local _, c = Fire("scorch", done, Amt(scorch, level), R.SCORCH_SP, cFire + incin)
+    Heat(land * c)
+    if tIS then
+      fvAcc = fvAcc + land * isChance
+      if fvAcc >= 1 then fvAcc = fvAcc - 1 fv = math.min(fvMax, fv + 1) fvEnd = done + fvDur end
+    end
+    return done
+  end
+  local function ArcCrit(c) return 1 + Cap(c) * (arcCritMult - 1) end
+  while t < WARM + SPAN do
+    Expire(t)
+    if pyro and heat >= heatMax then
+      local done = t + pyroCast
+      Expire(done)
+      local M, c, sp = Fire("pyro", done, Amt(pyro, level), 1, cFire)
+      pyList[#pyList + 1] = { done, land, M, c, sp, done >= WARM }
+      heat = 0
+      t = done
+    elseif blast and t >= blastReady then
+      local _, c = Fire("blast", t, Amt(blast, level), R.BLAST_SP, cFire + incin)
+      Heat(land * (1 + c))
+      blastReady = t + blastCd
+      t = t + R.MAGE_GCD
+    elseif scorch and tIS and (fv < fvMax or fvEnd - t < R.FIRE_VULN.recast) then
+      t = Scorch(t)
+    elseif ab and t + R.AB_CAST > chEnd then
+      local done = t + R.AB_CAST
+      Expire(done)
+      if done >= chEnd then ch, chEnd = 0, done + R.CHARGES.dur end
+      ch = math.min(R.CHARGES.max, ch + 1)
+      Count("ab", done, land * (Amt(ab, level) + R.AB_SP * (b.sp.arcane + chargeSp * ch)) * ArcCrit(cArc + incin) * b.dmgMult)
+      Barrage(land * mbAB)
+      t = done
+    elseif am and mbUp then
+      Count("am", t, am[7] * land * (Amt(mv, level) + R.AM_SP * (b.sp.arcane + chargeSp * ch)) * ArcCrit(cArc) * b.dmgMult)
+      mbUp = false
+      t = t + amTime
+    elseif not scorch or not blast or blastReady - t >= fbCast then
+      local done = t + fbCast
+      Expire(done)
+      local M, c = Fire("fb", done, Amt(fbR, level), fbR[7], cFire)
+      fbList[#fbList + 1] = { done, land, M, c, 0, done >= WARM }
+      Heat(land * c)
+      Barrage(land * mbFb)
+      t = done
+    else
+      t = Scorch(t)
+    end
+  end
+  -- the burns: one of each on the target, so a new Fireball (Pyroblast) ends the old one's burn
+  for i, e in ipairs(fbList) do
+    if e[6] then
+      local nxt = fbList[i + 1]
+      local ticks = math.floor(math.min(fbDur, nxt and nxt[1] - e[1] or fbDur) / 2 + 1e-9)
+      local d = land * ticks * fbTick * e[3] * (1 + e[4] * 0.5)
+      dmg.fb, part.fbBurn = dmg.fb + d, part.fbBurn + d
+    end
+  end
+  for i, e in ipairs(pyList) do
+    if e[6] then
+      local nxt = pyList[i + 1]
+      local ticks = math.min(R.PYRO_TICKS, math.floor(math.min(R.PYRO_DOT, nxt and nxt[1] - e[1] or R.PYRO_DOT) / pyroEvery + 1e-9))
+      local d = land * ticks * (pyro[6] + R.PYRO_TICK_SP * e[5]) * e[3] * (1 + e[4] * 0.5)
+      dmg.pyro, part.pyroBurn = dmg.pyro + d, part.pyroBurn + d
+    end
+  end
+
+  -- per cast (a spell the play-through never cast: one cast without the debuffs)
+  local single = {
+    pyro = pyro and land * (Amt(pyro, level) + b.sp.fire) * (1 + Cap(cFire) * 0.5) * b.dmgMult or 0,
+    blast = blast and land * (Amt(blast, level) + R.BLAST_SP * b.sp.fire) * (1 + Cap(cFire + incin) * 0.5) * b.dmgMult or 0,
+    scorch = scorch and land * (Amt(scorch, level) + R.SCORCH_SP * b.sp.fire) * (1 + Cap(cFire + incin) * 0.5) * b.dmgMult or 0,
+    ab = ab and land * (Amt(ab, level) + R.AB_SP * (b.sp.arcane + chargeSp)) * ArcCrit(cArc + incin) * b.dmgMult or 0,
+    am = am and am[7] * land * (Amt(mv, level) + R.AM_SP * b.sp.arcane) * ArcCrit(cArc) * b.dmgMult or 0,
+    fb = land * (Amt(fbR, level) + fbR[7] * b.sp.fire) * (1 + Cap(cFire) * 0.5) * b.dmgMult,
+  }
+  local pr, each, total = {}, {}, 0
+  for _, k in ipairs(keys) do
+    pr[k] = n[k] / SPAN
+    each[k] = n[k] > 0 and dmg[k] / n[k] or single[k]
+    total = total + dmg[k]
+  end
+  local rotDps = total / SPAN
+  local avg = { fv = acc.n > 0 and acc.fv / acc.n or 0, fp = acc.n > 0 and acc.fp / acc.n or 0, ch = acc.n > 0 and acc.ch / acc.n or 0 }
+  local igniteShare = total > 0 and part.ignite / total or 0
+
+  -- your fights at the same model
+  local own = { Fireball = true, ["Fireball (dot)"] = true }
+  if blast then own["Fire Blast"] = true end
+  if scorch then own.Scorch = true end
+  if pyro then own.Pyroblast, own["Pyroblast (dot)"] = true, true end
+  if ab then own["Arcane Blast"] = true end
+  if am then own["Arcane Missiles"] = true end
+  if ignite > 0 then own.Ignite = true end
+  local off, proc = b.Split(own)
+  local dps = rotDps + proc
+  local nowR, now
+  if b.measured then
+    nowR = { fb = b.Rate("Fireball"), blast = blast and b.Rate("Fire Blast") or nil, scorch = scorch and b.Rate("Scorch") or nil,
+      pyro = pyro and b.Rate("Pyroblast") or nil, ab = ab and b.Rate("Arcane Blast") or nil, am = am and b.Casts("Arcane Missiles", am[7]) or nil }
+    now = proc + off
+    for k, r in pairs(nowR) do now = now + r * each[k] end
+  end
+
+  -- per ability: suggested, measured, the DPS between them
+  local rows = {}
+  local function Pct(x) return F1(x * 100) .. "%" end
+  local outFire = (L"%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(math.min(cFire, 100)), F1(1.5))
+  local outArc = (L"%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(math.min(cArc, 100)), F1(arcCritMult))
+  local incinText = incin > 0 and (L", +%d%% (Incineration)"):format(incin) or ""
+  local igniteText = ignite > 0 and (L"; Ignite %d%% of a crit"):format(Round(ignite * 100)) or ""
+  if pyro then
+    b.Row(rows, pr, nowR, each, "pyro", "Pyroblast", L"%s, at 3 stacks of Heating Up",
+      (L"%s%d (from level %d): %s, 100%% of spell power; a %s s cast at %d stacks of Heating Up (%d s without); burns %d + %s of spell power every %d s for %d s (a new Pyroblast ends the old burn); %s%s"):format(
+        WH, pyro[2], pyro[1], AmtText(pyro, level), F1(pyroCast), heatMax, R.PYRO_CAST, pyro[6], Pct(R.PYRO_TICK_SP), pyroEvery, R.PYRO_DOT, outFire, igniteText))
+  end
+  if blast then
+    b.Row(rows, pr, nowR, each, "blast", "Fire Blast", L"%s, whenever it is ready",
+      (L"%s%d (from level %d): %s, %s of spell power; instant, %s s cooldown%s; %s%s%s"):format(
+        WH, blast[2], blast[1], AmtText(blast, level), Pct(R.BLAST_SP), F1(blastCd),
+        tImpFB and (L" (Improved Fire Blast rank %s: −%s s)"):format(tImpFB.rank, F1(tImpFB.vals[1] or 0)) or "", outFire, incinText, igniteText))
+  end
+  if scorch then
+    b.Row(rows, pr, nowR, each, "scorch", "Scorch",
+      tIS and L"%s, while Fire Vulnerability is short of 5 stacks or has under 5 s left, and when Fire Blast would be ready during a Fireball" or L"%s, when Fire Blast would be ready during a Fireball",
+      (L"%s%d (from level %d): %s, %s of spell power; %s s cast; %s%s%s%s"):format(
+        WH, scorch[2], scorch[1], AmtText(scorch, level), Pct(R.SCORCH_SP), F1(R.SCORCH_CAST), outFire, incinText, igniteText,
+        tIS and (L"; a landed one gives a stack of Fire Vulnerability (%s%d) with a %d%% chance: +%d%% Fire damage a stack, up to %d, for %d s (Improved Scorch rank %s)"):format(
+          WH, R.FIRE_VULN.id, Round(isChance * 100), Round(fvPer * 100), fvMax, fvDur, tIS.rank) or ""))
+  end
+  if ab then
+    b.Row(rows, pr, nowR, each, "ab", "Arcane Blast", L"%s, when the Arcane Charges are gone or will be before it lands",
+      (L"%s%d (from level %d): %s, %s of spell power; %s s cast; it first adds an Arcane Charge (%s%d): +%s spell damage (%d%% of your %d Intellect) for every school for %d s; %s%s"):format(
+        WH, ab[2], ab[1], AmtText(ab, level), Pct(R.AB_SP), F1(R.AB_CAST), WH, R.CHARGES.id, F1(chargeSp), R.CHARGES.pct, Round(input.int or 0), R.CHARGES.dur, outArc, incinText))
+  end
+  if am then
+    b.Row(rows, pr, nowR, each, "am", "Arcane Missiles", L"%s, when Missile Barrage is up",
+      (L"%s%d (from level %d%s): %d missiles, each %s, %s of spell power; with Missile Barrage (%s%d) one every 0.5 s (%s s); %s"):format(
+        WH, am[2], am[1], amBook and L", a book" or "", am[7], AmtText(mv, level), Pct(R.AM_SP), WH, R.BARRAGE.id, F1(amTime), outArc))
+  end
+  b.Row(rows, pr, nowR, each, "fb", "Fireball", blast and L"%s, when Fire Blast will not be ready before it lands" or L"%s, whenever nothing above is due",
+    (L"%s%d (from level %d%s): %s, %s of spell power (WoWSims spell data); %s s cast%s; burns %d every 2 s for %d s, no spell power (a new Fireball ends the old burn); %s%s"):format(
+      WH, fbR[2], fbR[1], fbBook and L", a book" or "", AmtText(fbR, level), Pct(fbR[7]), F1(fbCast),
+      tAccel and (L" (Accelerant rank %s: −%s s)"):format(tAccel.rank, F1(tAccel.vals[1] or 0)) or "", fbTick, fbDur, outFire, igniteText))
+  b.Other(rows, off, "deep Fire")
+
+  -- cooldowns: what one use is worth (not in the DPS above)
+  local cooldowns = {}
+  local cdWhen = tIS and L"at 5 stacks of Fire Vulnerability, if ready" or L"whenever it is ready"
+  local combust
+  if tComb then
+    local per, charges = (tComb.vals[1] or 0) / 100, tComb.vals[2] or 3
+    local c0 = acc.n > 0 and acc.crit / acc.n or Cap(cFire)
+    local hits = CombustionHits(c0, per, charges, R.COMBUSTION.stacks)
+    local extra = math.max(0, charges - c0 * hits)
+    local hm = acc.n > 0 and acc.hit / acc.n or 0
+    local gain = extra * hm * (0.5 + 1.5 * ignite)
+    combust = { hits = hits, extra = extra, value = gain }
+    cooldowns[#cooldowns + 1] = { name = "Combustion", value = gain, plan = cdWhen .. (L": +%d damage"):format(Round(gain)), measured = b.Used("Combustion"),
+      from = (L"%s%d: +%d%% Fire crit at once and +%d%% more for every landed Fire hit (up to %d stacks) until %d crits; 3 min cooldown from then. Here it lasts %s hits and adds %s crits; a crit adds half a hit (%s on average here)%s"):format(
+        WH, R.COMBUSTION.id, Round(per * 100), Round(per * 100), R.COMBUSTION.stacks, charges, F1(hits), F1(extra), F1(hm),
+        ignite > 0 and (L" and %d%% of a hit through Ignite"):format(Round(ignite * 150)) or "") }
+  end
+  if tPoM then b.PoM(cooldowns, "Fireball", fbCast, rotDps, cdWhen) end
+  if tAP then b.AP(cooldowns, rotDps, cdWhen) end
+
+  -- the order to press things in (the WoWSims Forever deep Fire list)
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  P("Evocation", L"when your mana is below a Pyroblast's cost (mana is not in the calculation)")
+  local cds = {}
+  if tComb then cds[#cds + 1] = "Combustion" end
+  if tPoM then cds[#cds + 1] = "Presence of Mind" end
+  if tAP then cds[#cds + 1] = "Arcane Power" end
+  if #cds > 0 then P(table.concat(cds, ", "), cdWhen) end
+  if pyro then P("Pyroblast", L"at 3 stacks of Heating Up") end
+  if blast then P("Fire Blast", L"whenever it is ready") end
+  if scorch and tIS then P("Scorch", L"while Fire Vulnerability is short of 5 stacks or has under 5 s left") end
+  if ab then P("Arcane Blast", L"when the Arcane Charges are gone or will be before it lands") end
+  if am then P("Arcane Missiles", L"when Missile Barrage is up") end
+  if scorch and blast then
+    P("Fireball", L"when Fire Blast will not be ready before it lands")
+    P("Scorch", L"otherwise")
+  else
+    P("Fireball", L"otherwise")
+  end
+
+  -- the notes
+  notes[#notes + 1] = (L"How: the WoWSims deep Fire list is played out for %d minutes on one target, with the procs at their expected rate (the share of a proc builds up with every landed spell, and the proc comes at a whole one)."):format(SPAN / 60)
+  notes[#notes + 1] = L"A calculation, not a mistake: the measured column is the average of your fights (several targets, running, mana and short fights are in it), the suggested one is the model's best order on one target."
+  if pyro then
+    notes[#notes + 1] = (L"Heating Up (%s%d): a Fire Blast that lands gives a stack and its crit one more; a crit of Fireball or Scorch gives one; at %d the Pyroblast is a %s s cast. In the calculation %s Pyroblasts a minute."):format(
+      WH, R.HEATING.talent, heatMax, F1(pyroCast), F1(pr.pyro * 60))
+  elseif tPyro then
+    notes[#notes + 1] = L"Pyroblast without Heating Up is a 6 s cast: the WoWSims list casts it only at 3 stacks of Heating Up, so it is not in the calculation."
+  end
+  if tIS then
+    notes[#notes + 1] = (L"Fire Vulnerability: on average %s stacks on the target when a Fire spell hits (+%s%% Fire damage)."):format(F1(avg.fv), F1(avg.fv * fvPer * 100))
+  elseif scorch then
+    notes[#notes + 1] = L"Without Improved Scorch, Scorch is only the short spell for when Fire Blast would be ready during a Fireball (the WoWSims list counts on Improved Scorch)."
+  end
+  if tFP then
+    notes[#notes + 1] = (L"Fire Power (rank %s): on average %s of your Fire effects on the target (Fire Vulnerability, Ignite, the Fireball and Pyroblast burns; up to 4): +%s%% Fire damage."):format(
+      tFP.rank, F1(avg.fp), F1(avg.fp * fpPer * 100))
+  end
+  if ignite > 0 then
+    notes[#notes + 1] = (L"Ignite (rank %s): %d%% of every Fire crit's damage over %d s, rolling into one burn that no modifier raises again; %d%% of the damage above (it is in the Fire spells' damage per cast)."):format(
+      tIgnite.rank, Round(ignite * 100), igniteDur, Round(igniteShare * 100))
+  end
+  if tCM then
+    notes[#notes + 1] = cmAdd > 0 and (L"Critical Mass: +%s%% fire crit added (the game's fire crit is not that much higher than its frost crit, so the character sheet does not include it)."):format(F1(cmAdd))
+      or L"Critical Mass: the game's fire crit is that much higher than its frost crit, so the character sheet already includes it."
+  end
+  if tAI and (ab or am) then
+    notes[#notes + 1] = aiAdd > 0 and (L"Arcane Impact: +%s%% arcane crit added (the game's arcane crit is not that much higher than its frost crit, so the character sheet does not include it)."):format(F1(aiAdd))
+      or L"Arcane Impact: the game's arcane crit is that much higher than its frost crit, so the character sheet already includes it."
+  end
+  if ab then
+    notes[#notes + 1] = input.int and (L"Arcane Charges: +%s spell damage each (%d%% of your %d Intellect) for every school; on average %s on when a Fire spell hits."):format(
+      F1(chargeSp), R.CHARGES.pct, Round(input.int), F1(avg.ch))
+      or L"Arcane Charges: the client gave no Intellect, so their spell damage is not counted."
+  end
+  b.BookNote(notes, "Fireball", 12, R.FIREBALL_BOOK, fbBook, "Tome of Fireball XII", 11)
+  if am then b.BookNote(notes, "Arcane Missiles", 8, R.MISSILES_BOOK, amBook, "Tome of Arcane Missiles VIII", 7) end
+  notes[#notes + 1] = L"The calculation does not count mana: Evocation, the mana gem, the wand and Master of Elements are not in it."
+  notes[#notes + 1] = L"Not in the DPS above from the WoWSims list: the Pyroblast cast before the pull, the area part, trinkets and the racial cooldowns."
+  notes[#notes + 1] = L"WoWSims also has a Frostfire Bolt list (ffb, for Frostfire talents); it is not modelled here."
+  notes[#notes + 1] = (L"Order: the WoWSims Forever deep Fire list (%s)."):format(R.MAGE_APL.fire)
+
+  local parts = {}
+  if pyro then parts[#parts + 1] = L"Pyroblast at 3 Heating Up" end
+  if blast then parts[#parts + 1] = L"Fire Blast on cooldown" end
+  if scorch and tIS then parts[#parts + 1] = L"Scorch for 5 Fire Vulnerability" end
+  parts[#parts + 1] = "Fireball"
+  local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
+
+  return { spec = "Fire", dps = dps, now = now, fightSecs = b.T0, priority = priority, rows = rows, cooldowns = cooldowns,
+    notes = notes, summary = summary, plan = pr, each = each, rotDps = rotDps, other = proc, off = off, nowRates = nowR,
+    fbCast = fbCast, pyroCast = pyroCast, blastCd = blastCd, land = land, avg = avg, part = part, igniteShare = igniteShare,
+    combustion = combust, crit = { fire = cFire, arcane = cArc } }
+end
+
+---------------------------------------------------------------------------
+-- Mage, Arcane (WA-009a)
+---------------------------------------------------------------------------
+-- The WoWSims Forever Arcane list played out: Arcane Missiles on Missile Barrage, Arcane Wrath on
+-- cooldown (Presence of Mind before it), Fire Blast on cooldown, Arcane Blast otherwise. The rules:
+-- sim/mage/arcane_blast.go, arcane_charge.go, arcane_wrath.go, arcane_missiles.go, talents_arcane.go.
+local function ArcaneMage(ctx)
+  local b = MageBase(ctx)
+  if not b then return nil, L"the model gave no numbers" end
+  local level, land, input = b.level, b.land, b.input
+  local function T(name) return Talent(ctx, name) end
+  local tAB = T("Arcane Blast")
+  local ab = tAB and Rank(R.ARCANE_BLAST, level)
+  if not ab then return nil, L"the WoWSims Arcane list is built on the Arcane Blast talent" end
+  local tAW, tMB, tAI, tAMind, tPoM, tAP = T("Arcane Wrath"), T("Missile Barrage"), T("Arcane Impact"), T("Arcane Mind"), T("Presence of Mind"), T("Arcane Power")
+  local tAccel, tIncin, tIgnite, tImpFB, tCM = T("Accelerant"), T("Incineration"), T("Ignite"), T("Improved Fire Blast"), T("Critical Mass")
+  local notes = {}
+
+  -- what the level and the talents give
+  local aw = tAW and Rank(R.ARCANE_WRATH, level)
+  local am, amBook
+  if tMB then am, amBook = b.Rank(R.MISSILES, R.MISSILES_BOOK) end
+  local mv = am and MissileRow(am)
+  local blast = Rank(R.FIRE_BLAST, level)
+  local awCast = math.max(R.MAGE_GCD, R.AW_CAST - (tAccel and tAccel.vals[1] or 0))
+  local blastCd = R.BLAST_CD - (tImpFB and tImpFB.vals[1] or 0)
+  local incin = tIncin and (tIncin.vals[1] or 0) or 0
+  local aiAdd = b.TalentCrit("arcane", tAI and tAI.vals[1] or 0)
+  local cmAdd = b.TalentCrit("fire", tCM and tCM.vals[1] or 0)
+  local cArc, cFire = b.crit.arcane + aiAdd, b.crit.fire + cmAdd
+  local arcCritMult = 1.5 + 0.5 * (tAMind and tAMind.vals[2] or 0) / 100
+  local ignite = tIgnite and (tIgnite.vals[1] or 0) / 100 or 0
+  local mbAB, mbAW = tMB and (tMB.vals[1] or 0) / 100 or 0, tMB and (tMB.vals[2] or 0) / 100 or 0
+  local chargeSp = R.CHARGES.pct / 100 * (input.int or 0)
+  local maxMana = (input.maxMana or 0) > 0 and input.maxMana or nil
+  local manaSp = R.AW_MANA / 100 * (maxMana or 0)
+  local amTime = am and math.max(R.MAGE_GCD, am[7] * R.BARRAGE.tick) or 0
+  local function ArcCrit(c) return 1 + Cap(c) * (arcCritMult - 1) end
+
+  -- the list played out for 5 minutes (after 30 s to settle); Missile Barrage at its expected rate
+  local WARM, SPAN = 30, 300
+  local keys = { "am", "aw", "blast", "ab" }
+  local n, dmg = {}, {}
+  for _, k in ipairs(keys) do n[k], dmg[k] = 0, 0 end
+  local t, awReady, blastReady = 0, 0, 0
+  local ch, chEnd = 0, -1
+  local mbAcc, mbUp = 0, false
+  local chSum, chN = 0, 0
+  local function Count(k, now, d)
+    if now >= WARM then n[k] = n[k] + 1 dmg[k] = dmg[k] + d chSum, chN = chSum + ch, chN + 1 end
+  end
+  local function Expire(now) if now >= chEnd then ch = 0 end end
+  local function Barrage(x)
+    if not am or mbUp then return end
+    mbAcc = mbAcc + x
+    if mbAcc >= 1 then mbAcc = mbAcc - 1 mbUp = true end
+  end
+  while t < WARM + SPAN do
+    Expire(t)
+    if am and mbUp then
+      Count("am", t, am[7] * land * (Amt(mv, level) + R.AM_SP * (b.sp.arcane + chargeSp * ch)) * ArcCrit(cArc) * b.dmgMult)
+      mbUp = false
+      t = t + amTime
+    elseif aw and t >= awReady then
+      local done = t + awCast
+      Expire(done)
+      Count("aw", done, land * (Amt(aw, level) + (b.sp.arcane + chargeSp * ch + manaSp)) * ArcCrit(cArc) * b.dmgMult)
+      Barrage(land * mbAW)
+      awReady = done + R.AW_CD
+      t = done
+    elseif blast and t >= blastReady then
+      local H = (Amt(blast, level) + R.BLAST_SP * (b.sp.fire + chargeSp * ch)) * b.dmgMult
+      local c = Cap(cFire + incin)
+      Count("blast", t, land * H * (1 + c * 0.5) + land * c * H * 1.5 * ignite)
+      blastReady = t + blastCd
+      t = t + R.MAGE_GCD
+    else
+      local done = t + R.AB_CAST
+      Expire(done)
+      if done >= chEnd then ch, chEnd = 0, done + R.CHARGES.dur end
+      ch = math.min(R.CHARGES.max, ch + 1)
+      Count("ab", done, land * (Amt(ab, level) + R.AB_SP * (b.sp.arcane + chargeSp * ch)) * ArcCrit(cArc + incin) * b.dmgMult)
+      Barrage(land * mbAB)
+      t = done
+    end
+  end
+  local single = {
+    am = am and am[7] * land * (Amt(mv, level) + R.AM_SP * b.sp.arcane) * ArcCrit(cArc) * b.dmgMult or 0,
+    aw = aw and land * (Amt(aw, level) + b.sp.arcane + manaSp) * ArcCrit(cArc) * b.dmgMult or 0,
+    blast = blast and land * (Amt(blast, level) + R.BLAST_SP * b.sp.fire) * (1 + Cap(cFire + incin) * (0.5 + 1.5 * ignite)) * b.dmgMult or 0,
+    ab = land * (Amt(ab, level) + R.AB_SP * (b.sp.arcane + chargeSp)) * ArcCrit(cArc + incin) * b.dmgMult,
+  }
+  local pr, each, total = {}, {}, 0
+  for _, k in ipairs(keys) do
+    pr[k] = n[k] / SPAN
+    each[k] = n[k] > 0 and dmg[k] / n[k] or single[k]
+    total = total + dmg[k]
+  end
+  local rotDps = total / SPAN
+  local chAvg = chN > 0 and chSum / chN or 0
+
+  -- your fights at the same model
+  local own = { ["Arcane Blast"] = true }
+  if aw then own["Arcane Wrath"] = true end
+  if am then own["Arcane Missiles"] = true end
+  if blast then own["Fire Blast"] = true end
+  if ignite > 0 then own.Ignite = true end
+  local off, proc = b.Split(own)
+  local dps = rotDps + proc
+  local nowR, now
+  if b.measured then
+    nowR = { ab = b.Rate("Arcane Blast"), aw = aw and b.Rate("Arcane Wrath") or nil, blast = blast and b.Rate("Fire Blast") or nil,
+      am = am and b.Casts("Arcane Missiles", am[7]) or nil }
+    now = proc + off
+    for k, r in pairs(nowR) do now = now + r * each[k] end
+  end
+
+  -- per ability
+  local rows = {}
+  local function Pct(x) return F1(x * 100) .. "%" end
+  local outArc = (L"%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(math.min(cArc, 100)), F1(arcCritMult))
+  local outFire = (L"%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(math.min(cFire + incin, 100)), F1(1.5))
+  if am then
+    b.Row(rows, pr, nowR, each, "am", "Arcane Missiles", L"%s, when Missile Barrage is up",
+      (L"%s%d (from level %d%s): %d missiles, each %s, %s of spell power; with Missile Barrage (%s%d) one every 0.5 s (%s s); %s"):format(
+        WH, am[2], am[1], amBook and L", a book" or "", am[7], AmtText(mv, level), Pct(R.AM_SP), WH, R.BARRAGE.id, F1(amTime), outArc))
+  end
+  if aw then
+    b.Row(rows, pr, nowR, each, "aw", "Arcane Wrath", L"%s, whenever it is ready",
+      (L"%s%d (from level %d): %s, 100%% of spell power and of 5%% of your maximum mana (+%d); a %s s cast%s, %d s cooldown; %s"):format(
+        WH, aw[2], aw[1], AmtText(aw, level), Round(manaSp), F1(awCast),
+        tAccel and (L" (Accelerant rank %s: −%s s)"):format(tAccel.rank, F1(tAccel.vals[1] or 0)) or "", R.AW_CD, outArc))
+  end
+  if blast then
+    b.Row(rows, pr, nowR, each, "blast", "Fire Blast", L"%s, whenever it is ready",
+      (L"%s%d (from level %d): %s, %s of spell power; instant, %s s cooldown%s; %s%s"):format(
+        WH, blast[2], blast[1], AmtText(blast, level), Pct(R.BLAST_SP), F1(blastCd),
+        tImpFB and (L" (Improved Fire Blast rank %s: −%s s)"):format(tImpFB.rank, F1(tImpFB.vals[1] or 0)) or "", outFire,
+        ignite > 0 and (L"; Ignite %d%% of a crit"):format(Round(ignite * 100)) or ""))
+  end
+  b.Row(rows, pr, nowR, each, "ab", "Arcane Blast", L"%s, whenever nothing above is due",
+    (L"%s%d (from level %d): %s, %s of spell power; %s s cast; it first adds an Arcane Charge (%s%d): +%s spell damage (%d%% of your %d Intellect) for every school for %d s; %s%s"):format(
+      WH, ab[2], ab[1], AmtText(ab, level), Pct(R.AB_SP), F1(R.AB_CAST), WH, R.CHARGES.id, F1(chargeSp), R.CHARGES.pct, Round(input.int or 0), R.CHARGES.dur, outArc,
+      incin > 0 and (L", +%d%% (Incineration)"):format(incin) or ""))
+  b.Other(rows, off, "Arcane")
+
+  -- cooldowns
+  local cooldowns = {}
+  if tPoM and aw then b.PoM(cooldowns, "Arcane Wrath", awCast, rotDps, L"right before Arcane Wrath, if both are ready") end
+  if tAP then b.AP(cooldowns, rotDps, am and L"when Missile Barrage is up or Arcane Wrath is ready, if ready" or L"whenever it is ready") end
+
+  -- the order to press things in (the WoWSims Forever Arcane list)
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  P("Evocation", L"at 10% mana or less (mana is not in the calculation)")
+  if tAP then P("Arcane Power", am and L"when Missile Barrage is up or Arcane Wrath is ready, if ready" or L"whenever it is ready") end
+  if am then P("Arcane Missiles", L"when Missile Barrage is up") end
+  if aw then
+    if tPoM then P("Presence of Mind", L"right before Arcane Wrath, if both are ready") end
+    P("Arcane Wrath", L"whenever it is ready")
+  end
+  if blast then P("Fire Blast", L"whenever it is ready") end
+  P("Arcane Blast", L"otherwise")
+
+  -- the notes
+  notes[#notes + 1] = (L"How: the WoWSims Arcane list is played out for %d minutes on one target, with Missile Barrage at its expected rate (the share of a proc builds up with every landed spell, and the proc comes at a whole one)."):format(SPAN / 60)
+  notes[#notes + 1] = L"A calculation, not a mistake: the measured column is the average of your fights (several targets, running, mana and short fights are in it), the suggested one is the model's best order on one target."
+  notes[#notes + 1] = input.int and (L"Arcane Charges: +%s spell damage each (%d%% of your %d Intellect) for every school; they build up to 4 and go %d s after the first (nothing renews them); on average %s on in the calculation."):format(
+      F1(chargeSp), R.CHARGES.pct, Round(input.int), R.CHARGES.dur, F1(chAvg))
+    or L"Arcane Charges: the client gave no Intellect, so their spell damage is not counted."
+  if aw then
+    notes[#notes + 1] = maxMana and (L"Arcane Wrath: 5%% of your %d maximum mana (+%d) counts as its spell damage."):format(Round(maxMana), Round(manaSp))
+      or L"Arcane Wrath: the client gave no maximum mana, so the 5% of it that counts as its spell damage is not counted."
+  end
+  if am then
+    notes[#notes + 1] = (L"Missile Barrage (rank %s): %d%% from a landed Arcane Blast, %d%% from Arcane Wrath; in the calculation %s Arcane Missiles a minute."):format(
+      tMB.rank, Round(mbAB * 100), Round(mbAW * 100), F1(pr.am * 60))
+  else
+    notes[#notes + 1] = L"Without Missile Barrage the WoWSims Arcane list casts no Arcane Missiles."
+  end
+  if tAMind then notes[#notes + 1] = (L"Arcane Mind (rank %s): an Arcane crit does %s×."):format(tAMind.rank, F1(arcCritMult)) end
+  if tAI then
+    notes[#notes + 1] = aiAdd > 0 and (L"Arcane Impact: +%s%% arcane crit added (the game's arcane crit is not that much higher than its frost crit, so the character sheet does not include it)."):format(F1(aiAdd))
+      or L"Arcane Impact: the game's arcane crit is that much higher than its frost crit, so the character sheet already includes it."
+  end
+  if am then b.BookNote(notes, "Arcane Missiles", 8, R.MISSILES_BOOK, amBook, "Tome of Arcane Missiles VIII", 7) end
+  notes[#notes + 1] = L"The calculation does not count mana, and on this list it matters most: every Arcane Charge makes Arcane Blast cost 100% more, and WoWSims casts Evocation at 10% mana. Long fights can run dry."
+  notes[#notes + 1] = L"Not in the DPS above from the WoWSims list: the Arcane Wrath cast before the pull, the area part, trinkets and the other cooldowns it uses when Missile Barrage is up or Arcane Wrath is ready."
+  notes[#notes + 1] = L"WoWSims also has an Arcane and Fire list (arcaneFireFill, for other talents); it is not modelled here."
+  notes[#notes + 1] = (L"Order: the WoWSims Forever Arcane list (%s)."):format(R.MAGE_APL.arcane)
+
+  local parts = { "Arcane Blast" }
+  if aw then parts[#parts + 1] = L"Arcane Wrath on cooldown" end
+  if am then parts[#parts + 1] = L"Arcane Missiles on Missile Barrage" end
+  if blast then parts[#parts + 1] = L"Fire Blast on cooldown" end
+  local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
+
+  return { spec = "Arcane", dps = dps, now = now, fightSecs = b.T0, priority = priority, rows = rows, cooldowns = cooldowns,
+    notes = notes, summary = summary, plan = pr, each = each, rotDps = rotDps, other = proc, off = off, nowRates = nowR,
+    awCast = awCast, land = land, charges = chAvg, manaSp = manaSp, crit = { arcane = cArc, fire = cFire }, critMult = arcCritMult }
+end
+
 R.SPECS = { ROGUE = { [1] = function(ctx) return RogueRotation(ctx, 1) end, [2] = CombatRogue,
   [3] = function(ctx) return RogueRotation(ctx, 3) end },
-  WARRIOR = { [1] = function(ctx) return WarriorRotation(ctx, 1) end, [2] = function(ctx) return WarriorRotation(ctx, 2) end } }
+  WARRIOR = { [1] = function(ctx) return WarriorRotation(ctx, 1) end, [2] = function(ctx) return WarriorRotation(ctx, 2) end },
+  MAGE = { [1] = ArcaneMage, [2] = FireMage, [3] = FrostMage } }
 
 -- The rotation for the context's class and spec; nil and why when there is none (yet).
 function R.Build(ctx)
