@@ -249,6 +249,11 @@ local function GroupLoot(c)
     function() return LootFeedDB().self end,
     function(on) Run("lootfeed self " .. (on and "on" or "off")) end,
     L"Also the items you loot yourself.", "/wa lootfeed self on | off")
+  CheckRow(c, L"Who took each rolled item",
+    function() return not LootFeedDB().norolls end,
+    function(on) Run("lootfeed rolls " .. (on and "on" or "off")) end,
+    L"When a roll ends: the item, who took it and how (Need or Greed, with the roll), or that everyone passed. The Farming page keeps the last ones.",
+    "/wa lootfeed rolls on | off")
   DropRow(c, L"From quality", 150, function()
       local t = {}
       for q = 0, 4 do t[#t + 1] = { q, WA.Loot.QualityName(q) } end

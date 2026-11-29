@@ -2740,6 +2740,24 @@ function UI.pages.farm()
     rows = irows, limit = 15, empty = L"No item logged yet." } },
     { p = L"Merchant: the client's sell price for all of them. AH / ea: the cheapest auction in the last full scan (/wa ah).", muted = true } }, true, #irows)
 
+  -- group rolls: who took each item and how
+  local rrows = {}
+  for _, e in ipairs(store.rolls or {}) do
+    local when = date("%m/%d", e.t) == date("%m/%d") and date("%H:%M", e.t) or date(L"%m/%d %H:%M", e.t)
+    local how = LT.HowText(e)
+    local picks = LT.PicksText(e)
+    rrows[#rrows + 1] = { cells = {
+      Cell(LT.ItemIcon(e.id, 14) .. (e.link or LT.Link(e.id)), Plain(e.link or LT.Link(e.id))),
+      Cell(e.passed and Muted(L"nobody") or (LT.Colored(e.winner, e.class) or "?"), e.winner or ""),
+      Cell(LT.RollIcon(e.passed and "pass" or e.how, 14) .. (how and (e.passed and Muted(how) or how) or Muted("?")), (e.passed and 9 or ({ need = 1, greed = 2 })[e.how] or 5) * 1000 - (e.roll or 0)),
+      Cell(when, e.t) }, itemId = e.id,
+      tip = picks and (L"The picks:" .. "\n" .. picks) or nil }
+  end
+  out[#out + 1] = Section("farm.rolls", L"Group rolls: who took what", { { table = { id = "farm.rolls",
+    cols = { { L"Item", 0, flex = true }, { L"Taken by", 130 }, { L"How", 120 }, { L"Time", 74 } },
+    rows = rrows, limit = 10, empty = L"No roll seen yet: in a group, every rolled item lands here with who took it and how." } },
+    { p = L"From the client's roll lines and Loot History: Need or Greed and the winning roll, or that everyone passed. Hover a row for everyone's pick.", muted = true } }, true, #rrows)
+
   local all = LT.Mobs(store.mobs)
   out[#out + 1] = Section("farm.mobs", L"Every source since the log started", { { table = { id = "farm.mobs", cols = SOURCE_COLS,
     rows = SourceRows(LT, all), limit = 15, empty = L"Nothing logged yet." } } }, false, #all)

@@ -4,7 +4,8 @@
 -- is the money change while it is open, and the items are the slots you take. Values are the
 -- client's merchant price (GetItemInfo), read when they are shown. The session bar shows this
 -- session's mobs and best drop, the Farming page all of it.
--- The group loot feed shows the party's "receives loot" chat lines as floating text.
+-- The group loot feed shows the party's "receives loot" chat lines as floating text, and for each
+-- rolled item who took it in the end and how (Need, Greed), or that everyone passed (2.41.0).
 -- Combat events cannot be read in this client, and a GUID or name may come as a secret value
 -- (issecretvalue): those are left out. A corpse whose name the client does not give takes the
 -- last kill's name from the chat, marked as a guess that a sure name replaces.
@@ -360,9 +361,15 @@ local function LinkQuality(link)
   return select(3, GetItemInfo(link))
 end
 
--- The class color of a group member by name (white when not found).
-local function NameColor(name)
-  local short = name:match("^([^%-]+)") or name
+-- "Name-Realm" -> "Name".
+local function Short(name)
+  if type(name) ~= "string" or name == "" then return nil end
+  return name:match("^([^%-]+)") or name
+end
+
+-- The class (its file name, "ROGUE") of a group member by name, nil when not in the group.
+local function ClassOf(short)
+  if not short then return nil end
   local units = {}
   if IsInRaid and IsInRaid() then
     for i = 1, 40 do units[#units + 1] = "raid" .. i end
@@ -371,18 +378,27 @@ local function NameColor(name)
   end
   units[#units + 1] = "player"
   for _, u in ipairs(units) do
-    local n = Plain(UnitName(u))
-    if n == short then
+    if Plain(UnitName(u)) == short then
       local _, cls = UnitClass(u)
-      local c = cls and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
-      if c then
-        if c.colorStr then return "|c" .. c.colorStr .. short .. "|r" end
-        return ("|cff%02x%02x%02x%s|r"):format(c.r * 255, c.g * 255, c.b * 255, short)
-      end
-      break
+      return Plain(cls)
     end
   end
-  return short
+  return nil
+end
+
+-- A name in its class color (as it is without a class).
+local function Colored(name, cls)
+  local c = cls and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
+  if not c or not name then return name end
+  if c.colorStr then return "|c" .. c.colorStr .. name .. "|r" end
+  return ("|cff%02x%02x%02x%s|r"):format(c.r * 255, c.g * 255, c.b * 255, name)
+end
+LT.Colored = Colored
+
+-- The class color of a group member by name (white when not found).
+local function NameColor(name)
+  local short = Short(name) or name
+  return Colored(short, ClassOf(short))
 end
 
 local FEED_LIFE, FEED_FADE, FEED_MAX, FEED_LINE = 6, 1.5, 8, 18
@@ -454,15 +470,344 @@ end
 
 local function FeedOn() return db and not db.off end
 
+---------------------------------------------------------------------------
+-- group rolls: who took each item in the end, and how (2.41.0)
+---------------------------------------------------------------------------
+-- From the client only: the roll's chat lines (its LOOT_ROLL_* formats: the winner, in newer
+-- formats with the pick and the number; each roller's "Need Roll - 87 for ..." line before it)
+-- and its Loot History (C_LootHistory, where this client has it). One drop is one entry, whichever
+-- source names the winner first; the other only fills in what the first left out. The line says
+-- who took the item and how, or that everyone passed; the others' picks are in the tooltip.
+local ROLL_MAX = 60     -- finished rolls kept
+local ROLL_SAME = 60    -- s: the other source's report of the same item and winner this soon is the same drop
+local WON_FOLD = 15     -- s: the winner's "receives loot" line this soon after the win is folded into it
+local OPEN_FOR = 300    -- s: picks of a roll with no result after this long are dropped
+
+-- how -> the client's group loot button art
+LT.ROLL_ICON = { need = "Interface\\Buttons\\UI-GroupLoot-Dice-Up", greed = "Interface\\Buttons\\UI-GroupLoot-Coin-Up",
+  de = "Interface\\Buttons\\UI-GroupLoot-DE-Up", pass = "Interface\\Buttons\\UI-GroupLoot-Pass-Up" }
+-- the game's own words for the picks, kept in English in every language (as players say them)
+local ROLL_NAME = { need = "Need", greed = "Greed", de = "Disenchant", transmog = "Transmog", pass = "Pass" }
+function LT.RollName(how) return how and (ROLL_NAME[how] or how) or nil end
+
+-- The roll formats in the order they are tried: "You won: %s" also fits "%s won: %s", "Everyone
+-- passed on: %s" fits "%s passed on: %s", and a format with the pick fits the plain one.
+-- { global, kind, how, self, off spec }
+local ROLL_FORMATS = {
+  { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED_OFF_SPEC", "won", "need", true, true }, { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED", "won", "need", true },
+  { "LOOT_ROLL_YOU_WON_NO_SPAM_GREED", "won", "greed", true }, { "LOOT_ROLL_YOU_WON_NO_SPAM_DE", "won", "de", true },
+  { "LOOT_ROLL_YOU_WON_NO_SPAM_TRANSMOG", "won", "transmog", true },
+  { "LOOT_ROLL_WON_NO_SPAM_NEED_OFF_SPEC", "won", "need", false, true }, { "LOOT_ROLL_WON_NO_SPAM_NEED", "won", "need" },
+  { "LOOT_ROLL_WON_NO_SPAM_GREED", "won", "greed" }, { "LOOT_ROLL_WON_NO_SPAM_DE", "won", "de" },
+  { "LOOT_ROLL_WON_NO_SPAM_TRANSMOGRIFICATION", "won", "transmog" },
+  { "LOOT_ROLL_YOU_WON", "won", nil, true }, { "LOOT_ROLL_WON", "won" },
+  { "LOOT_ROLL_ALL_PASSED", "allpassed" },
+  { "LOOT_ROLL_ROLLED_NEED_ROLE_BONUS", "pick", "need" }, { "LOOT_ROLL_ROLLED_NEED", "pick", "need" },
+  { "LOOT_ROLL_ROLLED_GREED", "pick", "greed" }, { "LOOT_ROLL_ROLLED_DE", "pick", "de" },
+  { "LOOT_ROLL_ROLLED_TRANSMOG", "pick", "transmog" },
+  { "LOOT_ROLL_NEED_SELF_OFF_SPEC", "pick", "need", true, true }, { "LOOT_ROLL_NEED_SELF", "pick", "need", true },
+  { "LOOT_ROLL_GREED_SELF", "pick", "greed", true }, { "LOOT_ROLL_DISENCHANT_SELF", "pick", "de", true },
+  { "LOOT_ROLL_PASSED_SELF_AUTO", "pick", "pass", true }, { "LOOT_ROLL_PASSED_SELF", "pick", "pass", true },
+  { "LOOT_ROLL_NEED", "pick", "need" }, { "LOOT_ROLL_GREED", "pick", "greed" }, { "LOOT_ROLL_DISENCHANT", "pick", "de" },
+  { "LOOT_ROLL_PASSED_AUTO", "pick", "pass" }, { "LOOT_ROLL_PASSED_AUTO_FEMALE", "pick", "pass" },
+  { "LOOT_ROLL_PASSED", "pick", "pass" },
+}
+local rollPatterns
+
+-- Each format's pattern, and what each capture is: "s" (the item when it is an item link, else
+-- the name), "id" (the number of a lootHistory link) or "roll" (any other number).
+local function RollPatterns()
+  if rollPatterns then return rollPatterns end
+  rollPatterns = {}
+  for _, f in ipairs(ROLL_FORMATS) do
+    local fmt = _G[f[1]]
+    if type(fmt) == "string" and fmt:find("%", 1, true) then
+      local kinds = {}
+      for before, spec in fmt:gmatch("(.-)%%%d?%$?([sd])") do
+        kinds[#kinds + 1] = spec == "s" and "s" or (before:find("lootHistory:$") and "id" or "roll")
+      end
+      rollPatterns[#rollPatterns + 1] = { p = Pattern(fmt).p, kinds = kinds, kind = f[2], how = f[3], self = f[4], off = f[5] }
+    end
+  end
+  return rollPatterns
+end
+
+-- A roll chat line -> { kind = "won" | "allpassed" | "pick", how, self, off, name, link, roll, hid }.
+function LT.ParseRoll(msg)
+  if type(msg) ~= "string" or not msg:find("|Hitem:", 1, true) then return nil end
+  for _, rp in ipairs(RollPatterns()) do
+    local caps = { msg:match(rp.p) }
+    if caps[1] and #caps == #rp.kinds then
+      local r = { kind = rp.kind, how = rp.how, self = rp.self, off = rp.off }
+      for i, k in ipairs(rp.kinds) do
+        local c = caps[i]
+        if k == "s" then
+          if c:find("|Hitem:", 1, true) then r.link = c elseif not c:find("|H", 1, true) then r.name = c end
+        elseif k == "roll" then r.roll = tonumber(c)
+        else r.hid = tonumber(c) end
+      end
+      if r.link and (r.self or r.kind == "allpassed" or r.name) then return r end
+    end
+  end
+  return nil
+end
+
+local function Me() return Plain(UnitName("player")) or YOU or "You" end
+
+local function ItemIcon(id, size)
+  local tex = id and ((C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
+    or select(10, GetItemInfo(id)))
+  tex = Plain(tex)
+  if not tex then return "" end
+  return ("|T%s:%d:%d:0:0:64:64:5:59:5:59|t "):format(tostring(tex), size, size)
+end
+LT.ItemIcon = ItemIcon
+
+local function RollIcon(how, size)
+  local tex = how and LT.ROLL_ICON[how]
+  return tex and ("|T%s:%d:%d|t "):format(tex, size, size) or ""
+end
+LT.RollIcon = RollIcon
+
+local function Hex(kind)
+  local S = WA.Style
+  return S and S.HEX and S.HEX[kind] or "ffffff"
+end
+local HOW_HEX = { need = "gold", greed = "good", de = "text", transmog = "text", pass = "muted" }
+
+-- "Need 87", "Greed (off spec)", or only the number when the pick is not known.
+function LT.HowText(e)
+  if e.passed then return L"everyone passed" end
+  local s = e.how and LT.RollName(e.how) or nil
+  if s and e.off then s = s .. L" (off spec)" end
+  if e.roll then s = (s and (s .. " ") or "") .. e.roll end
+  return s
+end
+
+-- The roll's line: the item, who took it and how (its button art and its pick in that color).
+function LT.RollText(e, size)
+  size = size or 14
+  local item = ItemIcon(e.id, size) .. (e.link or LT.Link(e.id))
+  local sep = "  |cff" .. Hex("muted") .. "»|r  "
+  if e.passed then
+    return item .. sep .. RollIcon("pass", size) .. "|cff" .. Hex("muted") .. LT.HowText(e) .. "|r"
+  end
+  local how = LT.HowText(e)
+  return item .. sep .. RollIcon(e.how, size) .. (Colored(e.winner, e.class) or "?")
+    .. (how and ("  |cff" .. Hex(HOW_HEX[e.how] or "muted") .. how .. "|r") or "")
+end
+
+-- The others' picks, for the tooltip: "Need 87: Name, Greed 12: Name2, Pass: Name3".
+function LT.PicksText(e)
+  if type(e.picks) ~= "table" then return nil end
+  local list = {}
+  for who, p in pairs(e.picks) do list[#list + 1] = { who = who, how = p.how, roll = p.roll or -1 } end
+  if #list == 0 then return nil end
+  local ORDER = { need = 1, greed = 2, de = 3, transmog = 4, pass = 5 }
+  table.sort(list, function(a, b)
+    local oa, ob = ORDER[a.how] or 6, ORDER[b.how] or 6
+    if oa ~= ob then return oa < ob end
+    if a.roll ~= b.roll then return a.roll > b.roll end
+    return a.who < b.who
+  end)
+  local parts = {}
+  for _, p in ipairs(list) do
+    parts[#parts + 1] = (LT.RollName(p.how) or "?") .. (p.roll >= 0 and (" " .. p.roll) or "") .. ": " .. p.who
+  end
+  return table.concat(parts, "\n")
+end
+
+local open = {}      -- key -> a roll still going: { t, picks = { name -> { how, roll, off } } }
+local histDone = {}  -- Loot History drops already taken
+
+local function DropKey(r) return r.hid and ("h" .. r.hid) or ("i" .. tostring(ItemId(r.link) or r.link)) end
+
+local function RollsOn() return FeedOn() and not db.norolls end
+
+local function RollFeed(e)
+  if not RollsOn() then return end
+  local q = LinkQuality(e.link or "")
+  if q and q < (db.quality or 1) then return end
+  e.shown = true
+  LT.Feed(LT.RollText(e, 16))
+end
+
+-- A drop's result { link, src, winner, class, how, roll, off, passed, picks, me }: a new entry, or
+-- what the other source's report of it left out.
+local function Finish(res)
+  local id = ItemId(res.link)
+  if not id or not store then return nil end
+  store.rolls = store.rolls or {}
+  local now = time()
+  for _, e in ipairs(store.rolls) do
+    if now - e.t > ROLL_SAME then break end
+    if e.id == id and not e.src[res.src] and e.winner == res.winner and (not e.passed) == (not res.passed) then
+      e.src[res.src] = true
+      e.how, e.roll, e.off = e.how or res.how, e.roll or res.roll, e.off or res.off
+      e.class, e.picks = e.class or res.class, e.picks or res.picks
+      if LT.onChange then LT.onChange() end
+      return e, false
+    end
+  end
+  local e = { t = now, id = id, link = res.link, winner = res.winner, class = res.class, how = res.how, roll = res.roll,
+    off = res.off, passed = res.passed, picks = res.picks, me = res.me, src = { [res.src] = true } }
+  table.insert(store.rolls, 1, e)
+  while #store.rolls > ROLL_MAX do table.remove(store.rolls) end
+  RollFeed(e)
+  if LT.onChange then LT.onChange() end
+  return e, true
+end
+LT.FinishRoll = Finish
+
+local function OnRoll(r)
+  local key = DropKey(r)
+  local now = time()
+  if r.kind == "pick" then
+    for k, d in pairs(open) do if now - d.t > OPEN_FOR then open[k] = nil end end
+    local d = open[key]
+    if not d then d = { t = now, picks = {} } open[key] = d end
+    local who = r.self and Me() or Short(r.name)
+    if not who then return end
+    local p = d.picks[who] or {}
+    d.picks[who] = p
+    p.how = r.how or p.how
+    p.roll = r.roll or p.roll
+    p.off = r.off or p.off
+    return
+  end
+  local d = open[key]
+  open[key] = nil
+  local res = { link = r.link, src = "chat", picks = d and d.picks or nil }
+  if r.kind == "allpassed" then
+    res.passed = true
+  else
+    res.winner = r.self and Me() or Short(r.name)
+    res.me = r.self or nil
+    local p = d and res.winner and d.picks[res.winner]
+    res.how = r.how or (p and p.how)
+    res.roll = r.roll or (p and p.roll)
+    res.off = r.off or (p and p.off)
+    res.class = ClassOf(res.winner)
+  end
+  Finish(res)
+end
+
+-- Enum.EncounterLootDropRollState -> how, by the names the client gives its values.
+local stateHow, stateOff
+local function StateHow(state)
+  if not stateHow then
+    stateHow, stateOff = {}, {}
+    local E = Enum and Enum.EncounterLootDropRollState
+    for name, v in pairs(type(E) == "table" and E or {}) do
+      local n = tostring(name):lower()
+      stateHow[v] = (n:find("^need") and "need") or (n:find("greed") and "greed") or (n:find("transmog") and "transmog")
+        or (n:find("disenchant") and "de") or (n == "pass" and "pass") or nil
+      stateOff[v] = n:find("offspec") and true or nil
+    end
+  end
+  if state == nil then return nil end
+  return stateHow[state], stateOff[state]
+end
+
+-- The Loot History of newer clients: one drop's rolls and winner (LOOT_HISTORY_UPDATE_DROP).
+local function HistoryDrop(encounterID, lootListID)
+  local get = C_LootHistory and C_LootHistory.GetSortedInfoForDrop
+  if not get or encounterID == nil or lootListID == nil then return end
+  local key = "e" .. tostring(encounterID) .. ":" .. tostring(lootListID)
+  if histDone[key] then return end
+  local ok, info = pcall(get, encounterID, lootListID)
+  if not ok or type(info) ~= "table" then return end
+  local link = Plain(info.itemHyperlink)
+  if type(link) ~= "string" then return end
+  local res = { link = link, src = "history" }
+  local w = info.winner
+  if type(w) == "table" then
+    res.winner = Short(Plain(w.playerName))
+    if not res.winner then return end
+    res.class = Plain(w.playerClass)
+    res.roll = tonumber(Plain(w.roll))
+    res.how, res.off = StateHow(Plain(w.state))
+    res.me = (Plain(w.isSelf) == true or res.winner == Me()) or nil
+  elseif Plain(info.allPassed) == true then
+    res.passed = true
+  else
+    return
+  end
+  local picks = {}
+  for _, r in ipairs(type(info.rollInfos) == "table" and info.rollInfos or {}) do
+    local who = type(r) == "table" and Short(Plain(r.playerName))
+    if who then
+      local how, off = StateHow(Plain(r.state))
+      picks[who] = { how = how, roll = tonumber(Plain(r.roll)), off = off }
+    end
+  end
+  if next(picks) then res.picks = picks end
+  histDone[key] = true
+  Finish(res)
+end
+
+-- The Loot History of older clients: every finished roll it holds (LOOT_HISTORY_ROLL_COMPLETE).
+local TYPE_HOW
+local function HistoryItems(prime)
+  local CH = C_LootHistory
+  if not (CH and CH.GetItem and CH.GetPlayerInfo and CH.GetNumItems) then return end
+  TYPE_HOW = TYPE_HOW or { [LOOT_ROLL_TYPE_NEED or 1] = "need", [LOOT_ROLL_TYPE_GREED or 2] = "greed",
+    [LOOT_ROLL_TYPE_DISENCHANT or 3] = "de", [LOOT_ROLL_TYPE_PASS or 0] = "pass" }
+  local okN, n = pcall(CH.GetNumItems)
+  n = okN and tonumber(Plain(n)) or 0
+  for i = 1, n do
+    local ok, rollID, link, numPlayers, isDone, winnerIdx, isMasterLoot = pcall(CH.GetItem, i)
+    rollID, link, numPlayers, isDone, winnerIdx = Plain(rollID), Plain(link), tonumber(Plain(numPlayers)), Plain(isDone), Plain(winnerIdx)
+    local key = rollID and ("r" .. tostring(rollID))
+    if ok and key and isDone and not histDone[key] then
+      histDone[key] = true
+      -- a master looter's item was not rolled for: no winner here does not mean everyone passed
+      if not prime and type(link) == "string" and Plain(isMasterLoot) ~= true then
+        local res = { link = link, src = "history", picks = {} }
+        for j = 1, numPlayers or 0 do
+          local okP, name, class, rollType, roll = pcall(CH.GetPlayerInfo, i, j)
+          local who = okP and Short(Plain(name))
+          if who then
+            local p = { how = TYPE_HOW[Plain(rollType)], roll = tonumber(Plain(roll)), class = Plain(class) }
+            res.picks[who] = p
+            if j == winnerIdx then res.winner, res.class, res.how, res.roll = who, p.class, p.how, p.roll end
+          end
+        end
+        if not next(res.picks) then res.picks = nil end
+        if res.winner then res.me = res.winner == Me() or nil else res.passed = true end
+        Finish(res)
+      end
+    end
+  end
+end
+
+-- The winner's "receives loot" line right after the roll line that said it: folded into it.
+local function Folded(id, who)
+  if not store or not store.rolls or not id then return false end
+  local now = time()
+  for _, e in ipairs(store.rolls) do
+    if now - e.t > WON_FOLD then break end
+    if e.id == id and e.winner == who and e.shown and not e.folded then
+      e.folded = true
+      return true
+    end
+  end
+  return false
+end
+
 local function OnLootChat(msg)
-  if not FeedOn() or not (IsInGroup and IsInGroup()) then return end
   msg = Plain(msg)
+  if type(msg) ~= "string" then return end
+  local r = LT.ParseRoll(msg)
+  if r then OnRoll(r) return end
+  if not FeedOn() or not (IsInGroup and IsInGroup()) then return end
   local name, link, count, self = LT.ParseLoot(msg)
   if not link then return end
+  if Folded(ItemId(link), self and Me() or Short(name)) then return end
   if self and not db.self then return end
   local q = LinkQuality(link)
   if q and q < (db.quality or 1) then return end
-  local who = self and NameColor(Plain(UnitName("player")) or (YOU or "You")) or NameColor(name or "?")
+  local who = self and NameColor(Me()) or NameColor(name or "?")
   LT.Feed(who .. ": " .. link .. (count > 1 and (" x" .. count) or ""))
 end
 
@@ -477,6 +822,8 @@ H.LOOT_SLOT_CLEARED = SlotCleared
 function H.LOOT_CLOSED() if win then win.closed = GetTime() end end
 H.PLAYER_MONEY = MoneyChanged
 H.CHAT_MSG_LOOT = OnLootChat
+H.LOOT_HISTORY_UPDATE_DROP = HistoryDrop
+function H.LOOT_HISTORY_ROLL_COMPLETE() HistoryItems(false) end
 function H.PLAYER_TARGET_CHANGED() Learn("target") end
 function H.UPDATE_MOUSEOVER_UNIT() Learn("mouseover") end
 function H.NAME_PLATE_UNIT_ADDED(unit) if unit then Learn(unit) end end
@@ -511,6 +858,8 @@ WA.onLoad[#WA.onLoad + 1] = function()
   store = WA.charDB.loot
   store.since = store.since or time()
   store.mobs, store.items, store.zones, store.log = store.mobs or {}, store.items or {}, store.zones or {}, store.log or {}
+  store.rolls = store.rolls or {}
+  pcall(HistoryItems, true) -- the rolls the Loot History already holds (after a reload) are not new
   WA.db.npcNames = WA.db.npcNames or {}
   names = WA.db.npcNames
   lastMoney = GetMoney()
@@ -548,6 +897,9 @@ local function FeedCommand(rest)
   elseif cmd == "self" then
     db.self = arg == "on" or nil
     WA.Print(L"your own loot in the feed: " .. (db.self and L"on" or L"off"))
+  elseif cmd == "rolls" then
+    db.norolls = arg == "off" or nil
+    WA.Print(L"who took each rolled item, in the feed: " .. (db.norolls and L"off" or L"on"))
   elseif cmd == "quality" and tonumber(arg) then
     db.quality = math.max(0, math.min(4, math.floor(tonumber(arg))))
     WA.Print(L"group loot feed from: " .. LT.QualityName(db.quality))
@@ -556,17 +908,20 @@ local function FeedCommand(rest)
     local _, link = GetItemInfo(2589)
     LT.Feed(L"[Test] " .. me .. ": " .. (link or "|cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r") .. " x3")
     local _, link2 = GetItemInfo(2075)
-    LT.Feed(L"[Test] " .. "|cfffff569Rogue|r: " .. (link2 or "|cff1eff00|Hitem:2075::::::::|h[Priest's Mace]|h|r"))
+    link2 = link2 or "|cff1eff00|Hitem:2075::::::::|h[Priest's Mace]|h|r"
+    LT.Feed(L"[Test] " .. "|cfffff569Rogue|r: " .. link2)
+    LT.Feed(L"[Test] " .. LT.RollText({ id = 2075, link = link2, winner = "Rogue", class = "ROGUE", how = "need", roll = 87 }, 16))
+    LT.Feed(L"[Test] " .. LT.RollText({ id = 2075, link = link2, passed = true }, 16))
   elseif cmd == "move" then
     LT.SetMoving(not (feed and feed.moving))
   else
-    WA.Print((L"group loot feed: %s · from %s · your own loot %s"):format(FeedOn() and L"on" or L"off",
-      LT.QualityName(db.quality or 1), db.self and L"on" or L"off"))
-    WA.Print("/wa lootfeed on | off | self on|off | quality 0-4 | test | move")
+    WA.Print((L"group loot feed: %s · from %s · your own loot %s · rolls %s"):format(FeedOn() and L"on" or L"off",
+      LT.QualityName(db.quality or 1), db.self and L"on" or L"off", db.norolls and L"off" or L"on"))
+    WA.Print("/wa lootfeed on | off | self on|off | rolls on|off | quality 0-4 | test | move")
   end
 end
 LT.Command = FeedCommand
-WA.Command("lootfeed", FeedCommand, L"/wa lootfeed on | off | self on|off | quality 0-4 | test | move – who in your group looted what, as floating text")
+WA.Command("lootfeed", FeedCommand, L"/wa lootfeed on | off | self on|off | rolls on|off | quality 0-4 | test | move – who in your group looted what, and who took each rolled item and how, as floating text")
 WA.Command("loot", function()
   if WA.UI and WA.UI.Show then WA.UI.Show("farm") end
 end, L"/wa loot – the Farming page: what you looted, where and from what")
