@@ -1741,8 +1741,8 @@ function UI.pages.combat()
         end
       end
       if class == "HUNTER" then
-        local base, pos, neg = UnitAttackPower and UnitAttackPower("player")
-        local rb, rpos, rneg = UnitRangedAttackPower and UnitRangedAttackPower("player")
+        local base, pos, neg = G.Read("ap", UnitAttackPower, "player")
+        local rb, rpos, rneg = G.Read("rap", UnitRangedAttackPower, "player")
         local melee = (base or 0) + (pos or 0) + (neg or 0)
         local ranged = (rb or 0) + (rpos or 0) + (rneg or 0)
         Ref(L"Pet's inherited AP", ("+%d"):format(math.floor(C.REF.HunterPetAp(melee, ranged) + 0.5)),
@@ -1750,7 +1750,7 @@ function UI.pages.combat()
       end
       if class == "WARLOCK" and GetSpellBonusDamage then
         -- the game's per-school numbers already include the general bonus: S = max(shadow, fire)
-        local shadow, fire = GetSpellBonusDamage(6) or 0, GetSpellBonusDamage(3) or 0
+        local shadow, fire = G.Read("sp6", GetSpellBonusDamage, 6) or 0, G.Read("sp3", GetSpellBonusDamage, 3) or 0
         local ap, sp, s = C.REF.WarlockDemon(0, shadow, fire)
         Ref(L"Demon's inherited AP / spell damage", ("+%d / +%d"):format(math.floor(ap + 0.5), math.floor(sp + 0.5)),
           (L"S = max(%d shadow, %d fire) = %d (the game's per-school value already includes the general bonus); 0.17 × S and 0.10 × S (%s)"):format(shadow, fire, s, C.REF.demonSource))

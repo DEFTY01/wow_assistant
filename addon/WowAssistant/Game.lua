@@ -738,6 +738,25 @@ local function KnownSpells()
   return known
 end
 
+-- In combat the client may hand out secret numbers (issecretvalue): they cannot be added or
+-- compared, and touching them taints the addon. Each read keeps its last readable values, and a
+-- secret one is replaced by the last readable value of that read (nil before the first one).
+local readable = {}
+local function Clear(key, v)
+  if issecretvalue and issecretvalue(v) then return readable[key] end
+  if type(v) == "number" then readable[key] = v end
+  return v
+end
+-- fn(...)'s results, each made readable; key names the call and its arguments.
+function G.Read(key, fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local r = { n = 0 }
+  local function Pack(...) r.n = select("#", ...) for i = 1, r.n do r[i] = Clear(key .. "#" .. i, (select(i, ...))) end end
+  Pack(fn(...))
+  return unpack(r, 1, r.n)
+end
+local Read = G.Read
+
 -- The same by spell id (a book's rank is a spell of its own); nil when the book was never read.
 local function KnownSpellIds()
   local list = WA.char and WA.char.spells
@@ -795,24 +814,23 @@ function G.Supported() return M.CLASSES[G.Class() or ""] ~= nil end
 
 function G.ModelInput()
   local equipped, order = G.Equipped()
-  local _, agi = UnitStat("player", 2)
-  local _, str = UnitStat("player", 1)
-  local base, pos, neg = UnitAttackPower("player")
+  local _, agi = Read("stat2", UnitStat, "player", 2)
+  local _, str = Read("stat1", UnitStat, "player", 1)
+  local base, pos, neg = Read("ap", UnitAttackPower, "player")
   local input = {
     class = G.Class(),
-    level = UnitLevel("player"), agi = agi or 0, str = str or 0, ap = (base or 0) + (pos or 0) + (neg or 0),
-    crit = GetCritChance and GetCritChance() or 0, hit = GetHitModifier and (GetHitModifier() or 0) or 0,
-    equipped = equipped, slotOrder = order, talents = G.Talents(), combat = G.CombatReport(true, UnitLevel("player")),
+    level = Read("level", UnitLevel, "player"), agi = agi or 0, str = str or 0, ap = (base or 0) + (pos or 0) + (neg or 0),
+    crit = Read("crit", GetCritChance) or 0, hit = Read("hit", GetHitModifier) or 0,
+    equipped = equipped, slotOrder = order, talents = G.Talents(), combat = G.CombatReport(true, Read("level", UnitLevel, "player")),
     buffs = WA.charDB and WA.charDB.buffs or {}, skills = WA.char and WA.char.skills,
     weapons = G.WeaponSkills(equipped), faction = UnitFactionGroup and UnitFactionGroup("player") or nil,
   }
   if input.class == "HUNTER" then
-    local rb, rp, rn = 0, 0, 0
-    if UnitRangedAttackPower then rb, rp, rn = UnitRangedAttackPower("player") end
+    local rb, rp, rn = Read("rap", UnitRangedAttackPower, "player")
     input.rap = (rb or 0) + (rp or 0) + (rn or 0)
-    input.rangedCrit = GetRangedCritChance and GetRangedCritChance() or input.crit
+    input.rangedCrit = Read("rcrit", GetRangedCritChance) or input.crit
     local w = equipped.RANGED and equipped.RANGED.stats.weapon
-    local speed = UnitRangedDamage and UnitRangedDamage("player")
+    local speed = Read("rspeed", UnitRangedDamage, "player")
     if w and speed and speed > 0 then input.haste = w.speed / speed end
     local ammoLink = GetInventoryItemLink("player", INVSLOT_AMMO or 0)
     input.ammoDps = AmmoDps(ammoLink) or 0
@@ -824,75 +842,75 @@ function G.ModelInput()
       if (input.level or 0) >= 10 and not known["Call Pet"] then input.hasPet = false end
     end
   elseif input.class == "SHAMAN" then
-    local _, int = UnitStat("player", 4)
+    local _, int = Read("stat4", UnitStat, "player", 4)
     input.int = int or 0
     -- nature (school 4): Lightning Bolt and Earth Shock
-    input.sp = GetSpellBonusDamage and (GetSpellBonusDamage(4) or 0) or 0
-    input.spellCrit = GetSpellCritChance and (GetSpellCritChance(4) or 0) or 0
-    input.spellHit = GetSpellHitModifier and (GetSpellHitModifier() or 0) or 0
+    input.sp = Read("sp4", GetSpellBonusDamage, 4) or 0
+    input.spellCrit = Read("scrit4", GetSpellCritChance, 4) or 0
+    input.spellHit = Read("shit", GetSpellHitModifier) or 0
     local known = KnownSpells()
     if known then input.known = { Stormstrike = known.Stormstrike or nil } end
   elseif input.class == "DRUID" then
-    local _, int = UnitStat("player", 4)
+    local _, int = Read("stat4", UnitStat, "player", 4)
     input.int = int or 0
     -- nature (school 4): Wrath and Moonfire's nature part
-    input.sp = GetSpellBonusDamage and (GetSpellBonusDamage(4) or 0) or 0
-    input.spellCrit = GetSpellCritChance and (GetSpellCritChance(4) or 0) or 0
-    input.spellHit = GetSpellHitModifier and (GetSpellHitModifier() or 0) or 0
+    input.sp = Read("sp4", GetSpellBonusDamage, 4) or 0
+    input.spellCrit = Read("scrit4", GetSpellCritChance, 4) or 0
+    input.spellHit = Read("shit", GetSpellHitModifier) or 0
     input.tab = (G.MainTalentTab())
     -- the shapeshift form now (1 Cat, 5 Bear, 8 Dire Bear, 31 Moonkin): attack power read in Cat
     -- Form is kept for when the sheet is read in another form
-    local id = GetShapeshiftFormID and GetShapeshiftFormID() or nil
+    local id = Read("form", GetShapeshiftFormID)
     input.form = id == 1 and "cat" or (id == 5 or id == 8) and "bear" or id == 31 and "moonkin" or id and "other" or "caster"
     if input.form == "cat" and WA.charDB then WA.charDB.catAp = input.ap end
     input.catAp = WA.charDB and WA.charDB.catAp or nil
     local known = KnownSpells()
     if known then input.known = { ["Cat Form"] = known["Cat Form"] or false } end
   elseif input.class == "WARLOCK" then
-    local _, int = UnitStat("player", 4)
+    local _, int = Read("stat4", UnitStat, "player", 4)
     input.int = int or 0
     -- shadow (school 6): Shadow Bolt, Corruption, Bane of Agony
-    input.sp = GetSpellBonusDamage and (GetSpellBonusDamage(6) or 0) or 0
-    input.spellCrit = GetSpellCritChance and (GetSpellCritChance(6) or 0) or 0
+    input.sp = Read("sp6", GetSpellBonusDamage, 6) or 0
+    input.spellCrit = Read("scrit6", GetSpellCritChance, 6) or 0
     -- fire (school 3) beside it: Malevolence is shadow crit, so the gap tells whether the sheet has it
-    input.spellCritFire = GetSpellCritChance and (GetSpellCritChance(3) or 0) or nil
-    input.spellHit = GetSpellHitModifier and (GetSpellHitModifier() or 0) or 0
+    input.spellCritFire = Read("scrit3", GetSpellCritChance, 3)
+    input.spellHit = Read("shit", GetSpellHitModifier) or 0
   elseif input.class == "MAGE" then
-    local _, int = UnitStat("player", 4)
+    local _, int = Read("stat4", UnitStat, "player", 4)
     input.int = int or 0
     -- fire (school 3): Fireball; frost (school 5): Frostbolt. Mage.lua picks the main nuke's.
-    input.spFire = GetSpellBonusDamage and (GetSpellBonusDamage(3) or 0) or 0
-    input.spFrost = GetSpellBonusDamage and (GetSpellBonusDamage(5) or 0) or 0
-    input.spellCrit = GetSpellCritChance and math.max(GetSpellCritChance(3) or 0, GetSpellCritChance(5) or 0) or 0
-    input.spellCritFire = GetSpellCritChance and (GetSpellCritChance(3) or 0) or nil
-    input.spellCritFrost = GetSpellCritChance and (GetSpellCritChance(5) or 0) or nil
+    input.spFire = Read("sp3", GetSpellBonusDamage, 3) or 0
+    input.spFrost = Read("sp5", GetSpellBonusDamage, 5) or 0
+    input.spellCrit = math.max(Read("scrit3", GetSpellCritChance, 3) or 0, Read("scrit5", GetSpellCritChance, 5) or 0)
+    input.spellCritFire = Read("scrit3", GetSpellCritChance, 3)
+    input.spellCritFrost = Read("scrit5", GetSpellCritChance, 5)
     -- arcane (school 7): Arcane Blast, Arcane Missiles, Arcane Wrath; Arcane Wrath also counts 5% of
     -- your maximum mana. The spellbook's ids tell a book's rank (Rotation.lua).
-    input.spArcane = GetSpellBonusDamage and (GetSpellBonusDamage(7) or 0) or 0
-    input.spellCritArcane = GetSpellCritChance and (GetSpellCritChance(7) or 0) or nil
-    input.maxMana = UnitPowerMax and UnitPowerMax("player", 0) or nil
+    input.spArcane = Read("sp7", GetSpellBonusDamage, 7) or 0
+    input.spellCritArcane = Read("scrit7", GetSpellCritChance, 7)
+    input.maxMana = Read("maxmana", UnitPowerMax, "player", 0)
     input.knownIds = KnownSpellIds()
-    input.spellHit = GetSpellHitModifier and (GetSpellHitModifier() or 0) or 0
+    input.spellHit = Read("shit", GetSpellHitModifier) or 0
     input.tab = (G.MainTalentTab())
   elseif input.class == "WARRIOR" then
     input.tab = (G.MainTalentTab())
   elseif input.class == "PRIEST" then
-    local _, int = UnitStat("player", 4)
+    local _, int = Read("stat4", UnitStat, "player", 4)
     input.int = int or 0
     -- holy (school 2): Smite, Holy Fire; shadow (school 6): Mind Blast, Shadow Word: Pain, Mind Flay
-    input.spHoly = GetSpellBonusDamage and (GetSpellBonusDamage(2) or 0) or 0
-    input.spShadow = GetSpellBonusDamage and (GetSpellBonusDamage(6) or 0) or 0
-    input.spellCrit = GetSpellCritChance and math.max(GetSpellCritChance(2) or 0, GetSpellCritChance(6) or 0) or 0
+    input.spHoly = Read("sp2", GetSpellBonusDamage, 2) or 0
+    input.spShadow = Read("sp6", GetSpellBonusDamage, 6) or 0
+    input.spellCrit = math.max(Read("scrit2", GetSpellCritChance, 2) or 0, Read("scrit6", GetSpellCritChance, 6) or 0)
     -- by school too: Holy Specialization is holy crit, so the gap tells whether the sheet has it
-    input.spellCritHoly = GetSpellCritChance and (GetSpellCritChance(2) or 0) or nil
-    input.spellCritShadow = GetSpellCritChance and (GetSpellCritChance(6) or 0) or nil
-    input.spellHit = GetSpellHitModifier and (GetSpellHitModifier() or 0) or 0
+    input.spellCritHoly = Read("scrit2", GetSpellCritChance, 2)
+    input.spellCritShadow = Read("scrit6", GetSpellCritChance, 6)
+    input.spellHit = Read("shit", GetSpellHitModifier) or 0
     input.tab = (G.MainTalentTab())
   elseif input.class == "PALADIN" then
-    local _, int = UnitStat("player", 4)
+    local _, int = Read("stat4", UnitStat, "player", 4)
     input.int = int or 0
     -- holy (school 2): Holy Strike's flat part, Seal of Righteousness, Seal of Command
-    input.spHoly = GetSpellBonusDamage and (GetSpellBonusDamage(2) or 0) or 0
+    input.spHoly = Read("sp2", GetSpellBonusDamage, 2) or 0
     input.tab = (G.MainTalentTab())
   end
   -- every class gets the spec (WA-030); the models that branch on it read input.tab
