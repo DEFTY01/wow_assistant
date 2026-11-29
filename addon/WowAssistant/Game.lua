@@ -915,6 +915,9 @@ function G.ModelInput()
     input.int = int or 0
     -- holy (school 2): Holy Strike's flat part, Seal of Righteousness, Seal of Command
     input.spHoly = Read("sp2", GetSpellBonusDamage, 2) or 0
+    -- holy spell crit and hit: Consecration, Holy Shock (Rotation.lua)
+    input.spellCrit = Read("scrit2", GetSpellCritChance, 2) or 0
+    input.spellHit = Read("shit", GetSpellHitModifier) or 0
     input.tab = (G.MainTalentTab())
   end
   -- every class gets the spec (WA-030); the models that branch on it read input.tab

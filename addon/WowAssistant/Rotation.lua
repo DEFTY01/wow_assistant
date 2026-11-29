@@ -2,7 +2,8 @@
 -- (WA-007a) and Subtlety (WA-007c); the warrior's Arms (WA-008a) and Fury (WA-008b); the mage's
 -- Arcane (WA-009a), Fire (WA-009b) and Frost (WA-009c); the hunter's Beast Mastery (WA-011a),
 -- Marksmanship (WA-011b) and Survival (WA-011c); the warlock's Affliction (WA-010a), Demonology
--- (WA-010b) and Destruction (WA-010c); the shaman's Elemental (WA-012a) and Enhancement (WA-012b).
+-- (WA-010b) and Destruction (WA-010c); the shaman's Elemental (WA-012a) and Enhancement (WA-012b);
+-- the paladin's Protection (WA-015b) and Retribution (WA-015a).
 --
 -- A rotation is a calculation, not a verdict: it says what order the class model expects the most
 -- damage from, with the numbers behind it, and sets your recorded fights beside it. A gap between
@@ -3534,6 +3535,288 @@ local function ShamanRotation(ctx, tab)
     nowRates = nowR, land = land, lbCast = lbCast, shockCd = shockCd, list = enh and "enh" or "ele" }
 end
 
+---------------------------------------------------------------------------
+-- Paladin: Protection (WA-015b), Retribution (WA-015a)
+---------------------------------------------------------------------------
+-- WoWSims Forever's spell rows (sim/core/spelldata/spells_auto_gen.go) and its paladin code
+-- (sim/paladin/*.go). A value that grows with the level: base + gain a level, up to the last level.
+-- Seal of Righteousness { level, seal id, per-hit value, gain, last level }: a swing does value / 100
+-- × the weapon's speed × the hand (two-hander 1.2, one-hander 0.85 − 0.2 a second under 2.0) + 12%
+-- (two-hander) or 10% of spell power; crit only (seal_of_righteousness.go, EV-0059)
+R.SEAL_RIGHT = { { 1, 21084, 108, 18, 7 }, { 10, 20287, 216, 17, 16 }, { 18, 20288, 352, 23, 24 }, { 26, 20289, 541, 31, 32 },
+  { 34, 20290, 785, 37, 40 }, { 42, 20291, 1082, 41, 48 }, { 50, 20292, 1407, 47, 56 }, { 58, 20293, 1786, 47, 64 } }
+-- Judgement of Righteousness { level, id, base, gain, last level }: 42.9% of spell power
+R.JUDGE_RIGHT = { { 1, 20187, 15, 1.8, 7 }, { 10, 20280, 26, 1.9, 16 }, { 18, 20281, 41, 2.4, 24 }, { 26, 20282, 60, 2.8, 32 },
+  { 34, 20283, 82, 3.1, 40 }, { 42, 20284, 107, 3.8, 48 }, { 50, 20285, 137, 4.1, 56 }, { 58, 20286, 170, 4.1, 64 } }
+-- Seal of Command (talent) { level, seal id }: 7 procs a minute (the WoWSims number), 70% of weapon
+-- damage (your spell power in it at 29%) as Holy damage (seal_of_command.go, EV-0061)
+R.SEAL_COMMAND = { { 20, 20375 }, { 30, 20915 }, { 40, 20918 }, { 50, 20919 }, { 60, 20920 } }
+R.SOC_PPM, R.SOC_PCT, R.SOC_SP = 7, 0.7, 0.29
+-- Judgement of Command { level, id, base, gain, last level }: half of it on a target that is not stunned
+R.JUDGE_COMMAND = { { 20, 20467, 97, 5.6, 28 }, { 30, 20963, 153, 6.1, 38 }, { 40, 20964, 214, 5.6, 48 },
+  { 50, 20965, 274, 6.1, 58 }, { 60, 20966, 356, 6.1, 68 } }
+-- Seal of Fury { level, seal id, a swing }: + 10% of spell power; Judgement of Fury { level, id, base, gain, last level }
+R.SEAL_FURY = { { 10, 1311649, 6 }, { 18, 1311656, 9 }, { 26, 20163, 14 }, { 34, 20419, 19 }, { 42, 20421, 25 }, { 50, 20422, 32 }, { 58, 20423, 35 } }
+R.JUDGE_FURY = { { 10, 1311650, 23, 1.71, 16 }, { 18, 1311655, 36.9, 2.16, 24 }, { 26, 20183, 54, 2.52, 31 }, { 34, 20411, 74, 2.79, 40 },
+  { 42, 20412, 96, 3.42, 48 }, { 50, 20413, 123, 3.69, 56 }, { 58, 20414, 153, 3.69, 64 } }
+R.JUDGE_SP, R.FURY_SP = 0.429, 0.1
+R.JUDGEMENT = { id = 20271, level = 4, cd = 10 }
+R.SEAL_DUR = 30
+-- Holy Strike { level, id, flat, gain, last level, weapon percent }: percent × (normalized weapon
+-- damage + flat + 42.9% of spell power); 10 s cooldown (holy_strike.go)
+R.HOLY_STRIKE = { { 6, 679, 12, 0.1, 11, 0.25 }, { 12, 678, 17, 0.1, 17, 0.29 }, { 20, 1866, 19, 0.2, 25, 0.32 }, { 28, 680, 24, 0.3, 33, 0.36 },
+  { 36, 2495, 31, 1, 41, 0.39 }, { 44, 5569, 53, 1.5, 49, 0.43 }, { 52, 10332, 68, 2.8, 57, 0.46 }, { 60, 10333, 93, 3.2, 65, 0.5 } }
+R.HS_SP, R.HS_CD = 0.429, 10
+-- Consecration { level, id, a tick, the bonus tick on the first 4 enemies }: 8 ticks over 8 s, the
+-- bonus + 4.2% of spell power; every tick rolls hit and crit; 8 s cooldown (consecration.go)
+R.CONSECRATION = { { 20, 26573, 2, 4 }, { 30, 20116, 3, 7 }, { 40, 20922, 6, 11 }, { 50, 20923, 8, 20 }, { 60, 20924, 12, 27 } }
+R.CONS_SP, R.CONS_TICKS, R.CONS_CD = 0.042, 8, 8
+-- Holy Shock (talent) { level, id, damage }: 42.9% of spell power, 10 s cooldown
+R.HOLY_SHOCK = { { 30, 1311606, 134 }, { 40, 20473, 182 }, { 48, 20929, 258 }, { 56, 20930, 348 } }
+R.SHOCK_SP, R.HSHOCK_CD = 0.429, 10
+R.PALADIN_GCD = 1.5
+local PHB = SIM .. "ui/specs/paladin/"
+R.PALADIN_APL = { ret = PHB .. "retribution/apls/default.apl.siml", prot = PHB .. "protection/apls/default.apl.siml" }
+
+local function PaladinRotation(ctx, tab)
+  local p, sh = ctx.params, ctx.sheet
+  if not (p and sh) then return nil, L"the model gave no numbers" end
+  local w = sh.mh
+  if not w then return nil, L"you have no weapon: the WoWSims paladin lists are built on melee" end
+  local input = ctx.input or {}
+  local level = ctx.level or input.level or 0
+  local prot = tab == 2
+  local specName = prot and "Protection" or "Retribution"
+  local function T(name) return Talent(ctx, name) end
+  local function V(t, i) return t and (t.vals[i] or 0) or 0 end
+  local tIJ, tSoC, tArb, t2H = T("Improved Judgement"), T("Seal of Command"), T("Sacred Arbiter"), T("Two-Handed Weapon Specialization")
+  local tShieldsworn, tHShock, tSwift, tSeals = T("Shieldsworn"), T("Holy Shock"), T("Swift Judgement"), T("Improved Seals")
+  local notes, tips = {}, {}
+
+  local sealKind = prot and (level >= R.SEAL_FURY[1][1] and "fury" or "right") or (tSoC and level >= 20 and "command" or "right")
+  local seal = Rank(sealKind == "fury" and R.SEAL_FURY or (sealKind == "command" and R.SEAL_COMMAND or R.SEAL_RIGHT), level)
+  local judge = level >= R.JUDGEMENT.level and Rank(sealKind == "fury" and R.JUDGE_FURY or (sealKind == "command" and R.JUDGE_COMMAND or R.JUDGE_RIGHT), level) or nil
+  local hs = Rank(R.HOLY_STRIKE, level)
+  local cons = Rank(R.CONSECRATION, level)
+  local shock = prot and tHShock and Rank(R.HOLY_SHOCK, level) or nil
+  local swift = prot and tSwift and judge and true or false
+  if not seal then return nil, L"the model gave no numbers" end
+  local sealName = sealKind == "fury" and "Seal of Fury" or (sealKind == "command" and "Seal of Command" or "Seal of Righteousness")
+  local hsCd = R.HS_CD - V(tShieldsworn, 1)
+  local judgeCd = R.JUDGEMENT.cd - V(tIJ, 1)
+
+  local sp = sh.sp or 0
+  local ap = sh.ap or 0
+  local mcrit = math.max(0, math.min(sh.crit or 0, 100)) / 100
+  local miss = math.max(0, 5 - (sh.hit or 0)) / 100
+  local dodge = math.max(0, (p.dodge or 5) - (p.expOver or 0) - (sh.exp or 0)) / 100
+  local yellow = math.max(0, 1 - miss - dodge) * (1 + mcrit)
+  local rangedF = (1 - miss) * (1 + mcrit)
+  local scrit = math.max(0, math.min(input.spellCrit or 0, 100)) / 100
+  local spellLand = 1 - math.max(1, (p.spellMiss or 4) - (input.spellHit or 0)) / 100
+  local spellF = spellLand * (1 + 0.5 * scrit)
+  local two = w.twoHand
+  local hand2 = two and V(t2H, 1) / 100 or 0
+  local all = 1 + hand2
+  local sealMult = 1 + V(tSeals, 1) / 100
+  local speed = w.speed
+  local wavg = (w.min + w.max) / 2
+  local weapon = wavg + ap / 14 * speed
+  local norm = wavg + ap / 14 * (w.norm or speed)
+
+  local auto = weapon * math.max(0, 1 - miss - dodge - mcrit + 2 * mcrit) * all
+  local sealHit, sealChance = 0, 1
+  if sealKind == "command" then
+    sealChance = math.min(1, R.SOC_PPM * speed / 60)
+    sealHit = (weapon + R.SOC_SP * sp) * R.SOC_PCT * sealMult * yellow * all
+  elseif sealKind == "fury" then
+    sealHit = (seal[3] + R.FURY_SP * sp) * sealMult * (1 + mcrit) * all
+  else
+    local value = seal[3] + seal[4] * math.max(0, math.min(level, seal[5]) - seal[1])
+    local hand = two and 1.2 or 0.85 - 0.2 * math.max(0, 2 - speed)
+    sealHit = (value / 100 * speed * hand + (two and 0.12 or 0.1) * sp) * sealMult * (1 + mcrit) * all
+  end
+  local judgeHit = 0
+  if judge then
+    local base = Amt(judge, level)
+    if sealKind == "command" then judgeHit = (base / 2 + R.JUDGE_SP * sp) * yellow * all
+    else judgeHit = (base + R.JUDGE_SP * sp) * rangedF * all end
+  end
+  local hsHit = hs and hs[6] * (norm + Amt(hs, level) + R.HS_SP * sp) * yellow * all * (1 + V(tArb, 1) / 100) or 0
+  local consTick = cons and (cons[3] + cons[4] + R.CONS_SP * sp) * spellF * all or 0
+  local shockHit = shock and (shock[3] + R.SHOCK_SP * sp) * spellF * all or 0
+
+  -- the list played out for 5 minutes on one target (after 30 s to settle): autos all the time (a
+  -- seal's hit with every swing that procs it), Judgement off the global cooldown, the rest by it
+  local WARM, SPAN, GCD = 30, 300, R.PALADIN_GCD
+  local n = { judge = 0, seal = 0, hs = 0, cons = 0, shock = 0 }
+  local t = 0
+  local sealEnd, judgeReady, hsReady, consReady, shockReady = -1, 0, 0, 0, 0
+  local function Add(k) if t >= WARM then n[k] = n[k] + 1 end end
+  while t < WARM + SPAN do
+    if judge and t >= judgeReady and sealEnd > t then Add("judge") judgeReady = t + judgeCd end
+    if not prot and hs and t >= hsReady then
+      Add("hs") hsReady = t + hsCd t = t + GCD
+    elseif sealEnd <= t then
+      Add("seal") sealEnd = t + R.SEAL_DUR t = t + GCD
+    elseif cons and t >= consReady then
+      Add("cons") consReady = t + R.CONS_CD t = t + GCD
+    elseif shock and t >= shockReady then
+      Add("shock") shockReady = t + R.HSHOCK_CD t = t + GCD
+    elseif prot and hs and t >= hsReady then
+      Add("hs") hsReady = t + hsCd t = t + GCD
+    else
+      local nextAt = math.huge
+      for _, x in ipairs({ judge and judgeReady or math.huge, hs and hsReady or math.huge, cons and consReady or math.huge,
+        shock and shockReady or math.huge, sealEnd }) do if x > t then nextAt = math.min(nextAt, x) end end
+      t = math.max(t + 0.1, math.min(nextAt, WARM + SPAN))
+    end
+  end
+  local pr = {}
+  for k, v in pairs(n) do pr[k] = v / SPAN end
+
+  local swings = 1 / speed
+  local procRate = swings * (1 - miss - dodge) * sealChance
+  local each = { auto = auto, proc = sealHit, judge = judgeHit, hs = hsHit, cons = R.CONS_TICKS * consTick, shock = shockHit }
+  local plan = { auto = swings, proc = procRate, judge = pr.judge, hs = pr.hs, cons = pr.cons, shock = pr.shock }
+  local rotDps = 0
+  for k, r in pairs(plan) do rotDps = rotDps + r * (each[k] or 0) end
+
+  local combat = ctx.combat
+  local secs = combat and combat.seconds or 0
+  local measured = secs > 0
+  local castN = combat and combat.casts or {}
+  local function Ab(name)
+    for _, a in ipairs(combat and combat.abilities or {}) do if a.name == name then return a end end
+    return nil
+  end
+  local function Rate(name, per)
+    if not measured then return 0 end
+    local c = castN[name]
+    if c and c > 0 then return c / secs end
+    local a = Ab(name)
+    return a and a.n / math.max(1, per or 1) / secs or 0
+  end
+  local judgeName = sealKind == "fury" and "Judgement of Fury" or (sealKind == "command" and "Judgement of Command" or "Judgement of Righteousness")
+  local own = { Melee = true, [sealName] = true, [judgeName] = true, ["Holy Strike"] = true, Consecration = true, ["Holy Shock"] = true }
+  local off = 0
+  if measured then
+    for _, a in ipairs(combat.abilities or {}) do if not own[a.name] then off = off + (a.dmg or 0) end end
+    off = off / secs
+  end
+  local dps = rotDps
+  local nowR, now
+  if measured then
+    nowR = { auto = Rate("Melee"), proc = Rate(sealName), judge = judge and Rate(judgeName) or nil, hs = hs and Rate("Holy Strike") or nil,
+      cons = cons and Rate("Consecration", R.CONS_TICKS) or nil, shock = shock and Rate("Holy Shock") or nil }
+    now = off
+    for k, r in pairs(nowR) do now = now + r * (each[k] or 0) end
+  end
+  local fights = measured and math.max(1, combat.fights or 1) or nil
+  local function PerMin(x) return F1(x * 60) .. L"/min" end
+  local function Used(name) return fights and (F1((castN[name] or 0) / fights) .. L" per fight") or nil end
+
+  local rows = {}
+  local function Row(key, name, when, from)
+    local p0, nr = plan[key] or 0, nowR and nowR[key] or nil
+    if p0 <= 0 and not (nr and nr > 0) then return end
+    rows[#rows + 1] = { name = name, plan = p0 > 0 and (when):format(PerMin(p0)) or L"not suggested",
+      measured = nr and PerMin(nr) or nil, diff = nr and (p0 - nr) * (each[key] or 0) or nil,
+      from = from .. (L". %s damage per cast"):format(F1(each[key] or 0)) }
+  end
+  local meleeOut = (L"%d%% miss, %d%% dodge, %d%% crit"):format(Round(miss * 100), Round(dodge * 100), Round(mcrit * 100))
+  local spellOut = (L"%d%% land, %d%% spell crit (a crit does 1.5×)"):format(Round(spellLand * 100), Round(scrit * 100))
+  Row("auto", "Auto Attack", L"%s, all the time",
+    (L"%s%d: your weapon %s–%s, %s s, + %d attack power / 14 × speed; %s"):format(WH, 6603, Num(w.min), Num(w.max), F1(speed), Round(ap), meleeOut))
+  local sealFrom
+  if sealKind == "command" then
+    sealFrom = (L"%s%d (from level %d): 7 procs a minute, 70%% of weapon damage + 29%% of spell power as Holy damage; %s"):format(WH, seal[2], seal[1], meleeOut)
+  elseif sealKind == "fury" then
+    sealFrom = (L"%s%d (from level %d): every swing that lands does %d + 10%% of spell power as Holy damage, %d%% crit"):format(WH, seal[2], seal[1], seal[3], Round(mcrit * 100))
+  else
+    sealFrom = (L"%s%d (from level %d): every swing that lands does Holy damage by the weapon's speed + %d%% of spell power, %d%% crit"):format(
+      WH, seal[2], seal[1], two and 12 or 10, Round(mcrit * 100))
+  end
+  Row("proc", sealName, L"%s from your swings", sealFrom)
+  if judge then
+    Row("judge", "Judgement", L"%s, whenever it is ready",
+      (L"%s%d: %s; %s + 42.9%% of spell power%s, off the global cooldown, %d s cooldown%s"):format(WH, R.JUDGEMENT.id, judgeName,
+        AmtText(judge, level), sealKind == "command" and L" (half on a target that is not stunned)" or "", judgeCd,
+        tIJ and (L" (Improved Judgement rank %s)"):format(tIJ.rank) or ""))
+  end
+  if hs then
+    Row("hs", "Holy Strike", L"%s, whenever it is ready",
+      (L"%s%d (from level %d): %d%% of (normalized weapon damage + %s + 42.9%% of spell power), instant, %d s cooldown; %s%s"):format(
+        WH, hs[2], hs[1], Round(hs[6] * 100), AmtText(hs, level), hsCd, meleeOut,
+        tArb and (L"; Sacred Arbiter +%d%%"):format(V(tArb, 1)) or ""))
+  end
+  if cons then
+    Row("cons", "Consecration", L"%s, whenever it is ready",
+      (L"%s%d (from level %d): 8 ticks over 8 s of %d + %d (with 4.2%% of spell power) on the first 4 enemies, 8 s cooldown; %s"):format(
+        WH, cons[2], cons[1], cons[3], cons[4], spellOut))
+  end
+  if shock then
+    Row("shock", "Holy Shock", L"%s, whenever it is ready",
+      (L"%s%d (from level %d): %d + 42.9%% of spell power, instant, 10 s cooldown; %s"):format(WH, shock[2], shock[1], shock[3], spellOut))
+  end
+  if measured and off > 0.05 then
+    rows[#rows + 1] = { name = L"Other casts", plan = L"none on one target", measured = F1(off) .. L" DPS", diff = -off,
+      from = (L"damage off the WoWSims %s list, measured (several targets, running, mana): the suggestion gives their time to its own list"):format(specName) }
+  end
+
+  local cooldowns = {}
+  if swift then
+    cooldowns[#cooldowns + 1] = { name = "Swift Judgement", value = judgeHit, plan = L"right after Judgement, whenever it is ready" .. (L": +%d damage"):format(Round(judgeHit)),
+      measured = Used("Swift Judgement"),
+      from = (L"%s%d: unleashes your seal's judgement once more without spending the seal; 60 s cooldown"):format(WH, 1310994) }
+  end
+
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  if judge then P("Judgement", L"whenever it is ready (off the global cooldown)") end
+  if swift then P("Swift Judgement", L"right after Judgement, whenever it is ready") end
+  if not prot and hs then P("Holy Strike", L"whenever it is ready") end
+  P(sealName, L"when it runs out (30 s)")
+  if cons then P("Consecration", L"whenever it is ready (and you have mana)") end
+  if shock then P("Holy Shock", L"whenever it is ready") end
+  if prot and hs then P("Holy Strike", L"whenever it is ready") end
+
+  notes[#notes + 1] = (L"How: the WoWSims %s list is played out for %d minutes on one target: autos all the time, Judgement and the strikes on their cooldowns."):format(specName, SPAN / 60)
+  notes[#notes + 1] = L"A calculation, not a mistake: the measured column is the average of your fights (several targets, running, mana and short fights are in it), the suggested one is the model's best order on one target."
+  if hand2 > 0 then notes[#notes + 1] = (L"Two-Handed Weapon Specialization: +%d%% to all of it."):format(Round(hand2 * 100)) end
+  notes[#notes + 1] = L"Not in the DPS above: Hammer of Wrath (only near the end), Exorcism (undead and demons), Vengeance, the judgement the list puts on the target first (Seal of the Crusader) and Unsealed Wrath's twisting of seals."
+  if prot then notes[#notes + 1] = L"Holy Shield and Reckoning work on blocked and received hits: their damage is only in the measured column." end
+  notes[#notes + 1] = L"The calculation does not count mana: a long fight can run out of it."
+  notes[#notes + 1] = (L"Order: the WoWSims Forever %s list (%s)."):format(specName, R.PALADIN_APL[prot and "prot" or "ret"])
+
+  local parts = { sealName }
+  if judge then parts[#parts + 1] = L"Judgement on cooldown" end
+  if hs then parts[#parts + 1] = L"Holy Strike on cooldown" end
+  if cons then parts[#parts + 1] = "Consecration" end
+  local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
+
+  tips[#tips + 1] = { title = L"Never drop the seal",
+    text = (L"%s does %d damage a proc here: recast it as soon as its 30 s run out. Judgement does not consume it."):format(sealName, Round(sealHit)) }
+  if judge then
+    tips[#tips + 1] = { title = L"Judgement is free of the global cooldown",
+      text = (L"%d damage every %d s: press it the moment it is ready, even between two other spells."):format(Round(judgeHit), judgeCd) }
+  end
+  if hs then
+    tips[#tips + 1] = { title = L"Holy Strike on cooldown",
+      text = (L"%d damage every %d s."):format(Round(hsHit), hsCd) }
+  end
+  if cons and not prot then
+    tips[#tips + 1] = { title = L"Consecration needs the mana",
+      text = L"The retribution list casts it only above 10% mana: with less, keep the mana for your seal and Judgement." }
+  end
+  tips[#tips + 1] = { title = L"The weapon matters",
+    text = (L"Your autos, Holy Strike and your seal all grow with the weapon: it does %s–%s every %s s."):format(Num(w.min), Num(w.max), F1(speed)) }
+
+  return { spec = specName, dps = dps, now = now, fightSecs = fights and secs / fights or nil, priority = priority, tips = tips, rows = rows,
+    cooldowns = cooldowns, notes = notes, summary = summary, plan = plan, raw = pr, each = each, rotDps = rotDps, other = 0, off = off,
+    nowRates = nowR, judgeCd = judgeCd, hsCd = hsCd, seal = sealName, list = prot and "prot" or "ret" }
+end
+
 -- The rotations' spells by name: { a spell id (the first rank), its icon } from Wowhead Forever
 -- (nether.wowhead.com/forever/tooltip/spell/<id>, read 2026-11-29: the name and the icon). The
 -- icon draws the chain on the Combat page, the id gives the game's own tooltip.
@@ -3610,6 +3893,14 @@ R.SPELL = {
   ["Magma Totem"] = { 8190, "spell_fire_selfdestruct" },
   ["Stormstrike"] = { 17364, "ability_shaman_stormstrike" },
   ["Lightning Mastery"] = { 16166, "spell_nature_unrelentingstorm" },
+  ["Judgement"] = { 20271, "spell_holy_righteousfury" },
+  ["Seal of Righteousness"] = { 21084, "ability_thunderbolt" },
+  ["Seal of Command"] = { 20375, "ability_warrior_innerrage" },
+  ["Seal of Fury"] = { 1311649, "spell_holy_retributionaura" },
+  ["Holy Strike"] = { 679, "classicon_paladin" },
+  ["Consecration"] = { 26573, "spell_holy_innerfire" },
+  ["Holy Shock"] = { 20473, "spell_holy_searinglight" },
+  ["Swift Judgement"] = { 1310994, "ability_paladin_judgementred" },
 }
 
 -- A priority entry's spells: "Presence of Mind, Arcane Power" is two, each with its id and icon.
@@ -3652,7 +3943,8 @@ R.SPECS = { ROGUE = { [1] = function(ctx) return RogueRotation(ctx, 1) end, [2] 
     [3] = function(ctx) return HunterRotation(ctx, 3) end },
   WARLOCK = { [1] = function(ctx) return WarlockRotation(ctx, 1) end, [2] = function(ctx) return WarlockRotation(ctx, 2) end,
     [3] = function(ctx) return WarlockRotation(ctx, 3) end },
-  SHAMAN = { [1] = function(ctx) return ShamanRotation(ctx, 1) end, [2] = function(ctx) return ShamanRotation(ctx, 2) end } }
+  SHAMAN = { [1] = function(ctx) return ShamanRotation(ctx, 1) end, [2] = function(ctx) return ShamanRotation(ctx, 2) end },
+  PALADIN = { [2] = function(ctx) return PaladinRotation(ctx, 2) end, [3] = function(ctx) return PaladinRotation(ctx, 3) end } }
 
 -- The rotation for the context's class and spec; nil and why when there is none (yet).
 function R.Build(ctx)
