@@ -315,7 +315,24 @@ local function CombatRogue(ctx)
   if shank then parts[#parts + 1] = L"Shank on cooldown" end
   local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(best.dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
 
-  return { spec = "Combat", dps = best.dps, now = now, fightSecs = T, priority = priority, rows = rows,
+  -- pro tips: what to watch and what pays (the numbers above, the WoWSims list)
+  local tips = {}
+  if sl and best.k > 0 then
+    tips[#tips + 1] = { title = best.k == 1 and L"Slice and Dice at 1 point" or (L"Slice and Dice at %d points"):format(best.k),
+      text = (L"The best for your level in the model: %s DPS with it, %s without. Renew it as soon as it runs out."):format(F1(options[best.k]), F1(noSnd.dps)) }
+  end
+  if shank then
+    tips[#tips + 1] = { title = L"Shank under 80 energy",
+      text = (L"Shank brings %d energy: the WoWSims list uses it only under 80 energy, so none of it is lost at the 100 cap."):format(shank.gain) }
+  elseif not sh.oh and level >= 24 then
+    tips[#tips + 1] = { level = "warn", title = L"An off-hand weapon", text = L"Shank needs a weapon in the off hand." }
+  end
+  if Talent(ctx, "Adrenaline Rush") then
+    tips[#tips + 1] = { title = L"Adrenaline Rush under 50 energy",
+      text = (L"+%d energy over 15 s (%s%d): the WoWSims list uses it with Slice and Dice up and under 50 energy."):format(15 * R.ENERGY, WH, R.RUSH.id) }
+  end
+
+  return { spec = "Combat", dps = best.dps, now = now, fightSecs = T, priority = priority, tips = tips, rows = rows,
     cooldowns = cooldowns, notes = notes, summary = summary, plan = best, options = options, white = White(baseSwing), ssCast = ssCast, evisCast = evisCast5, cpPerSS = cpPerSS, energy5 = en5, other = other, perEnergy = perEnergy, evis5 = evis5,
     shank = shank, haste = haste }
 end
@@ -761,8 +778,36 @@ local function RogueRotation(ctx, tab)
   if evisOk then parts[#parts + 1] = B == mut and L"Eviscerate at 3+ points" or L"Eviscerate at 5 points" end
   local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(best.dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
 
+  -- pro tips
+  local tips = {}
+  if Talent(ctx, "Mutilate") and not mut then
+    tips[#tips + 1] = { level = "warn", title = L"Two daggers for Mutilate", text = L"Mutilate needs a dagger in both hands." }
+  end
+  if B == mut and not poisoned then
+    tips[#tips + 1] = { level = "warn", title = L"Poison for Mutilate",
+      text = (L"Mutilate does %d%% more on a poisoned target: put Deadly or Wound Poison on your weapons (your fights show neither)."):format(Round(R.MUTILATE_POISON * 100)) }
+  end
+  if B.name == "Backstab" then
+    tips[#tips + 1] = { level = "warn", title = L"Stay behind the target", text = L"Backstab only from behind the target." .. (" (%s%d)"):format(WH, R.BACKSTAB[1][2]) }
+  end
+  if sl and best.k > 0 then
+    tips[#tips + 1] = { title = best.k == 1 and L"Slice and Dice at 1 point" or (L"Slice and Dice at %d points"):format(best.k),
+      text = (L"The best for your level in the model: %s DPS with it, %s without. Renew it as soon as it runs out."):format(F1(options[best.k]), F1(noSnd.dps)) }
+  end
+  if ruptOk then
+    local with, without = Plan(B, best.k, true, useG).dps, Plan(B, best.k, false, useG).dps
+    if with > without + 0.05 then
+      tips[#tips + 1] = { title = L"Rupture pays",
+        text = (L"+%s DPS with Rupture on the target in the model. It counts every tick, so it pays on a target that lives through it."):format(F1(with - without)) }
+    end
+  end
+  if dmTal then
+    tips[#tips + 1] = { level = "warn", title = L"Death Mark: no Eviscerate",
+      text = L"With the Death Mark talent the WoWSims list casts no Eviscerate: Death Mark, Rupture and Slice and Dice take the points." }
+  end
+
   return { spec = tab == 1 and "Assassination" or "Subtlety", dps = best.dps, now = now, fightSecs = T,
-    priority = priority, rows = rows, cooldowns = cooldowns, notes = notes, summary = summary,
+    priority = priority, tips = tips, rows = rows, cooldowns = cooldowns, notes = notes, summary = summary,
     plan = best, options = options, builder = B.name, builders = byBuilder, white = White(baseSwing),
     other = other, shank = shank, haste = haste, poisoned = poisoned }
 end
@@ -1248,7 +1293,26 @@ local function WarriorRotation(ctx, tab)
   if exR then parts[#parts + 1] = L"Execute under 20%" end
   local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
 
-  return { spec = arms and "Arms" or "Fury", dps = dps, now = now, fightSecs = T0, priority = priority, rows = rows,
+  -- pro tips
+  local tips = {}
+  if hsUse then
+    tips[#tips + 1] = { title = L"Heroic Strike's real cost",
+      text = (L"Heroic Strike takes the place of your next white swing: %d rage of its own plus the %s rage that swing would have brought (rage.go). The list uses it at %d rage or more."):format(hsCost, F1(mhRage), hsAt) }
+  end
+  if hsUse and main.left > 0.05 then
+    tips[#tips + 1] = { level = "warn", title = L"Rage over 100 is lost",
+      text = (L"%s rage a second goes over 100 in the calculation: spend it before it caps."):format(F1(main.left)) }
+  end
+  if arms and opR then
+    tips[#tips + 1] = { title = L"Overpower after a dodge",
+      text = (L"When the target dodges (%s%% of your main-hand attacks here), Overpower opens: in Battle Stance it comes before Mortal Strike in the Arms list."):format(F1(dodge * 100)) }
+  end
+  if exe then
+    tips[#tips + 1] = { title = L"The execute phase",
+      text = (L"Under 20%% health Execute takes the rest of your rage: %s DPS there in the calculation, %s before it."):format(F1(exe.dps), F1(main.dps)) }
+  end
+
+  return { spec = arms and "Arms" or "Fury", dps = dps, now = now, fightSecs = T0, priority = priority, tips = tips, rows = rows,
     cooldowns = cooldowns, notes = notes, summary = summary, main = main, exec = exe, executePhase = fe, cast = cast,
     mhRage = mhRage, ohRage = ohRage, hsCost = hsCost, other = other, nowRates = nowR, U0 = U0 }
 end
@@ -1687,7 +1751,22 @@ local function FrostMage(ctx)
   if ib then parts[#parts + 1] = L"Ice Barrier kept up" end
   local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
 
-  return { spec = "Frost", dps = dps, now = now, fightSecs = b.T0, priority = priority, rows = rows, cooldowns = cooldowns,
+  -- pro tips
+  local tips = {}
+  if il then
+    tips[#tips + 1] = { title = L"Ice Lance only on a Frozen target",
+      text = (L"Ice Lance does +300%% on a Frozen target, and Shatter adds %d%% crit there: cast it right after the Frostbolt that uses the last Fingers of Frost charge (%s%d)."):format(shatter, WH, R.ICE_LANCE[1][2]) }
+  end
+  if tFoF then
+    tips[#tips + 1] = { level = "warn", title = L"A boss cannot be rooted",
+      text = L"Roots do not make a boss Frozen: only Fingers of Frost does, as in WoWSims." }
+  end
+  if ib then
+    tips[#tips + 1] = { title = L"Keep Ice Barrier up",
+      text = (L"Ice Barrier gives Frigid Power: +%d%% to Frostbolt, Ice Lance and Cone of Cold for %d s (%s%d). Cast it before the pull, and again when it has 3 s or less left."):format(R.FRIGID.pct, R.FRIGID.dur, WH, R.FRIGID.id) }
+  end
+
+  return { spec = "Frost", dps = dps, now = now, fightSecs = b.T0, priority = priority, tips = tips, rows = rows, cooldowns = cooldowns,
     notes = notes, summary = summary, plan = pr, cast = cast, each = each, rotDps = rotDps, other = proc, off = off,
     nowRates = nowR, frigid = { plan = fpPlan, now = fpNow, pct = frigid }, fbCast = fbCast, critMult = critMult, land = land }
 end
@@ -2068,7 +2147,22 @@ local function FireMage(ctx)
   parts[#parts + 1] = "Fireball"
   local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
 
-  return { spec = "Fire", dps = dps, now = now, fightSecs = b.T0, priority = priority, rows = rows, cooldowns = cooldowns,
+  -- pro tips
+  local tips = {}
+  if pyro then
+    tips[#tips + 1] = { title = L"Pyroblast only at 3 Heating Up",
+      text = (L"At %d stacks of Heating Up Pyroblast is a %s s cast, without them 6 s: the WoWSims list waits for the stacks. A landed Fire Blast gives a stack, its crit one more."):format(heatMax, F1(pyroCast)) }
+  end
+  if scorch and tIS then
+    tips[#tips + 1] = { title = L"5 stacks of Fire Vulnerability",
+      text = (L"Scorch keeps Fire Vulnerability at 5 stacks; renew it with 5 s or less left. On average +%s%% Fire damage in the calculation."):format(F1(avg.fv * fvPer * 100)) }
+  end
+  if ignite > 0 then
+    tips[#tips + 1] = { title = L"Ignite",
+      text = (L"Every Fire crit leaves %d%% of its damage as a burn: %d%% of your damage in the calculation, so every point of crit also feeds Ignite."):format(Round(ignite * 100), Round(igniteShare * 100)) }
+  end
+
+  return { spec = "Fire", dps = dps, now = now, fightSecs = b.T0, priority = priority, tips = tips, rows = rows, cooldowns = cooldowns,
     notes = notes, summary = summary, plan = pr, each = each, rotDps = rotDps, other = proc, off = off, nowRates = nowR,
     fbCast = fbCast, pyroCast = pyroCast, blastCd = blastCd, land = land, avg = avg, part = part, igniteShare = igniteShare,
     combustion = combust, crit = { fire = cFire, arcane = cArc } }
@@ -2271,9 +2365,102 @@ local function ArcaneMage(ctx)
   if blast then parts[#parts + 1] = L"Fire Blast on cooldown" end
   local summary = (L"%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (L" (the model at your measured rates: " .. F1(now) .. ")") or "")
 
-  return { spec = "Arcane", dps = dps, now = now, fightSecs = b.T0, priority = priority, rows = rows, cooldowns = cooldowns,
+  -- pro tips
+  local tips = {}
+  tips[#tips + 1] = { level = "warn", title = L"Watch your mana",
+    text = L"The calculation does not count mana, and on this list it matters most: every Arcane Charge makes Arcane Blast cost 100% more, and WoWSims casts Evocation at 10% mana. Long fights can run dry." }
+  if am then
+    tips[#tips + 1] = { title = L"Arcane Missiles only on Missile Barrage",
+      text = (L"Missile Barrage (rank %s) comes from %d%% of your landed Arcane Blasts and %d%% of your Arcane Wraths: without it the WoWSims list casts no Arcane Missiles."):format(tMB.rank, Round(mbAB * 100), Round(mbAW * 100)) }
+  end
+  if aw and maxMana then
+    tips[#tips + 1] = { title = L"Arcane Wrath grows with your mana",
+      text = (L"5%% of your maximum mana counts as its spell damage: +%d now."):format(Round(manaSp)) }
+  end
+
+  return { spec = "Arcane", dps = dps, now = now, fightSecs = b.T0, priority = priority, tips = tips, rows = rows, cooldowns = cooldowns,
     notes = notes, summary = summary, plan = pr, each = each, rotDps = rotDps, other = proc, off = off, nowRates = nowR,
     awCast = awCast, land = land, charges = chAvg, manaSp = manaSp, crit = { arcane = cArc, fire = cFire }, critMult = arcCritMult }
+end
+
+-- The rotations' spells by name: { a spell id (the first rank), its icon } from Wowhead Forever
+-- (nether.wowhead.com/forever/tooltip/spell/<id>, read 2026-11-29: the name and the icon). The
+-- icon draws the chain on the Combat page, the id gives the game's own tooltip.
+R.SPELL = {
+  ["Sinister Strike"] = { 1752, "spell_shadow_ritualofsacrifice" },
+  ["Eviscerate"] = { 2098, "ability_rogue_eviscerate" },
+  ["Slice and Dice"] = { 5171, "ability_rogue_slicedice" },
+  ["Shank"] = { 1329283, "ability_theblackarrow" },
+  ["Blade Flurry"] = { 13877, "ability_warrior_punishingblow" },
+  ["Adrenaline Rush"] = { 13750, "spell_shadow_shadowworddominate" },
+  ["Backstab"] = { 53, "ability_backstab" },
+  ["Mutilate"] = { 399956, "ability_rogue_deadlybrew" },
+  ["Hemorrhage"] = { 16511, "spell_shadow_lifedrain" },
+  ["Ghostly Strike"] = { 14278, "spell_shadow_curse" },
+  ["Rupture"] = { 1943, "ability_rogue_rupture" },
+  ["Death Mark"] = { 1316709, "ability_creature_cursed_02" },
+  ["Cold Blood"] = { 14177, "spell_ice_lament" },
+  ["Mortal Strike"] = { 12294, "ability_warrior_savageblow" },
+  ["Bloodthirst"] = { 23881, "spell_nature_bloodlust" },
+  ["Slam"] = { 1464, "ability_warrior_decisivestrike" },
+  ["Rend"] = { 772, "ability_gouge" },
+  ["Overpower"] = { 7384, "ability_meleedamage" },
+  ["Execute"] = { 5308, "inv_sword_48" },
+  ["Heroic Strike"] = { 78, "ability_rogue_ambush" },
+  ["Whirlwind"] = { 1680, "ability_whirlwind" },
+  ["Spearing Strike"] = { 1310222, "inv_spear_01" },
+  ["Bloodrage"] = { 2687, "ability_racial_bloodrage" },
+  ["Berserker Rage"] = { 18499, "spell_nature_ancestralguardian" },
+  ["Reckless Swings"] = { 1329555, "ability_warrior_bloodfrenzy" },
+  ["Death Wish"] = { 12328, "spell_shadow_deathpact" },
+  ["Frostbolt"] = { 116, "spell_frost_frostbolt02" },
+  ["Ice Lance"] = { 1312002, "spell_frost_frostblast" },
+  ["Cone of Cold"] = { 120, "spell_frost_glacier" },
+  ["Ice Barrier"] = { 11426, "spell_ice_lament" },
+  ["Cold Snap"] = { 12472, "spell_frost_wizardmark" },
+  ["Presence of Mind"] = { 12043, "spell_nature_enchantarmor" },
+  ["Arcane Power"] = { 12042, "spell_nature_lightning" },
+  ["Fireball"] = { 133, "spell_fire_flamebolt" },
+  ["Fire Blast"] = { 2136, "spell_fire_fireball" },
+  ["Scorch"] = { 2948, "spell_fire_soulburn" },
+  ["Pyroblast"] = { 11366, "spell_fire_fireball02" },
+  ["Arcane Blast"] = { 400574, "spell_arcane_blast" },
+  ["Arcane Missiles"] = { 5143, "spell_nature_starfall" },
+  ["Arcane Wrath"] = { 1326079, "ability_mage_netherwindpresence" },
+  ["Combustion"] = { 11129, "spell_fire_sealoffire" },
+  ["Evocation"] = { 12051, "spell_nature_purge" },
+}
+
+-- A priority entry's spells: "Presence of Mind, Arcane Power" is two, each with its id and icon.
+function R.Spells(name)
+  local out = {}
+  for part in tostring(name):gmatch("[^,]+") do
+    part = part:gsub("^%s+", ""):gsub("%s+$", "")
+    local s = R.SPELL[part]
+    out[#out + 1] = { name = part, id = s and s[1], icon = s and s[2] }
+  end
+  return out
+end
+
+-- What every rotation shares: the spells of each line, and the biggest gain from your fights first
+-- among the tips (the model's suggestion against your measured rate, the rows' DPS column).
+function R.Finish(rot)
+  for _, list in ipairs({ rot.priority or {}, rot.rows or {}, rot.cooldowns or {} }) do
+    for _, x in ipairs(list) do
+      x.spells = R.Spells(x.name)
+      if not x.spell and #x.spells == 1 then x.spell, x.icon = x.spells[1].id, x.spells[1].icon end
+    end
+  end
+  rot.tips = rot.tips or {}
+  local top
+  for _, x in ipairs(rot.rows or {}) do
+    if x.diff and x.diff >= 0.5 and (not top or x.diff > top.diff) then top = x end
+  end
+  if top then
+    table.insert(rot.tips, 1, { level = "good", title = (L"Your biggest gain: %s"):format(top.name),
+      text = (L"+%s DPS in the model if you used it as suggested (%s); in your fights: %s."):format(F1(top.diff), top.plan or "?", top.measured or "-") })
+  end
+  return rot
 end
 
 R.SPECS = { ROGUE = { [1] = function(ctx) return RogueRotation(ctx, 1) end, [2] = CombatRogue,
@@ -2294,5 +2481,6 @@ function R.Build(ctx)
   end
   local ok, out, why = pcall(fn, ctx)
   if not ok then return nil, L"calculation error: " .. tostring(out) end
+  if out then R.Finish(out) end
   return out, why
 end

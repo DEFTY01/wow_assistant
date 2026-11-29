@@ -1270,7 +1270,7 @@ function UI.pages.plan()
   -- WA-006: the suggested rotation in one line; the numbers are on the Harc page
   local rot = WA.Rotation and WA.Rotation.Build(ctx)
   if rot then
-    out[#out + 1] = Section("plan.rot", L"Suggested rotation · " .. rot.spec, { { p = rot.summary },
+    out[#out + 1] = Section("plan.rot", L"Suggested rotation · " .. rot.spec, { { p = rot.summary }, UI.RotChain(rot),
       { p = L"Order, numbers per ability and their sources: Combat page → Suggested rotation.", muted = true } }, true)
   end
   out[#out + 1] = Section("plan.buy", L"Buy now", { { table = { id = "plan.buy", cols = OptionCols(true), rows = OptionRows(p.buy, true),
@@ -1736,6 +1736,38 @@ local function RotDiff(d)
   if d <= -0.05 then return Cell(Muted(("−%.1f"):format(-d)), d) end
   return Cell("0.0", 0)
 end
+-- A spell's icon in a line of text (Rotation.lua R.SPELL; "" when it has none), one per spell of
+-- a line such as "Presence of Mind, Arcane Power".
+local function SpellIcons(x)
+  local out = {}
+  for _, sp in ipairs(x.spells or {}) do
+    if sp.icon then out[#out + 1] = ("|TInterface\\Icons\\%s:14:14:0:0:64:64:5:59:5:59|t"):format(sp.icon) end
+  end
+  return #out > 0 and (table.concat(out) .. " ") or ""
+end
+
+-- The order as a row of spell icons: the name under each, its place in the order on the corner,
+-- the condition in the tooltip under the game's own; after the last the circling arrows (the
+-- first one you can use comes first again).
+local function RotChain(rot)
+  local items = {}
+  for i, x in ipairs(rot.priority) do
+    for _, sp in ipairs(x.spells or { { name = x.name } }) do
+      items[#items + 1] = { icon = sp.icon and ("Interface\\Icons\\" .. sp.icon) or nil, label = sp.name, spell = sp.id,
+        badge = tostring(i), tip = ("%d. %s"):format(i, x.when or "") }
+    end
+  end
+  return { chain = { items = items, arrows = true, loop = true } }
+end
+UI.RotChain = RotChain
+
+-- The pro tips of a rotation (Rotation.lua: each spec's own, and the biggest gain from your fights)
+local function RotTips(rot)
+  local list = {}
+  for _, t in ipairs(rot.tips or {}) do list[#list + 1] = { level = t.level or "tip", title = t.title, text = t.text } end
+  return list
+end
+
 local function RotationSection(rot, report)
   local blocks = {}
   local head = (L"Expected %s DPS with this order"):format(Color(HEX.gold, F1(rot.dps)))
@@ -1746,13 +1778,19 @@ local function RotationSection(rot, report)
     head = head .. L". You have no recorded fights yet, so the measured column is empty."
   end
   blocks[#blocks + 1] = { p = head }
+  blocks[#blocks + 1] = RotChain(rot)
+  local tips = RotTips(rot)
+  if #tips > 0 then
+    blocks[#blocks + 1] = { h = L"Pro tips and tricks" }
+    blocks[#blocks + 1] = { tips = tips }
+  end
   local prio = {}
-  for i, x in ipairs(rot.priority) do prio[#prio + 1] = { Cell(i .. ".", i), x.name, x.when } end
+  for i, x in ipairs(rot.priority) do prio[#prio + 1] = { Cell(i .. ".", i), Cell(SpellIcons(x) .. x.name, x.name), x.when } end
   blocks[#blocks + 1] = { h = L"Order (the first one you can use right now)" }
   blocks[#blocks + 1] = { table = { id = "combat.rot.prio", cols = { { "#", 30, "RIGHT" }, { L"Ability", 130 }, { L"When", 0, flex = true } }, rows = prio } }
   local rows = {}
   for _, x in ipairs(rot.rows) do
-    rows[#rows + 1] = { cells = { x.name, x.plan, x.measured or Muted("–"), RotDiff(x.diff), x.from }, tip = x.name .. "\n" .. x.from }
+    rows[#rows + 1] = { cells = { Cell(SpellIcons(x) .. x.name, x.name), x.plan, x.measured or Muted("–"), RotDiff(x.diff), x.from }, tip = x.name .. "\n" .. x.from }
   end
   blocks[#blocks + 1] = { h = L"Per ability: suggested and measured" }
   blocks[#blocks + 1] = { table = { id = "combat.rot", cols = { { L"Ability", 110 }, { L"Suggested", 200 }, { L"Measured", 150 },
@@ -1760,7 +1798,7 @@ local function RotationSection(rot, report)
   if #rot.cooldowns > 0 then
     local cds = {}
     for _, x in ipairs(rot.cooldowns) do
-      cds[#cds + 1] = { cells = { x.name, x.plan, x.measured or Muted("–"), x.from }, tip = x.name .. "\n" .. x.from }
+      cds[#cds + 1] = { cells = { Cell(SpellIcons(x) .. x.name, x.name), x.plan, x.measured or Muted("–"), x.from }, tip = x.name .. "\n" .. x.from }
     end
     blocks[#blocks + 1] = { h = L"Cooldowns (the value of one use; not in the DPS above)" }
     blocks[#blocks + 1] = { table = { id = "combat.rot.cd", cols = { { L"Ability", 110 }, { L"Suggested", 200 }, { L"Measured", 110 },
