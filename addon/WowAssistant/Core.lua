@@ -387,7 +387,7 @@ WA.Command("lang", function(rest)
   if rest == "hu" or rest == "magyar" or rest == "hungarian" then WA.SetLanguage("hu")
   elseif rest == "en" or rest == "angol" or rest == "english" then WA.SetLanguage("en")
   else WA.SetLanguage(WA.lang == "hu" and "en" or "hu") end
-end, "/wa lang en | hu – the addon's language (English or Hungarian)")
+end, "/wa lang en | hu – the addon's language (English; the Hungarian translation is partial)")
 
 SLASH_WOWASSISTANT1 = "/wa"
 SLASH_WOWASSISTANT2 = "/waystone"

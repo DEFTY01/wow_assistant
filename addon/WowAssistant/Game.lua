@@ -857,6 +857,10 @@ function G.ModelInput()
     input.int = int or 0
     -- nature (school 4): Wrath and Moonfire's nature part
     input.sp = Read("sp4", GetSpellBonusDamage, 4) or 0
+    -- arcane (school 7): Moonfire and Starfire; the spellbook tells a book's Starfire (Rotation.lua)
+    input.spArcane = Read("sp7", GetSpellBonusDamage, 7)
+    input.spellCritArcane = Read("scrit7", GetSpellCritChance, 7)
+    input.knownIds = KnownSpellIds()
     input.spellCrit = Read("scrit4", GetSpellCritChance, 4) or 0
     input.spellHit = Read("shit", GetSpellHitModifier) or 0
     input.tab = (G.MainTalentTab())
@@ -904,6 +908,8 @@ function G.ModelInput()
     -- holy (school 2): Smite, Holy Fire; shadow (school 6): Mind Blast, Shadow Word: Pain, Mind Flay
     input.spHoly = Read("sp2", GetSpellBonusDamage, 2) or 0
     input.spShadow = Read("sp6", GetSpellBonusDamage, 6) or 0
+    -- the spellbook tells racial and quest spells (Rotation.lua); the hit modifier
+    input.knownIds = KnownSpellIds()
     input.spellCrit = math.max(Read("scrit2", GetSpellCritChance, 2) or 0, Read("scrit6", GetSpellCritChance, 6) or 0)
     -- by school too: Holy Specialization is holy crit, so the gap tells whether the sheet has it
     input.spellCritHoly = Read("scrit2", GetSpellCritChance, 2)

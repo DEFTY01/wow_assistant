@@ -3,7 +3,8 @@
 -- Arcane (WA-009a), Fire (WA-009b) and Frost (WA-009c); the hunter's Beast Mastery (WA-011a),
 -- Marksmanship (WA-011b) and Survival (WA-011c); the warlock's Affliction (WA-010a), Demonology
 -- (WA-010b) and Destruction (WA-010c); the shaman's Elemental (WA-012a) and Enhancement (WA-012b);
--- the paladin's Protection (WA-015b) and Retribution (WA-015a).
+-- the paladin's Protection (WA-015b) and Retribution (WA-015a); the Shadow priest (WA-014a); the druid's
+-- Balance (WA-013a) and Feral cat (WA-013b).
 --
 -- A rotation is a calculation, not a verdict: it says what order the class model expects the most
 -- damage from, with the numbers behind it, and sets your recorded fights beside it. A gap between
@@ -3817,6 +3818,604 @@ local function PaladinRotation(ctx, tab)
     nowRates = nowR, judgeCd = judgeCd, hsCd = hsCd, seal = sealName, list = prot and "prot" or "ret" }
 end
 
+---------------------------------------------------------------------------
+-- Priest: Shadow (WA-014a)
+---------------------------------------------------------------------------
+-- WoWSims Forever's spell rows and its priest code (sim/priest/*.go). Every shadow DoT's tick can
+-- crit (the rows' Periodic Can Crit).
+-- Shadow Word: Pain { level, id, a tick }: a tick every 3 s for 18 s, 20% of spell power a tick
+R.SWPAIN = { { 4, 589, 5 }, { 10, 594, 10 }, { 18, 970, 18 }, { 26, 992, 30 }, { 34, 2767, 48 }, { 42, 10892, 71 }, { 50, 10893, 97 }, { 58, 10894, 127 } }
+R.SWP_SP, R.SWP_TICK, R.SWP_DUR = 0.2, 3, 18
+-- Mind Blast { level, id, base, gain a level, last level }: 1.5 s cast, 8 s cooldown, 42.9%
+R.MIND_BLAST = { { 10, 8092, 39, 0.6, 15 }, { 16, 8102, 68, 0.9, 21 }, { 22, 8103, 101, 1.1, 27 }, { 28, 8104, 151, 1.4, 33 },
+  { 34, 8105, 196, 1.6, 39 }, { 40, 8106, 258, 1.9, 45 }, { 46, 10945, 324, 2.1, 51 }, { 52, 10946, 405, 2.4, 57 }, { 58, 10947, 485, 2.6, 63 } }
+R.MB_SP, R.MB_CAST, R.MB_CD = 0.429, 1.5, 8
+-- Mind Flay (talent) { level, id, a tick }: a 3 s channel, 3 ticks, 16.7% a tick; Improved Mind Flay
+-- makes each tick deal more than the one before (mind_flay.go)
+R.MIND_FLAY = { { 20, 15407, 21 }, { 28, 17311, 34 }, { 36, 17312, 51 }, { 44, 17313, 75 }, { 52, 17314, 98 }, { 60, 18807, 130 } }
+R.MF_SP, R.MF_TICKS, R.MF_DUR = 0.167, 3, 3
+-- Devouring Plague { level, id, a tick }: 24 s, a tick every 3 s, 10% a tick, 24 s cooldown; only
+-- when your spellbook has it
+R.PLAGUE = { { 20, 2944, 16 }, { 28, 19276, 29 }, { 36, 19277, 43 }, { 44, 19278, 61 }, { 52, 19279, 82 }, { 60, 19280, 106 } }
+R.DP_SP, R.DP_TICK, R.DP_DUR, R.DP_CD = 0.1, 3, 24, 24
+-- Starshards { level, id, a tick }: a 6 s channel, 6 ticks, 16.7% a tick, 30 s cooldown; only when
+-- your spellbook has it
+R.STARSHARDS = { { 10, 10797, 27 }, { 18, 19296, 50 }, { 26, 19299, 88 }, { 34, 19302, 127 }, { 42, 19303, 178 }, { 50, 19304, 240 }, { 58, 19305, 300 } }
+R.SS_SP, R.SS_TICKS, R.SS_DUR, R.SS_CD = 0.167, 6, 6, 30
+-- Shadow Word: Death { level, id, base, gain, last level }: instant, 42.9%, 18 s cooldown; it also
+-- costs you 150% of ... health (shadow_word_death.go)
+R.SWDEATH = { { 32, 1309595, 295, 1.5, 37 }, { 40, 1309633, 370, 1.9, 45 }, { 48, 1309635, 403, 2.2, 53 }, { 56, 1309636, 448, 2.5, 61 } }
+R.SWD_SP, R.SWD_CD = 0.429, 18
+R.PRIEST_GCD = 1.5
+R.PRIEST_APL = SIM .. "ui/specs/priest/dps/defaults.siml"
+
+local function ShadowPriest(ctx)
+  local p, sh = ctx.params, ctx.sheet
+  if not (p and sh and p.spellMiss) then return nil, "the model gave no numbers" end
+  local input = ctx.input or {}
+  local level = ctx.level or input.level or 0
+  local ids = input.knownIds
+  local function T(name) return Talent(ctx, name) end
+  local function V(t, i) return t and (t.vals[i] or 0) or 0 end
+  local tFocus, tIMB, tISWP, tMF, tIMF, tWeave, tDark, tForm = T("Shadow Focus"), T("Improved Mind Blast"), T("Improved Shadow Word: Pain"),
+    T("Mind Flay"), T("Improved Mind Flay"), T("Shadow Weaving"), T("Darkness"), T("Shadowform")
+  local notes, tips = {}, {}
+  -- a racial or quest spell counts only when the spellbook has a rank of it
+  local function Known(list)
+    local r = Rank(list, level)
+    if not (r and ids) then return nil end
+    for _, x in ipairs(list) do if ids[x[2]] then return r end end
+    return nil
+  end
+  local swp = Rank(R.SWPAIN, level)
+  local mb = Rank(R.MIND_BLAST, level)
+  local flay = tMF and Rank(R.MIND_FLAY, level) or nil
+  local plague = Known(R.PLAGUE)
+  local shards = Known(R.STARSHARDS)
+  local swd = Rank(R.SWDEATH, level)
+  if swd and ids then
+    local has = false
+    for _, x in ipairs(R.SWDEATH) do if ids[x[2]] then has = true end end
+    if not has then swd = nil end
+  end
+  if not swp then return nil, "Shadow Word: Pain needs level 4" end
+
+  local sp = sh.spShadow or sh.sp or 0
+  local crit = math.max(0, math.min(sh.critShadow or sh.spellCrit or 0, 100)) / 100
+  local land = 1 - math.max(1, p.spellMiss - (sh.spellHit or 0) - V(tFocus, 1)) / 100
+  local cm = tForm and 1.5 + 0.5 * V(tForm, 3) / 100 or 1.5
+  local form = 1 + (tForm and V(tForm, 1) or 0) / 100
+  local weave = tWeave and (V(tWeave, 2) * V(tWeave, 4)) / 100 or 0
+  local mult = form * (1 + V(tDark, 1) / 100) * (1 + weave)
+  local function CF() return 1 + crit * (cm - 1) end
+  local GCD = R.PRIEST_GCD
+  local swpDur = R.SWP_DUR + V(tISWP, 1)
+  local mbCd = R.MB_CD - V(tIMB, 1)
+
+  local swpTick = (swp[3] + R.SWP_SP * sp) * CF() * mult
+  local mbHit = mb and land * (Amt(mb, level) + R.MB_SP * sp) * CF() * mult or 0
+  local ramp = 1 + V(tIMF, 1) / 100
+  local flayCast = 0
+  if flay then
+    local tick = (flay[3] + R.MF_SP * sp) * CF() * mult
+    for n = 0, R.MF_TICKS - 1 do flayCast = flayCast + tick * ramp ^ n end
+    flayCast = flayCast * land
+  end
+  local plagueTick = plague and (plague[3] + R.DP_SP * sp) * CF() * mult or 0
+  local shardCast = shards and land * R.SS_TICKS * (shards[3] + R.SS_SP * sp) * CF() * mult or 0
+  local swdHit = swd and land * (Amt(swd, level) + R.SWD_SP * sp) * CF() * mult or 0
+  -- the list casts Starshards only when it does more per second of casting than Mind Flay
+  if shards and flay and shardCast / R.SS_DUR <= flayCast / R.MF_DUR then shards = nil end
+
+  -- the list played out for 5 minutes on one target (after 30 s to settle)
+  local WARM, SPAN = 30, 300
+  local n = { swp = 0, mb = 0, flay = 0, plague = 0, shards = 0, swd = 0, tSwp = 0, tDp = 0 }
+  local t, swpEnd, dpEnd = 0, -1, -1
+  local mbReady, dpReady, ssReady, swdReady = 0, 0, 0, 0
+  local function Add(k, v) if t >= WARM then n[k] = n[k] + (v or 1) end end
+  local function Pass(dt)
+    Add("tSwp", math.max(0, math.min(dt, swpEnd - t)) / R.SWP_TICK)
+    Add("tDp", math.max(0, math.min(dt, dpEnd - t)) / R.DP_TICK)
+    t = t + dt
+  end
+  while t < WARM + SPAN do
+    if swpEnd <= t then
+      Add("swp") local ct = GCD / land swpEnd = t + ct + swpDur Pass(ct)
+    elseif plague and dpEnd <= t and t >= dpReady then
+      Add("plague") local ct = GCD / land dpReady = t + R.DP_CD dpEnd = t + ct + R.DP_DUR Pass(ct)
+    elseif mb and t >= mbReady then
+      Add("mb") mbReady = t + R.MB_CAST + mbCd Pass(R.MB_CAST)
+    elseif swd and t >= swdReady then
+      Add("swd") swdReady = t + R.SWD_CD Pass(GCD)
+    elseif shards and t >= ssReady and (not mb or mbReady - t >= 4) then
+      Add("shards") ssReady = t + R.SS_CD Pass(R.SS_DUR)
+    elseif flay then
+      Add("flay") Pass(R.MF_DUR)
+    else
+      local nextAt = swpEnd
+      if mb then nextAt = math.min(nextAt, mbReady) end
+      Pass(math.max(0.1, math.min(nextAt - t, 3)))
+    end
+  end
+  local pr = {}
+  for k, v in pairs(n) do pr[k] = v / SPAN end
+  local function Per(total, casts) return casts > 0 and total / casts or 0 end
+  local each = { swp = Per(pr.tSwp, pr.swp) * swpTick, mb = mbHit, flay = flayCast, plague = Per(pr.tDp, pr.plague) * plagueTick,
+    shards = shardCast, swd = swdHit }
+  local plan = { swp = pr.swp, mb = pr.mb, flay = pr.flay, plague = pr.plague, shards = pr.shards, swd = pr.swd }
+  local rotDps = 0
+  for k, r in pairs(plan) do rotDps = rotDps + r * (each[k] or 0) end
+
+  local combat = ctx.combat
+  local secs = combat and combat.seconds or 0
+  local measured = secs > 0
+  local castN = combat and combat.casts or {}
+  local function Ab(name)
+    for _, a in ipairs(combat and combat.abilities or {}) do if a.name == name then return a end end
+  end
+  local function Rate(name, per)
+    if not measured then return 0 end
+    local c = castN[name]
+    if c and c > 0 then return c / secs end
+    local a = Ab(name) or Ab(name .. " (dot)")
+    return a and a.n / math.max(1, per or 1) / secs or 0
+  end
+  local own = { ["Shadow Word: Pain"] = true, ["Shadow Word: Pain (dot)"] = true, ["Mind Blast"] = true, ["Mind Flay"] = true,
+    ["Mind Flay (dot)"] = true, ["Devouring Plague"] = true, ["Devouring Plague (dot)"] = true, Starshards = true,
+    ["Starshards (dot)"] = true, ["Shadow Word: Death"] = true }
+  local off = 0
+  if measured then
+    for _, a in ipairs(combat.abilities or {}) do if not own[a.name] then off = off + (a.dmg or 0) end end
+    off = off / secs
+  end
+  local dps = rotDps
+  local nowR, now
+  if measured then
+    nowR = { swp = Rate("Shadow Word: Pain", swpDur / R.SWP_TICK), mb = mb and Rate("Mind Blast") or nil,
+      flay = flay and Rate("Mind Flay", R.MF_TICKS) or nil, plague = plague and Rate("Devouring Plague", R.DP_DUR / R.DP_TICK) or nil,
+      shards = shards and Rate("Starshards", R.SS_TICKS) or nil, swd = swd and Rate("Shadow Word: Death") or nil }
+    now = off
+    for k, r in pairs(nowR) do now = now + r * (each[k] or 0) end
+  end
+  local fights = measured and math.max(1, combat.fights or 1) or nil
+  local function PerMin(x) return F1(x * 60) .. "/min" end
+
+  local rows = {}
+  local out = ("%d%% land, %d%% crit (a crit does %s×)"):format(Round(land * 100), Round(crit * 100), F1(cm))
+  local function Row(key, name, when, from)
+    local p0, nr = plan[key] or 0, nowR and nowR[key] or nil
+    if p0 <= 0 and not (nr and nr > 0) then return end
+    rows[#rows + 1] = { name = name, plan = p0 > 0 and (when):format(PerMin(p0)) or "not suggested",
+      measured = nr and PerMin(nr) or nil, diff = nr and (p0 - nr) * (each[key] or 0) or nil,
+      from = from .. (". %s damage per cast"):format(F1(each[key] or 0)) }
+  end
+  Row("swp", "Shadow Word: Pain", "%s, whenever it is not on the target",
+    ("%s%d (from level %d): a tick of %d + 20%% of spell power every 3 s for %d s, instant; its ticks crit; %s"):format(WH, swp[2], swp[1], swp[3], swpDur, out))
+  if plague then
+    Row("plague", "Devouring Plague", "%s, whenever it is not on the target",
+      ("%s%d (from level %d): a tick of %d + 10%% every 3 s for 24 s, 24 s cooldown; %s"):format(WH, plague[2], plague[1], plague[3], out))
+  end
+  if mb then
+    Row("mb", "Mind Blast", "%s, whenever it is ready",
+      ("%s%d (from level %d): %s + 42.9%% of spell power, 1.5 s cast, %s s cooldown; %s"):format(WH, mb[2], mb[1], AmtText(mb, level), F1(mbCd), out))
+  end
+  if swd then
+    Row("swd", "Shadow Word: Death", "%s, whenever it is ready",
+      ("%s%d (from level %d): %s + 42.9%% of spell power, instant, 18 s cooldown; it costs you health; %s"):format(WH, swd[2], swd[1], AmtText(swd, level), out))
+  end
+  if shards then
+    Row("shards", "Starshards", "%s, when Mind Blast is 4 s or more away",
+      ("%s%d (from level %d): 6 ticks of %d + 16.7%% over 6 s, 30 s cooldown; %s"):format(WH, shards[2], shards[1], shards[3], out))
+  end
+  if flay then
+    Row("flay", "Mind Flay", "%s, otherwise",
+      ("%s%d (from level %d): 3 ticks of %d + 16.7%% over a 3 s channel%s; %s"):format(WH, flay[2], flay[1], flay[3],
+        ramp > 1 and (", each tick +%d%% on the one before (Improved Mind Flay)"):format(V(tIMF, 1)) or "", out))
+  end
+  if measured and off > 0.05 then
+    rows[#rows + 1] = { name = "Other casts", plan = "none on one target", measured = F1(off) .. " DPS", diff = -off,
+      from = "damage off the WoWSims shadow list (Smite, wand, area), measured" }
+  end
+
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  if tForm then P("Shadowform", "before the fight") end
+  P("Shadow Word: Pain", "when it is not on the target")
+  if plague then P("Devouring Plague", "when it is not on the target and ready") end
+  if mb then P("Mind Blast", "whenever it is ready") end
+  if swd then P("Shadow Word: Death", "whenever it is ready (it costs health)") end
+  if shards then P("Starshards", "when Mind Blast is 4 s or more away") end
+  if flay then P("Mind Flay", "otherwise") end
+
+  notes[#notes + 1] = ("How: the WoWSims shadow list is played out for %d minutes on one target; a missed DoT is cast again."):format(SPAN / 60)
+  notes[#notes + 1] = "A calculation, not a mistake: the measured column is the average of your fights, the suggested one is the model's best order on one target."
+  if weave > 0 then notes[#notes + 1] = ("Shadow Weaving counted at its full %d stacks (+%d%% Shadow damage)."):format(V(tWeave, 4), Round(weave * 100)) end
+  if not flay and level >= 20 then notes[#notes + 1] = "Without the Mind Flay talent the list has no filler: the time between the spells is empty here (your wand and Smite are not counted)." end
+  if not ids then notes[#notes + 1] = "Your spellbook was not read: racial and quest spells (Devouring Plague, Starshards) are left out." end
+  notes[#notes + 1] = "The calculation does not count mana: Inner Focus and Dark Sacrifice of the list are about mana, so they are not in the DPS."
+  notes[#notes + 1] = ("Order: the WoWSims Forever shadow list (%s)."):format(R.PRIEST_APL)
+
+  local parts = { "Shadow Word: Pain" }
+  if plague then parts[#parts + 1] = "Devouring Plague" end
+  if mb then parts[#parts + 1] = "Mind Blast on cooldown" end
+  if swd then parts[#parts + 1] = "Shadow Word: Death on cooldown" end
+  if flay then parts[#parts + 1] = "Mind Flay between them" end
+  local summary = ("%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(dps), now and (" (the model at your measured rates: " .. F1(now) .. ")") or "")
+
+  tips[#tips + 1] = { title = "Keep Shadow Word: Pain up", text = ("%d damage over %d s: renew it as soon as it runs out."):format(Round(each.swp), swpDur) }
+  if mb then tips[#tips + 1] = { title = "Mind Blast on cooldown", text = ("%d damage every %s s; do not let it wait behind a channel."):format(Round(each.mb), F1(mbCd)) } end
+  if flay then tips[#tips + 1] = { title = "Mind Flay fills the rest", text = ("%d damage over 3 s%s."):format(Round(each.flay), ramp > 1 and "; let all three ticks land, the last one hits hardest" or "") } end
+  if swd then tips[#tips + 1] = { level = "warn", title = "Shadow Word: Death costs health", text = "Do not cast it when your health is low." } end
+  if tForm then tips[#tips + 1] = { title = "Stay in Shadowform", text = ("+%d%% Shadow damage and stronger crits; your Holy spells cannot be cast in it."):format(V(tForm, 1)) } end
+  tips[#tips + 1] = { title = "Mana first, then damage", text = "Inner Focus and Dark Sacrifice are in the list for mana: use them before you run dry." }
+
+  return { spec = "Shadow", dps = dps, now = now, fightSecs = fights and secs / fights or nil, priority = priority, tips = tips, rows = rows,
+    cooldowns = {}, notes = notes, summary = summary, plan = plan, raw = pr, each = each, rotDps = rotDps, other = 0, off = off,
+    nowRates = nowR, land = land, mbCd = mbCd, swpDur = swpDur, list = "shadow" }
+end
+
+---------------------------------------------------------------------------
+-- Druid: Balance (WA-013a), Feral in Cat Form (WA-013b)
+---------------------------------------------------------------------------
+-- WoWSims Forever's spell rows and its druid code (sim/druid/*.go). A hit that grows with the
+-- level: base + gain a level up to its last level.
+-- Moonfire { level, id, hit, gain, last level, a tick, duration }: hit 15% of spell power, ticks
+-- every 3 s with 13%
+R.MOONFIRE = { { 4, 8921, 8, 0.5, 9, 4, 9 }, { 10, 8924, 13, 0.8, 15, 6, 12 }, { 16, 8925, 22, 1, 21, 9, 12 }, { 22, 8926, 32, 1.5, 27, 13, 12 },
+  { 28, 8927, 47, 1.5, 33, 19, 12 }, { 34, 8928, 59, 1.6, 39, 23, 12 }, { 40, 8929, 73, 1.7, 45, 31, 12 }, { 46, 9833, 91, 2.7, 51, 39, 12 },
+  { 52, 9834, 111, 2.1, 57, 49, 12 }, { 58, 9835, 135, 2.3, 63, 60, 12 } }
+-- Insect Swarm (talent) { level, id, a tick }: 12 s, a tick every 2 s with 15.8%
+R.INSECT = { { 20, 5570, 8 }, { 30, 24974, 15 }, { 40, 24975, 20 }, { 50, 24976, 25 }, { 60, 24977, 31 } }
+-- Wrath { level, id, base, gain, last level, cast, share of spell power }
+R.WRATH = { { 1, 5176, 15, 0.2, 5, 1.5, 0.429 }, { 6, 5177, 21, 0.3, 12, 1.7, 0.486 }, { 14, 5178, 30, 0.5, 20, 2, 0.571 },
+  { 22, 5179, 37, 0.6, 28, 2, 0.571 }, { 30, 5180, 45, 0.7, 36, 2, 0.571 }, { 38, 6780, 54, 0.9, 44, 2, 0.571 },
+  { 46, 8905, 68, 0.9, 52, 2, 0.571 }, { 54, 9912, 91, 1, 60, 2, 0.571 } }
+-- Starfire { level, id, base, gain, last level }: 3.5 s cast, 100%; rank 7 is a book's
+R.STARFIRE = { { 20, 2912, 113, 1.8, 25 }, { 26, 8949, 154, 2.1, 32 }, { 34, 8950, 201, 2.2, 40 }, { 42, 8951, 277, 2.5, 48 },
+  { 50, 9875, 372, 3, 56 }, { 58, 9876, 471, 3.2, 64 } }
+R.STARFIRE_BOOK = { 60, 25298, 533, 3.4, 66 }
+R.STARFIRE_CAST = 3.5
+R.DRUID_GCD = 1.5
+-- Cat Form: Rake { level, id, hit, a tick }: + 6.5% of attack power each, 3 ticks over 9 s, 40 energy
+R.RAKE = { { 24, 1822, 27, 20 }, { 34, 1823, 39, 26 }, { 44, 1824, 56, 32 }, { 54, 9904, 76, 42 } }
+R.RAKE_AP, R.RAKE_COST = 0.065, 40
+-- Rip { level, id, base a tick, a combo point a tick }: + 1.14% of attack power a combo point (up
+-- to 4), 6 ticks over 12 s, 30 energy
+R.RIP = { { 20, 1079, 4, 5.5 }, { 28, 9492, 5, 9 }, { 36, 9493, 8, 10.5 }, { 44, 9752, 10, 15.8 }, { 52, 9894, 14, 22.5 }, { 60, 9896, 19, 31.9 } }
+R.RIP_AP, R.RIP_COST = 0.0114, 30
+-- Ferocious Bite { level, id, base, a combo point, a point of extra energy }: + 3.7% of attack
+-- power a combo point; 35 energy, the rest of the energy is turned into damage
+R.BITE = { { 24, 1328618, 17, 30, 0.7 }, { 32, 22568, 27, 45, 1.2 }, { 40, 22827, 40, 74, 1.8 }, { 48, 22828, 62, 115, 2.5 },
+  { 56, 22829, 87, 160, 3.1 }, { 60, 31018, 102, 181, 3.3 } }
+R.BITE_AP, R.BITE_COST = 0.037, 35
+-- Shred and Claw { level, id, flat }: (the paws' damage + flat) × 200% from behind, or × 140%
+R.SHRED = { { 20, 5221, 22 }, { 30, 6800, 32 }, { 38, 8992, 44 }, { 46, 9829, 64 }, { 54, 9830, 80 } }
+R.CLAW = { { 20, 1082, 27 }, { 28, 3029, 39 }, { 38, 5201, 57 }, { 48, 9849, 88 }, { 58, 9850, 115 } }
+R.SHRED_PCT, R.CLAW_PCT, R.SHRED_COST, R.CLAW_COST = 2, 1.4, 60, 45
+R.CAT_GCD, R.ENERGY_PER_SEC = 1, 10
+local DRB = SIM .. "ui/specs/druid/"
+R.DRUID_APL = { balance = DRB .. "balance/defaults.siml", cat = DRB .. "feralcat/apls/adaptive.apl.siml" }
+
+local function DruidCommon(ctx)
+  local input = ctx.input or {}
+  local level = ctx.level or input.level or 0
+  local combat = ctx.combat
+  local secs = combat and combat.seconds or 0
+  local b = { input = input, level = level, combat = combat, secs = secs, measured = secs > 0, castN = combat and combat.casts or {} }
+  function b.T(name) return Talent(ctx, name) end
+  function b.V(t, i) return t and (t.vals[i] or 0) or 0 end
+  function b.Ab(name)
+    for _, a in ipairs(combat and combat.abilities or {}) do if a.name == name then return a end end
+  end
+  function b.Rate(name, per)
+    if not b.measured then return 0 end
+    local c = b.castN[name]
+    if c and c > 0 then return c / secs end
+    local a = b.Ab(name) or b.Ab(name .. " (dot)")
+    return a and a.n / math.max(1, per or 1) / secs or 0
+  end
+  function b.Off(own)
+    local off = 0
+    for _, a in ipairs(b.measured and combat.abilities or {}) do if not own[a.name] then off = off + (a.dmg or 0) end end
+    return b.measured and off / secs or 0
+  end
+  function b.PerMin(x) return F1(x * 60) .. "/min" end
+  function b.Row(rows, plan, nowR, each, key, name, when, from)
+    local p0, nr = plan[key] or 0, nowR and nowR[key] or nil
+    if p0 <= 0 and not (nr and nr > 0) then return end
+    rows[#rows + 1] = { name = name, plan = p0 > 0 and (when):format(b.PerMin(p0)) or "not suggested",
+      measured = nr and b.PerMin(nr) or nil, diff = nr and (p0 - nr) * (each[key] or 0) or nil,
+      from = from .. (". %s damage per use"):format(F1(each[key] or 0)) }
+  end
+  return b
+end
+
+local function BalanceDruid(ctx)
+  local p, sh = ctx.params, ctx.sheet
+  if not (p and sh) then return nil, "the model gave no numbers" end
+  local b = DruidCommon(ctx)
+  local input, level, T, V = b.input, b.level, b.T, b.V
+  local notes, tips = {}, {}
+  local tSW, tGen, tMaS, tSplendor, tIS, tVen, tGrace, tEcl, tKin = T("Starlight Wrath"), T("Genesis"), T("Moon and Stars"),
+    T("Nature's Splendor"), T("Insect Swarm"), T("Vengeance"), T("Nature's Grace"), T("Eclipse"), T("Moonkin Form")
+  local wr = Rank(R.WRATH, level)
+  local mf = Rank(R.MOONFIRE, level)
+  local sf, sfBook = Rank(R.STARFIRE, level), false
+  if level >= R.STARFIRE_BOOK[1] and input.knownIds and input.knownIds[R.STARFIRE_BOOK[2]] then sf, sfBook = R.STARFIRE_BOOK, true end
+  local is = tIS and Rank(R.INSECT, level) or nil
+  if not wr then return nil, "the model gave no numbers" end
+
+  local buffSp = (sh.sp or 0) - (input.sp or 0)
+  local spN = sh.sp or 0
+  local spA = input.spArcane and input.spArcane + buffSp or spN
+  local critN = math.max(0, sh.spellCrit or 0)
+  local critA = input.spellCritArcane and input.spellCritArcane + critN - (input.spellCrit or 0) or critN
+  local land = 1 - math.max(1, (p.spellMiss or 4) - (sh.spellHit or 0)) / 100
+  local cm = 1.5 + 0.5 * V(tVen, 1) / 100
+  local kin = 1 + V(tKin, 1) / 100
+  local dot = 1 + V(tGen, 1) / 100
+  local function CF(c) return 1 + math.max(0, math.min(c, 100)) / 100 * (cm - 1) end
+  local cut = V(tSW, 1)
+  local mfDur = mf and mf[7] + V(tSplendor, 1) or 0
+  local isDur = is and 12 + V(tSplendor, 3) or 0
+  local mfBonus = 1 + V(tMaS, 1) / 100
+  local mfCrit = critA + V(tMaS, 1)
+  local eclCrit, eclPer, eclCut, eclMax = V(tEcl, 1), V(tEcl, 2), V(tEcl, 3), V(tEcl, 4)
+
+  local wrCast = math.max(1, wr[6] - cut)
+  local sfCast = sf and math.max(1, R.STARFIRE_CAST - cut) or 0
+  local wrHit = land * (Amt(wr, level) + wr[7] * spN) * CF(critN + eclCrit) * kin
+  local sfHit = sf and land * (Amt(sf, level) + spA) * CF(critA) * kin or 0
+  local mfHit = mf and land * (Amt(mf, level) + 0.15 * spA) * CF(mfCrit) * kin * mfBonus or 0
+  local mfTick = mf and (mf[6] + 0.13 * spA) * CF(mfCrit) * kin * mfBonus * dot or 0
+  local isTick = is and (is[3] + 0.158 * spN) * CF(critN) * kin * dot or 0
+
+  -- Nature's Grace: a non-periodic crit speeds casts for 3 s; its time up from the crit chance a cast
+  local grace = 0
+  if tGrace then
+    local c = math.min(1, (critN + eclCrit / 2) / 100)
+    grace = V(tGrace, 1) / 100 * (1 - (1 - c * land) ^ math.max(1, V(tGrace, 2) / 2))
+  end
+  local haste = 1 + grace
+
+  local WARM, SPAN, GCD = 30, 300, R.DRUID_GCD
+  local n = { wr = 0, sf = 0, sfFast = 0, mf = 0, is = 0, tMf = 0, tIs = 0 }
+  local t, mfEnd, isEnd, charges = 0, -1, -1, 0
+  local function Add(k, v) if t >= WARM then n[k] = n[k] + (v or 1) end end
+  local function Pass(dt)
+    Add("tMf", math.max(0, math.min(dt, mfEnd - t)) / 3)
+    Add("tIs", math.max(0, math.min(dt, isEnd - t)) / 2)
+    t = t + dt
+  end
+  while t < WARM + SPAN do
+    if mf and mfEnd <= t then
+      Add("mf") local ct = GCD / haste / land mfEnd = t + ct + mfDur Pass(ct)
+    elseif is and isEnd <= t then
+      Add("is") local ct = GCD / haste / land isEnd = t + ct + isDur Pass(ct)
+    elseif sf and (charges >= 1 or not tEcl) and (tEcl or sfHit / sfCast > wrHit / wrCast) then
+      local fast = charges >= 1
+      Add("sf") if fast then Add("sfFast") charges = charges - 1 end
+      Pass((sfCast - (fast and eclCut or 0)) / haste)
+    else
+      Add("wr")
+      if tEcl then charges = math.min(eclMax, charges + eclPer * land) end
+      Pass(wrCast / haste)
+    end
+  end
+  local pr = {}
+  for k, v in pairs(n) do pr[k] = v / SPAN end
+  local function Per(total, casts) return casts > 0 and total / casts or 0 end
+  local each = { wr = wrHit, sf = sfHit, mf = mfHit + Per(pr.tMf, pr.mf) * mfTick, is = Per(pr.tIs, pr.is) * isTick }
+  local plan = { wr = pr.wr, sf = pr.sf, mf = pr.mf, is = pr.is }
+  local rotDps = 0
+  for k, r in pairs(plan) do rotDps = rotDps + r * (each[k] or 0) end
+
+  local own = { Wrath = true, Starfire = true, Moonfire = true, ["Moonfire (dot)"] = true, ["Insect Swarm"] = true, ["Insect Swarm (dot)"] = true }
+  local off = b.Off(own)
+  local nowR, now
+  if b.measured then
+    nowR = { wr = b.Rate("Wrath"), sf = sf and b.Rate("Starfire") or nil, mf = mf and b.Rate("Moonfire") or nil,
+      is = is and b.Rate("Insect Swarm", isDur / 2) or nil }
+    now = off
+    for k, r in pairs(nowR) do now = now + r * (each[k] or 0) end
+  end
+
+  local rows = {}
+  local out = ("%d%% land, a crit does %s×"):format(Round(land * 100), F1(cm))
+  if mf then
+    b.Row(rows, plan, nowR, each, "mf", "Moonfire", "%s, whenever it is not on the target",
+      ("%s%d (from level %d): a hit of %s + 15%% of spell power, then %d + 13%% every 3 s for %d s; %d%% crit; %s"):format(
+        WH, mf[2], mf[1], AmtText(mf, level), mf[6], mfDur, Round(mfCrit), out))
+  end
+  if is then
+    b.Row(rows, plan, nowR, each, "is", "Insect Swarm", "%s, whenever it is not on the target",
+      ("%s%d (from level %d): %d + 15.8%% every 2 s for %d s; %s"):format(WH, is[2], is[1], is[3], isDur, out))
+  end
+  if sf then
+    b.Row(rows, plan, nowR, each, "sf", "Starfire", tEcl and "%s, with Eclipse" or "%s, when it beats Wrath",
+      ("%s%d (from level %d%s): %s + 100%% of spell power, a %s s cast%s; %d%% crit; %s"):format(
+        WH, sf[2], sf[1], sfBook and ", a book" or "", AmtText(sf, level), F1(sfCast),
+        tEcl and (" (%s s shorter with Eclipse)"):format(F1(eclCut)) or "", Round(critA), out))
+  end
+  b.Row(rows, plan, nowR, each, "wr", "Wrath", "%s, otherwise",
+    ("%s%d (from level %d): %s + %s of spell power, a %s s cast; %d%% crit; %s"):format(
+      WH, wr[2], wr[1], AmtText(wr, level), F1(wr[7] * 100) .. "%", F1(wrCast), Round(critN + eclCrit), out))
+  if b.measured and off > 0.05 then
+    rows[#rows + 1] = { name = "Other casts", plan = "none on one target", measured = F1(off) .. " DPS", diff = -off,
+      from = "damage off the WoWSims balance list (Hurricane, melee, forms), measured" }
+  end
+
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  if mf then P("Moonfire", "when it is not on the target") end
+  if is then P("Insect Swarm", "when it is not on the target") end
+  if sf then P("Starfire", tEcl and "while you have an Eclipse charge" or "when it does more per second than Wrath") end
+  P("Wrath", "otherwise")
+
+  notes[#notes + 1] = ("How: the WoWSims balance list is played out for %d minutes on one target; a missed DoT is cast again."):format(SPAN / 60)
+  notes[#notes + 1] = "A calculation, not a mistake: the measured column is the average of your fights, the suggested one is the model's best order on one target."
+  if grace > 0 then notes[#notes + 1] = ("Nature's Grace counted as +%s%% casting speed on average."):format(F1(grace * 100)) end
+  if level >= R.STARFIRE_BOOK[1] and not sfBook then notes[#notes + 1] = ("Starfire rank 7 (%s%d) is from a book: it counts once your spellbook has it."):format(WH, R.STARFIRE_BOOK[2]) end
+  notes[#notes + 1] = "The calculation does not count mana: Innervate and potions are not in it, and neither is Hurricane."
+  notes[#notes + 1] = ("Order: the WoWSims Forever balance list (%s)."):format(R.DRUID_APL.balance)
+
+  local parts = {}
+  if mf then parts[#parts + 1] = "Moonfire" end
+  if is then parts[#parts + 1] = "Insect Swarm" end
+  parts[#parts + 1] = tEcl and sf and "Wrath, then Starfire with Eclipse" or "Wrath"
+  local summary = ("%s; expected %s DPS%s."):format(table.concat(parts, ", "), F1(rotDps), now and (" (the model at your measured rates: " .. F1(now) .. ")") or "")
+
+  if mf then tips[#tips + 1] = { title = "Keep Moonfire up", text = ("%d damage over %d s with its hit."):format(Round(each.mf), mfDur) } end
+  if is then tips[#tips + 1] = { title = "Insect Swarm too", text = ("%d damage over %d s, and it lowers the target's hit chance."):format(Round(each.is), isDur) } end
+  if tEcl and sf then tips[#tips + 1] = { title = "Wrath feeds Starfire", text = ("Each Wrath gives %d Eclipse charges; spend them on the faster Starfire (%d damage)."):format(eclPer, Round(each.sf)) } end
+  tips[#tips + 1] = { title = "Wrath fills the rest", text = ("%d damage, a %s s cast."):format(Round(each.wr), F1(wrCast)) }
+  if not tKin and level >= 40 then tips[#tips + 1] = { title = "Moonkin Form", text = "The talent raises your Arcane and Nature damage while in the form." } end
+  tips[#tips + 1] = { title = "Watch your mana", text = "The list casts Innervate when mana runs low." }
+
+  return { spec = "Balance", dps = rotDps, now = now, fightSecs = b.measured and b.secs / math.max(1, b.combat.fights or 1) or nil,
+    priority = priority, tips = tips, rows = rows, cooldowns = {}, notes = notes, summary = summary, plan = plan, raw = pr, each = each,
+    rotDps = rotDps, other = 0, off = off, nowRates = nowR, wrCast = wrCast, list = "balance" }
+end
+
+local function CatDruid(ctx)
+  local p, sh = ctx.params, ctx.sheet
+  local D = WA.Druid
+  if not (p and sh and D and D.PawAvg) then return nil, "the model gave no numbers" end
+  local b = DruidCommon(ctx)
+  local level, T, V = b.level, b.T, b.V
+  if level < 20 then return nil, "Cat Form starts at level 20: before that the Balance spells are your damage" end
+  local w = sh.mh
+  if not w then return nil, "you have no weapon: the paws hit for your weapon's damage per second" end
+  local notes, tips = {}, {}
+  local tFer, tShred, tSavage, tBF, tSP = T("Ferocity"), T("Shredding Attacks"), T("Savage Fury"), T("Blood Frenzy"), T("Shifting Power")
+  local rake, rip, bite = Rank(R.RAKE, level), Rank(R.RIP, level), Rank(R.BITE, level)
+  local shred, claw = Rank(R.SHRED, level), Rank(R.CLAW, level)
+  if not claw then return nil, "the model gave no numbers" end
+  local ap = sh.ap or 0
+  local crit = math.max(0, math.min(sh.crit or 0, 100)) / 100
+  local miss = math.max(0, 5 - (sh.hit or 0)) / 100
+  local dodge = math.max(0, (p.dodge or 5) - (p.expOver or 0) - (sh.exp or 0)) / 100
+  local land = math.max(0, 1 - miss - dodge)
+  local yellow = land * (1 + crit)
+  local savage = 1 + V(tSavage, 1) / 100
+  local paw = D.PawAvg(w) + ap / 14
+  local clawCost, rakeCost = R.CLAW_COST - V(tFer, 1), R.RAKE_COST - V(tFer, 1)
+  local shredCost = R.SHRED_COST - V(tShred, 1)
+  local clawHit = (paw + claw[3]) * R.CLAW_PCT * savage * yellow
+  local shredHit = shred and (paw + shred[3]) * R.SHRED_PCT * savage * yellow or 0
+  local useShred = shred and shredHit / shredCost > clawHit / clawCost or false
+  local builder, bCost, bHit = useShred and "Shred" or "Claw", useShred and shredCost or clawCost, useShred and shredHit or clawHit
+  local rakeHit = rake and (rake[3] + R.RAKE_AP * ap) * savage * yellow or 0
+  local rakeTick = rake and (rake[4] + R.RAKE_AP * ap) * savage * (1 + crit) or 0
+  local function RipTick(cp) return (rip[3] + rip[4] * cp + R.RIP_AP * math.min(cp, 4) * ap) * (1 + crit) end
+  local function Bite(cp, extra) return (bite[3] + bite[4] * cp + R.BITE_AP * cp * ap + extra * bite[5]) * yellow end
+  local auto = paw * math.max(0, 1 - miss - dodge - crit + 2 * crit)
+  local extraCp = land * crit * V(tBF, 1) / 100
+
+  -- the list bites at 4 points with Blood Frenzy, else at 5
+  local biteCp = tBF and 4 or 5
+  local WARM, SPAN, STEP = 30, 300, 0.1
+  local n = { build = 0, rake = 0, rip = 0, bite = 0, tRake = 0, tRip = 0 }
+  local sums = { rip = 0, bite = 0 }
+  local t, energy, cp, gcd, rakeEnd, ripEnd, ripCp = 0, 100, 0, 0, -1, -1, 0
+  local function Add(k, v) if t >= WARM then n[k] = n[k] + (v or 1) end end
+  local function Gain() cp = math.min(5, cp + land + extraCp) end
+  while t < WARM + SPAN do
+    energy = math.min(100, energy + R.ENERGY_PER_SEC * STEP)
+    if rakeEnd > t then Add("tRake", STEP / 3) end
+    if ripEnd > t then Add("tRip", STEP / 2) if t >= WARM then sums.rip = sums.rip + STEP / 2 * RipTick(ripCp) end end
+    if t >= gcd then
+      local act
+      if rake and rakeEnd <= t then
+        if energy >= rakeCost then energy = energy - rakeCost rakeEnd = t + 9 Add("rake") Gain() act = true end
+      elseif rip and cp >= 4 and ripEnd <= t then
+        if energy >= R.RIP_COST then energy = energy - R.RIP_COST ripCp = math.floor(cp) ripEnd = t + 12 cp = cp - cp * land Add("rip") act = true end
+      elseif bite and cp >= biteCp and (not rip or ripEnd - t >= 3) then
+        if energy >= R.BITE_COST then
+          local extra = energy - R.BITE_COST
+          if t >= WARM then sums.bite = sums.bite + Bite(math.floor(cp), extra) end
+          energy = 0 cp = cp - cp * land Add("bite") act = true
+        end
+      elseif energy >= bCost then
+        energy = energy - bCost Add("build") Gain() act = true
+      end
+      if act then gcd = t + R.CAT_GCD end
+    end
+    t = t + STEP
+  end
+  local pr = {}
+  for k, v in pairs(n) do pr[k] = v / SPAN end
+  local function Per(total, casts) return casts > 0 and total / casts or 0 end
+  local each = { auto = auto, build = bHit, rake = rakeHit + Per(pr.tRake, pr.rake) * rakeTick,
+    rip = n.rip > 0 and sums.rip / n.rip or 0, bite = n.bite > 0 and sums.bite / n.bite or 0 }
+  local plan = { auto = 1, build = pr.build, rake = pr.rake, rip = pr.rip, bite = pr.bite }
+  local rotDps = 0
+  for k, r in pairs(plan) do rotDps = rotDps + r * (each[k] or 0) end
+
+  local own = { Melee = true, Claw = true, Shred = true, Rake = true, ["Rake (dot)"] = true, Rip = true, ["Rip (dot)"] = true, ["Ferocious Bite"] = true }
+  local off = b.Off(own)
+  local nowR, now
+  if b.measured then
+    nowR = { auto = b.Rate("Melee"), build = b.Rate("Claw") + b.Rate("Shred"), rake = rake and b.Rate("Rake") or nil,
+      rip = rip and b.Rate("Rip", 6) or nil, bite = bite and b.Rate("Ferocious Bite") or nil }
+    now = off
+    for k, r in pairs(nowR) do now = now + r * (each[k] or 0) end
+  end
+
+  local rows = {}
+  local out = ("%d%% miss, %d%% dodge, %d%% crit"):format(Round(miss * 100), Round(dodge * 100), Round(crit * 100))
+  b.Row(rows, plan, nowR, each, "auto", "Auto Attack", "%s, all the time",
+    ("%s%d: your paws, once a second: the weapon's damage per second + %d attack power / 14; %s"):format(WH, 6603, Round(ap), out))
+  if rake then
+    b.Row(rows, plan, nowR, each, "rake", "Rake", "%s, whenever it is not on the target",
+      ("%s%d (from level %d): %d + 6.5%% of attack power, then %d + 6.5%% every 3 s for 9 s, %d energy; %s"):format(WH, rake[2], rake[1], rake[3], rake[4], rakeCost, out))
+  end
+  if rip then
+    b.Row(rows, plan, nowR, each, "rip", "Rip", "%s, at 4 or more combo points",
+      ("%s%d (from level %d): 6 ticks over 12 s of %d + %s a combo point + 1.14%% of attack power a point (up to 4), 30 energy; %s"):format(
+        WH, rip[2], rip[1], rip[3], F1(rip[4]), out))
+  end
+  if bite then
+    b.Row(rows, plan, nowR, each, "bite", "Ferocious Bite", "%s, while Rip runs, at " .. biteCp .. " or more points",
+      ("%s%d (from level %d): %d + %d a combo point + 3.7%% of attack power a point, + %s for each point of energy left, 35 energy; %s"):format(
+        WH, bite[2], bite[1], bite[3], bite[4], F1(bite[5]), out))
+  end
+  local br = useShred and shred or claw
+  b.Row(rows, plan, nowR, each, "build", builder, "%s, to build combo points",
+    ("%s%d (from level %d): (the paws + %d) × %d%%, %d energy%s; %s"):format(WH, br[2], br[1], br[3],
+      Round((useShred and R.SHRED_PCT or R.CLAW_PCT) * 100), bCost, useShred and ", from behind only" or "", out))
+  if b.measured and off > 0.05 then
+    rows[#rows + 1] = { name = "Other casts", plan = "none on one target", measured = F1(off) .. " DPS", diff = -off,
+      from = "damage off the WoWSims cat list (spells, other forms), measured" }
+  end
+
+  local priority = {}
+  local function P(name, when) priority[#priority + 1] = { name = name, when = when } end
+  if rake then P("Rake", "when it is not on the target") end
+  if rip then P("Rip", "at 4 or more combo points, when it is not on the target") end
+  if bite then P("Ferocious Bite", "while Rip runs, at " .. biteCp .. " or more combo points") end
+  if tSP then P("Shifting Power", "below 53 energy, if you have the mana") end
+  P(builder, useShred and "to build combo points, from behind" or "to build combo points")
+
+  notes[#notes + 1] = ("How: a simplified form of the WoWSims cat list is played out for %d minutes on one target, with %d energy a second."):format(SPAN / 60, R.ENERGY_PER_SEC)
+  notes[#notes + 1] = "A calculation, not a mistake: the measured column is the average of your fights, the suggested one is the model's order on one target."
+  if useShred then notes[#notes + 1] = "Shred needs you behind the target: when it faces you (solo), use Claw." end
+  notes[#notes + 1] = "Not counted: Shifting Power's energy, Omen of Clarity, Ravage from Prowl, potions and Thistle Tea."
+  notes[#notes + 1] = ("Order: the WoWSims Forever cat list (%s)."):format(R.DRUID_APL.cat)
+
+  local summary = ("%s; expected %s DPS%s."):format(("Rake, Rip at 4+, Ferocious Bite while Rip runs, " .. builder .. " between them"), F1(rotDps),
+    now and (" (the model at your measured rates: " .. F1(now) .. ")") or "")
+  if rake then tips[#tips + 1] = { title = "Rake first", text = ("%d damage with its bleed."):format(Round(each.rake)) } end
+  if rip and each.rip > 0 then tips[#tips + 1] = { title = "Rip at 4 points or more", text = ("%d damage over 12 s here; its attack power share stops at 4 points."):format(Round(each.rip)) } end
+  if bite and each.bite > 0 then tips[#tips + 1] = { title = "Bite when Rip is running", text = ("%d damage at %d or more points; spare energy adds to it."):format(Round(each.bite), biteCp) } end
+  tips[#tips + 1] = { title = useShred and "Get behind it" or "Claw builds points", text = useShred and "Shred hits much harder than Claw but only from behind." or ("%d damage for %d energy."):format(Round(each.build), bCost) }
+  tips[#tips + 1] = { title = "Your weapon matters", text = "The paws swing once a second for your weapon's damage per second: a slow, high DPS weapon is as good as a fast one." }
+
+  return { spec = "Feral", dps = rotDps, now = now, fightSecs = b.measured and b.secs / math.max(1, b.combat.fights or 1) or nil,
+    priority = priority, tips = tips, rows = rows, cooldowns = {}, notes = notes, summary = summary, plan = plan, raw = pr, each = each,
+    rotDps = rotDps, other = 0, off = off, nowRates = nowR, builder = builder, list = "cat" }
+end
+
 -- The rotations' spells by name: { a spell id (the first rank), its icon } from Wowhead Forever
 -- (nether.wowhead.com/forever/tooltip/spell/<id>, read 2026-11-29: the name and the icon). The
 -- icon draws the chain on the Combat page, the id gives the game's own tooltip.
@@ -3901,6 +4500,23 @@ R.SPELL = {
   ["Consecration"] = { 26573, "spell_holy_innerfire" },
   ["Holy Shock"] = { 20473, "spell_holy_searinglight" },
   ["Swift Judgement"] = { 1310994, "ability_paladin_judgementred" },
+  ["Shadow Word: Pain"] = { 589, "spell_shadow_shadowwordpain" },
+  ["Mind Blast"] = { 8092, "spell_shadow_unholyfrenzy" },
+  ["Mind Flay"] = { 15407, "spell_shadow_siphonmana" },
+  ["Devouring Plague"] = { 2944, "spell_shadow_devouringplague" },
+  ["Shadow Word: Death"] = { 1309595, "spell_shadow_demonicfortitude" },
+  ["Starshards"] = { 10797, "spell_arcane_starfire" },
+  ["Shadowform"] = { 15473, "spell_shadow_shadowform" },
+  ["Moonfire"] = { 8921, "spell_nature_starfall" },
+  ["Insect Swarm"] = { 5570, "spell_nature_insectswarm" },
+  ["Wrath"] = { 5176, "spell_nature_abolishmagic" },
+  ["Starfire"] = { 2912, "spell_arcane_starfire" },
+  ["Rake"] = { 1822, "ability_druid_disembowel" },
+  ["Rip"] = { 1079, "ability_ghoulfrenzy" },
+  ["Shred"] = { 5221, "spell_shadow_vampiricaura" },
+  ["Claw"] = { 1082, "ability_druid_rake" },
+  ["Ferocious Bite"] = { 22568, "ability_druid_ferociousbite" },
+  ["Shifting Power"] = { 1322605, "spell_druid_displacement" },
 }
 
 -- A priority entry's spells: "Presence of Mind, Arcane Power" is two, each with its id and icon.
@@ -3944,7 +4560,9 @@ R.SPECS = { ROGUE = { [1] = function(ctx) return RogueRotation(ctx, 1) end, [2] 
   WARLOCK = { [1] = function(ctx) return WarlockRotation(ctx, 1) end, [2] = function(ctx) return WarlockRotation(ctx, 2) end,
     [3] = function(ctx) return WarlockRotation(ctx, 3) end },
   SHAMAN = { [1] = function(ctx) return ShamanRotation(ctx, 1) end, [2] = function(ctx) return ShamanRotation(ctx, 2) end },
-  PALADIN = { [2] = function(ctx) return PaladinRotation(ctx, 2) end, [3] = function(ctx) return PaladinRotation(ctx, 3) end } }
+  PALADIN = { [2] = function(ctx) return PaladinRotation(ctx, 2) end, [3] = function(ctx) return PaladinRotation(ctx, 3) end },
+  PRIEST = { [3] = ShadowPriest },
+  DRUID = { [1] = BalanceDruid, [2] = CatDruid } }
 
 -- The rotation for the context's class and spec; nil and why when there is none (yet).
 function R.Build(ctx)

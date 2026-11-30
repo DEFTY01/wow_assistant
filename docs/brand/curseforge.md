@@ -45,7 +45,8 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
 - The **aura timeline** remembers when your buffs and your debuffs on the target went up and down.
 - **Suggested rotation**: the order to use your abilities in as a row of spell icons, with pro tips and
   the DPS the model expects from it. Rogue, mage, hunter and warlock (all specs), Arms and Fury warrior,
-  Elemental and Enhancement shaman, Retribution and Protection paladin; priest and druid follow.
+  Elemental and Enhancement shaman, Retribution and Protection paladin, Shadow priest, Balance and Feral
+  (cat) druid; healing specs are not covered.
 - Advice only calls something a mistake when your fight data and a rule checked for Forever prove it.
 - Hunters: your pet's damage counts as yours.
 
@@ -147,8 +148,8 @@ Chronicle sharing,
 the auction house scan and tooltip prices, and the tools. Each control's tooltip names its command.
 
 ### Also
-- **English or Hungarian**: click the EN/HU button next to the window's close button, or type
-  `/wa lang en` or `/wa lang hu`.
+- **English**, with a **partial Hungarian translation** (newer texts show in English): the EN/HU
+  button next to the window's close button, or `/wa lang en` / `/wa lang hu`.
 - Minimap button (left click: main window, right click: AH → vendor, Shift-click: session bar,
   Ctrl-click: options). It is listed in the addon compartment too.
 - Search box on every page.

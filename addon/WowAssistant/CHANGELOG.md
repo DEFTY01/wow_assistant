@@ -1,3 +1,11 @@
+## 2.42.0
+
+- **Shadow priest rotation** (WoWSims Forever list): Shadow Word: Pain, Devouring Plague, Mind Blast, Shadow Word: Death, Starshards, Mind Flay. Racial spells count only when your spellbook has them.
+- **Balance druid rotation**: Moonfire, Insect Swarm, Wrath, and Starfire on Eclipse charges.
+- **Feral (Cat Form) rotation**, simplified from the WoWSims cat list: Rake, Rip, Ferocious Bite, Shred or Claw.
+- The new texts are **English**; the Hungarian translation is **partial** now and says so.
+- Not in it yet: Discipline and Holy priest, Restoration druid and shaman, Holy paladin.
+
 ## 2.41.1
 
 ### New

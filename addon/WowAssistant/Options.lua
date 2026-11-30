@@ -184,10 +184,10 @@ end
 ---------------------------------------------------------------------------
 local function General(c)
   Section(c, L"General")
-  DropRow(c, L"Language", 150, function() return { { "en", "English" }, { "hu", "Magyar" } } end,
+  DropRow(c, L"Language", 150, function() return { { "en", "English" }, { "hu", "Magyar (partial)" } } end,
     function() return WA.lang == "hu" and "hu" or "en" end,
     function(v) if v ~= (WA.lang == "hu" and "hu" or "en") then Run("lang " .. v) end end,
-    L"The addon's language. Changing it reloads the interface.", "/wa lang en | hu")
+    L"The addon's language. Changing it reloads the interface. English is complete; the Hungarian translation is partial: what is new shows in English.", "/wa lang en | hu")
 
   local style = DropRow(c, L"Window style", 130, function() return St().NAMES end,
     function() return St().Name() end,
