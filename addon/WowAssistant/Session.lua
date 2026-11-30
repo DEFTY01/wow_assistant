@@ -1005,21 +1005,30 @@ local function RollOf(LT, store, t)
   end
 end
 
-local function LootPanel()
+local LOOT_FADE = 10  -- s: a line fades out over its last seconds
+-- how long a loot line stays (db.lootStay; 0: until you leave the group)
+local function LootStay() return tonumber(db and db.lootStay) or 30 end
+local function InGroupNow() return IsInGroup and IsInGroup() and true or false end
+
+-- the lines still on screen, the newest first: { who and what, Need or Greed, alpha }
+local function LootLines()
   local rows = {}
   local LT = WA.Loot
   local store = LT and LT.Store and LT.Store()
-  local list = store and store.taken or {}
-  local down = not (WA.db.lootfeed and WA.db.lootfeed.dir == "up")
-  local n = math.min(LOOT_CARDS, #list)
-  for i = 1, n do
-    local t = list[down and i or (n - i + 1)]
+  if not (store and InGroupNow()) then return rows end
+  local stay, now = LootStay(), time()
+  for _, t in ipairs(store.taken or {}) do
+    if #rows >= LOOT_CARDS then break end
+    local age = now - (t.t or now)
+    if stay > 0 and age >= stay then break end
+    local alpha = 1
+    if stay > 0 and age > stay - LOOT_FADE then alpha = math.max(0.1, (stay - age) / LOOT_FADE) end
+    -- the older lines a little quieter
+    alpha = alpha * math.max(0.55, 1 - 0.09 * #rows)
     local e = RollOf(LT, store, t)
-    local how = e and LT.HowText(e) or nil
-    rows[#rows + 1] = { "card", LT.Who(t.who, t.class) .. "  |cff9aa3ad–|r  " .. t.link .. ((t.n or 1) > 1 and ("  ×" .. t.n) or ""),
-      how or L"looted" }
+    rows[#rows + 1] = { LT.Who(t.who, t.class) .. "  " .. t.link .. ((t.n or 1) > 1 and ("  ×" .. t.n) or ""),
+      e and LT.HowText(e) or "", alpha }
   end
-  if n == 0 then rows[1] = { "card", L"|cff9aa3adNothing looted in a group yet.|r", "" } end
   return rows
 end
 
@@ -1173,7 +1182,7 @@ local function AnchorPanel()
 end
 
 local UpdatePanel
-local BAR_MIN = 300
+local BAR_MIN = 410
 local pools = { fs = {}, tex = {} }
 local used = { fs = 0, tex = 0 }
 local function FS(font, justify)
@@ -1186,6 +1195,7 @@ local function FS(font, justify)
   f:SetFontObject(font or "WowAssistantFontHighlightSmall")
   f:SetJustifyH(justify or "LEFT")
   f:ClearAllPoints()
+  f:SetAlpha(1)
   f:Show()
   return f
 end
@@ -1239,7 +1249,7 @@ function UpdatePanel()
   if not panel:IsShown() or not session then return end
   used.fs, used.tex = 0, 0
   local view = View()
-  local width = math.max(BAR_MIN, bar:GetWidth() or BAR_MIN)
+  local width = BAR_MIN
   local y = 0
   for _, b in ipairs(tabs) do b:Hide() end
   if db.switcher then y = y + DrawTabs(width, y) end
@@ -1298,23 +1308,27 @@ function UpdatePanel()
   else
     panel.spark:Hide()
     if view == "loot" then
-      for _, r in ipairs(LootPanel()) do
-        y = y + 2
-        local back = Tex(0.082, 0.094, 0.11, 0.88, "BACKGROUND")
-        back:SetPoint("TOPLEFT", 0, -y)
-        local h = r[3] ~= "" and 36 or 22
-        back:SetSize(width, h)
+      -- no boxes or lines between them: shadowed text, the oldest fading away
+      local lines = LootLines()
+      local down = not (WA.db.lootfeed and WA.db.lootfeed.dir == "up")
+      if #lines > 0 then y = y + 4 end
+      for i = 1, #lines do
+        local r = lines[down and i or (#lines - i + 1)]
         local l = FS()
-        l:SetPoint("TOPLEFT", 10, -(y + 5))
+        l:SetPoint("TOPLEFT", 10, -y)
         l:SetWidth(width - 20)
         if l.SetWordWrap then l:SetWordWrap(false) end
-        l:SetText(r[2])
-        if r[3] ~= "" then
+        l:SetText(r[1])
+        l:SetAlpha(r[3])
+        y = y + 15
+        if r[2] ~= "" then
           local how = FS("WowAssistantFontMuted")
-          how:SetPoint("TOPLEFT", 10, -(y + 20))
-          how:SetText(r[3])
+          how:SetPoint("TOPLEFT", 10, -y)
+          how:SetText(r[2])
+          how:SetAlpha(r[3])
+          y = y + 14
         end
-        y = y + h
+        y = y + 3
       end
     end
   end
@@ -1383,6 +1397,12 @@ toggle:SetScript("OnClick", function() SetExpanded(not panel:IsShown()) end)
 function WA.SessionPanelChanged()
   if session and panel:IsShown() and View() == "loot" then Safe("panel", UpdatePanel) end
 end
+local groupWatch = CreateFrame("Frame")
+pcall(groupWatch.RegisterEvent, groupWatch, "GROUP_ROSTER_UPDATE")
+groupWatch:SetScript("OnEvent", function()
+  if WA.SessionPanelChanged then WA.SessionPanelChanged() end
+  if not (IsInGroup and IsInGroup()) and WA.Loot and WA.Loot.ShowRollWindow then pcall(WA.Loot.ShowRollWindow, false) end
+end)
 -- the view or the switcher changed: open or close the panel for it
 function WA.SessionViewChanged()
   if not session then return end
@@ -1413,7 +1433,6 @@ local function ShowTooltip()
   tipSpark:Show()
 end
 
-bar:SetScript("OnEnter", function() Safe("tooltip", ShowTooltip) end)
 bar:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 bar:SetScript("OnDragStart", function(self)
@@ -1457,32 +1476,63 @@ local function UpdateGoalLines(width)
   end
 end
 
+-- the strip's columns: { left, width }; the width of the whole bar and panel never changes
+local BAR_W = 410
+local COLS = { time = { 8, 56 }, xp = { 66, 128 }, gold = { 196, 96 }, goal = { 294, 52 }, slots = { 348, 42 } }
+-- "+1g 61s": the two largest coins, which fit their column
+local function Short(copper, signed)
+  copper = math.floor((copper or 0) + 0.5)
+  local v = math.abs(copper)
+  local g, si, c = math.floor(v / 10000), math.floor(v % 10000 / 100), v % 100
+  local out
+  if g > 0 then out = ("%d|cffffd700g|r %d|cffc7c7cfs|r"):format(g, si)
+  elseif si > 0 then out = ("%d|cffc7c7cfs|r %d|cffeda55fc|r"):format(si, c)
+  else out = ("%d|cffeda55fc|r"):format(c) end
+  if signed and copper > 0 then return "|cff5ee05e+|r" .. out end
+  if copper < 0 then return "|cffff8080-|r" .. out end
+  return out
+end
+local function Column(key, text)
+  bar.cols = bar.cols or {}
+  local f = bar.cols[key]
+  if not f then
+    f = bar:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+    f:SetPoint("LEFT", COLS[key][1], 0)
+    f:SetWidth(COLS[key][2])
+    f:SetJustifyH("LEFT")
+    if f.SetWordWrap then f:SetWordWrap(false) end
+    bar.cols[key] = f
+  end
+  f:SetText(text or "")
+end
+
 local function UpdateBar()
   if not session then return end
   local now = time()
   local inc, exp = Sum(session.income), Sum(session.expense)
   local a = session.active
   local clock = FmtTime(now - session.start)
-  if not IsActive(now) then clock = "|cff888888" .. clock .. " AFK|r" end
-  local parts = { clock }
-  local level = 0
+  if not IsActive(now) then clock = "|cff888888" .. clock .. "|r" end
+  Column("time", clock)
+  local level, xp = 0, ""
   if not IsMaxed() then
     local cur, max = UnitXP("player"), UnitXPMax("player")
     local rph = Rate(session.xp, a, 60) or 0
     level = max > 0 and cur / max or 0
-    parts[#parts + 1] = "|cffb99bff" .. Abbrev(rph) .. " XP/h" .. (rph > 0 and max > 0 and (" · " .. FmtTime((max - cur) / rph * 3600)) or "") .. "|r"
+    xp = "|cffb99bff" .. Abbrev(rph) .. " XP/h" .. (rph > 0 and max > 0 and (" · " .. FmtTime((max - cur) / rph * 3600)) or "") .. "|r"
   end
-  parts[#parts + 1] = Money(Rate(inc - exp, a, 60) or 0, true) .. "/h"
+  Column("xp", xp)
+  Column("gold", Short(Rate(inc - exp, a, 60) or 0, true) .. "/h")
   local gst = GoalStatus("gold")
-  if gst then
-    parts[#parts + 1] = "|cffe8c26b" .. Money(gst.goal.target) .. " " .. (gst.done and (L"done!") or (math.floor(gst.progress * 100) .. "%")) .. "|r"
-  end
+  Column("goal", gst and ("|cffe8c26b" .. (gst.done and (L"done!") or (math.floor(gst.progress * 100) .. "%")) .. "|r") or "")
+  local slots = ""
   if bags.total > 0 then
     local col = bags.free <= 3 and "|cffff4040" or (bags.free <= BAG_WARN and "|cffff9933" or "|cff9aa3ad")
-    parts[#parts + 1] = col .. (L"%d slots"):format(bags.free) .. "|r"
+    slots = col .. (L"%d free"):format(bags.free) .. "|r"
   end
-  bar.text:SetText(table.concat(parts, "    "))
-  local width = math.max(BAR_MIN, bar.text:GetStringWidth() + 12 + 22)
+  Column("slots", slots)
+  bar.text:SetText("")
+  local width = BAR_W
   bar:SetWidth(width)
   -- the level's progress along the top
   if not bar.xp then
@@ -1972,6 +2022,12 @@ local function SessionCommand(msg)
     Print(L"expanded view: " .. VIEW_NAME[v])
     WA.SessionViewChanged()
     if panel:IsShown() then Safe("panel", UpdatePanel) end
+  elseif cmd == "lootstay" then
+    local v = tonumber(arg)
+    if not v or v < 0 then Print("/sbar lootstay 15 | 30 | 60 | 0") return end
+    db.lootStay = v
+    Print(v > 0 and (L"loot lines stay for %d s"):format(v) or L"loot lines stay until you leave the group")
+    WA.SessionPanelChanged()
   elseif cmd == "switcher" then
     db.switcher = arg == "on" or nil
     Print(db.switcher and L"view switcher on the bar: on" or L"view switcher on the bar: off")

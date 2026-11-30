@@ -298,6 +298,11 @@ local function SessionBar(c)
     function(on) Run("sbar switcher " .. (on and "on" or "off")) end,
     L"Three tabs under the session bar to change the view there too. Off: the view is chosen only here.",
     "/wa sbar switcher on | off")
+  DropRow(c, L"Loot lines stay", 150, function() return { { "15", L"15 seconds" }, { "30", L"30 seconds" }, { "60", L"1 minute" }, { "0", L"While in the group" } } end,
+    function() return tostring(SessionDB().lootStay or 30) end,
+    function(v) Run("sbar lootstay " .. v) end,
+    L"How long a line stays in the session bar's loot view; it fades out at the end. The view is empty outside a group.",
+    "/wa sbar lootstay 15 | 30 | 60 | 0")
   CheckRow(c, L"Roll window",
     function() return not (WA.db.lootfeed and WA.db.lootfeed.rollwin == false) end,
     function(on) Run("rollwin " .. (on and "on" or "off")) end,
