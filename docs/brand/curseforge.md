@@ -122,14 +122,16 @@ The lists show as many rows as fit the window, with a scroll bar.
 - **Best pet for your level** and a searchable **bestiary** of every tameable beast.
 
 ### Session bar
-A compact bar with this session's playtime, XP and gold per hour and your goals. Open it for this
-session's loot by the mob that dropped it and the best drop; `/wa sbar detail on` shows every number.
+A compact bar with this session's playtime, XP and gold per hour and your goals. Open it in one of
+three views: **Minimal**, **Detailed** (experience, the gold account, goals, graphs) or **Loot** (what your
+group looted, floating under the bar).
 
 ### Farming
 - **A loot log**: which mob, chest or node dropped what, where, and how much coin.
 - **The Farming page** (`/wa loot`): gold farmed per hour, every item that dropped (merchant and AH
   price, where it dropped most, from what), every zone's coin, loot and XP per hour, and the last
   loot windows.
+- **Roll window**: who needed, greeded and rolled what, with the winner, on screen as the group rolls.
 - **Group rolls**: who took each rolled item and how (Need or Greed, the winning roll).
 - **Group loot as floating text**: in a party or raid, who looted what rises on the screen, the name
   in its class color (`/wa lootfeed`).
@@ -169,7 +171,8 @@ the auction house scan and tooltip prices, and the tools. Each control's tooltip
 | `/wa ah auto on \| off` | Scan when the auction house opens |
 | `/wa ah tooltip on \| off` | Auction house prices in item tooltips |
 | `/wa log` | Combat log on or off |
-| `/wa sbar ...` | Session bar: goal, advice, zones, summary, history, lock, scale, hide, show, detail |
+| `/wa sbar ...` | Session bar: goal, advice, zones, summary, history, lock, scale, hide, show, view |
+| `/wa rollwin [on \| off \| test]` | The group roll window |
 | `/wa ilvl [on \| off]` | Item levels on tooltips and the character window; alone: your average item level |
 | `/wa lootfeed on \| off` | Who in your group looted what, as floating text (also: self, quality, test, move) |
 | `/wa azc ...` | Chronicle: share on or off, sync, week |
