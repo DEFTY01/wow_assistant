@@ -471,13 +471,19 @@ local function BuildPanel()
   return f
 end
 
-local function TogglePanel()
+local function Panel()
   panel = panel or BuildPanel()
-  if panel:IsShown() then panel:Hide() return end
+  return panel
+end
+local function Open()
+  Panel()
   Snapshot()
   Request()
   panel:Refresh()
   panel:Show()
+end
+local function TogglePanel()
+  if WA.UI and WA.UI.ToggleView then WA.UI.ToggleView("chronicle") end
 end
 
 ---------------------------------------------------------------------------
@@ -609,3 +615,4 @@ WA.Chronicle = { Command = ChronicleCommand, Gains = function(c, wk) return Gain
 WA.Command("azc", ChronicleCommand, L"/wa azc [share on|off | sync | week] – Azeroth Chronicle (formerly /azc)")
 SLASH_AZEROTHCHRONICLE1 = "/azc"
 SlashCmdList.AZEROTHCHRONICLE = ChronicleCommand
+WA.Chronicle.Frame, WA.Chronicle.Open = Panel, Open

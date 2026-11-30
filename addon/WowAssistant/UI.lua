@@ -87,13 +87,13 @@ local PAGES = WA.LR {
   { "farm", L"Farming", "Interface\\Icons\\INV_Misc_Coin_01" },
 }
 local WINDOWS = WA.LR {
-  { L"AH → vendor", "Interface\\Icons\\INV_Misc_Coin_02", function() if WA.Vendor then WA.Vendor.Toggle() end end },
+  { L"AH → vendor", "Interface\\Icons\\INV_Misc_Coin_02", function() UI.ToggleView("vendor") end, view = "vendor" },
   { L"Session bar", "Interface\\Icons\\INV_Misc_PocketWatch_01", function()
     local hidden = WA.db.session and WA.db.session.hidden
     if WA.Session then WA.Session.Command(hidden and "show" or "hide") end
   end },
-  { "Chronicle", "Interface\\Icons\\INV_Misc_Book_09", function() if WA.Chronicle then WA.Chronicle.Command("") end end },
-  { L"Options", "Interface\\Icons\\INV_Misc_Gear_01", function() if WA.Options then WA.Options.Toggle() end end },
+  { "Chronicle", "Interface\\Icons\\INV_Misc_Book_09", function() UI.ToggleView("chronicle") end, view = "chronicle" },
+  { L"Options", "Interface\\Icons\\INV_Misc_Gear_01", function() UI.ToggleView("options") end, view = "options" },
 }
 
 ---------------------------------------------------------------------------
@@ -185,7 +185,7 @@ local function Build()
   f.lang = lang
 
   -- the Options window (every setting the /wa commands switch)
-  local opt = St.Button(f, "", 24, function() if WA.Options then WA.Options.Toggle() end end)
+  local opt = St.Button(f, "", 24, function() UI.ToggleView("options") end)
   opt:SetPoint("RIGHT", lang, "LEFT", -2, 0)
   local gear = opt:CreateTexture(nil, "ARTWORK")
   gear:SetSize(16, 16)
@@ -246,14 +246,19 @@ local function Build()
   y = y - 10
   local other = nav:CreateFontString(nil, "OVERLAY", "WowAssistantFontDisableSmall")
   other:SetPoint("TOPLEFT", 14, y)
-  other:SetText("WINDOWS")
+  other:SetText("TOOLS")
   y = y - 18
   for _, w in ipairs(WINDOWS) do
     local b = NavButton(nav, w[1], w[2], w[3])
     b:SetHeight(30)
     b.icon:SetSize(20, 20)
     b.label:SetFontObject("WowAssistantFontHighlightSmall")
-    b.SetSelected = function() end
+    if w.view then
+      if type(f.viewNav) ~= "table" then f.viewNav = {} end
+      f.viewNav[w.view] = b
+    else
+      b.SetSelected = function() end
+    end
     b.sel:Hide() b.bar:Hide()
     b:SetPoint("TOPLEFT", 8, y)
     y = y - 32
@@ -277,10 +282,16 @@ local function Build()
   search:SetPoint("TOPRIGHT", -(inset + 6), -(top + 8))
   f.search = search
   local headRule = Tint(f:CreateTexture(nil, "ARTWORK"), "rule", 0.3)
+  f.headRule = headRule
   headRule:SetHeight(1)
   headRule:SetPoint("TOPLEFT", left, -(top + 52))
   headRule:SetPoint("TOPRIGHT", -(inset + 4), -(top + 52))
 
+  local host = CreateFrame("Frame", nil, f)
+  host:SetPoint("TOPLEFT", left - 8, -top)
+  host:SetPoint("BOTTOMRIGHT", -inset, inset)
+  host:Hide()
+  f.viewHost = host
   local scrollTop = top + 62
   CONTENT_W = W - left - inset - 24
   f.scroll, f.child = St.Scroll(f, left, scrollTop, inset + 4, inset + 2, CONTENT_W)
@@ -1148,7 +1159,7 @@ function DrawBlocks(child, blocks, x, y, w, detail)
 end
 
 function UI.Draw()
-  if not frame or not frame:IsShown() then return end
+  if not frame or not frame:IsShown() or UI.view then return end
   for k in pairs(used) do used[k] = 0 end
   local blocks = UI.cache[UI.tab]
   if not blocks then
@@ -1188,8 +1199,72 @@ function UI.Refresh()
   UI.Draw()
 end
 
+-- Options, AH → vendor and Chronicle are drawn inside the main window, in place of the page.
+local VIEWS = {
+  options = function() return WA.Options and WA.Options.Frame() end,
+  vendor = function() return WA.Vendor and WA.Vendor.Frame() end,
+  chronicle = function() return WA.Chronicle and WA.Chronicle.Frame and WA.Chronicle.Frame() end,
+}
+local embedded = {}
+local function PageShown(on)
+  for _, x in ipairs({ frame.pageTitle, frame.pageSub, frame.search, frame.headRule, frame.scroll }) do
+    if on then x:Show() else x:Hide() end
+  end
+end
+local function HideView()
+  if not (frame and UI.view) then return end
+  local x = embedded[UI.view]
+  UI.view = nil
+  if x then x:Hide() end
+  frame.viewHost:Hide()
+  PageShown(true)
+  for _, b in pairs(type(frame.viewNav) == "table" and frame.viewNav or {}) do b:SetSelected(false) end
+end
+
+-- arg: the vendor tab ("craft" or "flip")
+function UI.ShowView(id, arg)
+  frame = frame or Build()
+  local make = VIEWS[id]
+  local x = embedded[id] or (make and make())
+  if not x then return false end
+  if not embedded[id] then
+    WA.Style.Embed(x, frame.viewHost)
+    embedded[id] = x
+    if frame.hideHooked ~= true then
+      frame.hideHooked = true
+      frame:HookScript("OnHide", function() HideView() end)
+    end
+  end
+  if UI.view and UI.view ~= id then HideView() end
+  UI.view = id
+  frame:Show()
+  PageShown(false)
+  frame.viewHost:Show()
+  for k, b in pairs(frame.nav) do b:SetSelected(false) end
+  for k, b in pairs(type(frame.viewNav) == "table" and frame.viewNav or {}) do b:SetSelected(k == id) end
+  if id == "vendor" then WA.Vendor.Open(arg)
+  elseif id == "options" then x:Show() WA.Options.Refresh()
+  else WA.Chronicle.Open() end
+  return true
+end
+
+function UI.ViewShown(id)
+  return frame ~= nil and frame:IsShown() and UI.view == id
+end
+
+-- a second click closes the window
+function UI.ToggleView(id, arg)
+  if UI.ViewShown(id) and not (id == "vendor" and arg and WA.Vendor.Tab() ~= arg) then
+    HideView()
+    frame:Hide()
+    return
+  end
+  UI.ShowView(id, arg)
+end
+
 function UI.Show(tab)
   frame = frame or Build()
+  HideView()
   if tab == "farm" then UI.cache.farm = nil end -- the loot log moves on while the window is closed
   if tab and tab ~= UI.tab then
     UI.tab = tab

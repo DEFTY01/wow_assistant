@@ -509,15 +509,17 @@ local function Build()
   return f
 end
 
-function O.Show()
+function O.Frame()
   frame = frame or Build()
-  frame:Show()
-  O.Refresh()
+  return frame
+end
+
+function O.Show()
+  if WA.UI and WA.UI.ShowView then WA.UI.ShowView("options") end
 end
 
 function O.Toggle()
-  if frame and frame:IsShown() then frame:Hide() return end
-  O.Show()
+  if WA.UI and WA.UI.ToggleView then WA.UI.ToggleView("options") end
 end
 
 ---------------------------------------------------------------------------
@@ -531,7 +533,7 @@ local function RegisterSettings()
   t:SetText("Waystone")
   local d = p:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlight")
   d:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -10)
-  d:SetText(L"Waystone's settings are in its own window.")
+  d:SetText(L"Waystone's settings are in the Waystone window.")
   local b = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
   b:SetSize(220, 24)
   b:SetPoint("TOPLEFT", d, "BOTTOMLEFT", 0, -12)

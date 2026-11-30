@@ -1335,6 +1335,10 @@ function UpdatePanel()
   for i = used.fs + 1, #pools.fs do pools.fs[i]:Hide() end
   for i = used.tex + 1, #pools.tex do pools.tex[i]:Hide() end
   panel:SetSize(width, math.max(1, y + (view == "detail" and 12 or 0)))
+  -- nothing to hold the grip (an empty loot list): it would sit on the bar's arrow
+  if panel.grip then
+    if y >= 24 then panel.grip:Show() else panel.grip:Hide() end
+  end
   AnchorPanel()
 end
 

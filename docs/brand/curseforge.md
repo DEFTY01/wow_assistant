@@ -74,7 +74,7 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
   and the Gear page shows your average item level (the game's own number) and each worn item's.
 
 ### AH → vendor: gold from merchants
-One window (`/wa vendor`, or the button at the auction house) with two tabs, both living on the same
+A view of the main window (`/wa vendor`, or the button at the auction house) with two tabs, both living on the same
 auction house prices. The scan **starts by itself** a few seconds after you open the auction house
 (turn it off in Options or with `/wa ah auto off`); the **Scan the AH** button on the auction house and
 the **Full AH scan** button on top start it by hand and show where it stands.
@@ -140,7 +140,7 @@ gold account, goals, graphs) or **Loot** (what your group looted, with Need or G
 A journal of your character's milestones week by week, with an optional weekly guild list.
 
 ### Options
-Everything a command switches is in the **Options** window too (`/wa options`, the gear on the main
+Everything a command switches is in **Options** too, inside the main window (`/wa options`, the gear on the main
 window, Ctrl-click on the minimap button, or Waystone in the game's AddOns settings): language,
 window style, the minimap button, the combat log, the session bar and its goals, the group loot text,
 Chronicle sharing,

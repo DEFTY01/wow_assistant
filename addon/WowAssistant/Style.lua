@@ -181,8 +181,11 @@ local function RuneFrame(f)
   local ok = shade.SetGradient and CreateColor
     and pcall(shade.SetGradient, shade, "VERTICAL", CreateColor(0.2, 0.23, 0.27, 0), CreateColor(0.2, 0.23, 0.27, 0.35))
   if not ok then shade:SetColorTexture(0.2, 0.23, 0.27, 0.12) end
+  if type(f.art) ~= "table" then f.art = {} end
+  table.insert(f.art, shade)
   local function Line(inset, r, g, b, a)
     local l = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    table.insert(f.art, l)
     l:SetPoint("TOPLEFT", inset, -inset)
     l:SetPoint("BOTTOMRIGHT", -inset, inset)
     if l.SetBackdrop then
@@ -194,6 +197,7 @@ local function RuneFrame(f)
   Line(2, 0.23, 0.27, 0.31, 1)
   f.glow = Line(4, ac[1], ac[2], ac[3], 0.45)
   local studs = CreateFrame("Frame", nil, f)
+  table.insert(f.art, studs)
   studs:SetAllPoints()
   studs:SetFrameLevel(f.glow:GetFrameLevel() + 1)
   f.studs = {} -- corner -> its textures (a resizable window gives the bottom right one to its grip)
@@ -266,6 +270,8 @@ function S.Window(name, w, h, title)
     rule:SetHeight(1)
     rule:SetPoint("TOPLEFT", 12, -42)
     rule:SetPoint("TOPRIGHT", -12, -42)
+    if type(f.art) ~= "table" then f.art = {} end
+    table.insert(f.art, rule)
     close = S.CloseButton(f)
     close:SetPoint("TOPRIGHT", -18, -10)
     f.inset = 16
@@ -280,6 +286,8 @@ function S.Window(name, w, h, title)
     glow:SetPoint("TOPRIGHT", -11, -11)
     glow:SetHeight(120)
     glow:SetColorTexture(0.55, 0.4, 0.18, 0.08)
+    if type(f.art) ~= "table" then f.art = {} end
+    table.insert(f.art, glow)
     -- the title banner sits on the top edge
     banner = f:CreateTexture(nil, "ARTWORK")
     banner:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
@@ -309,6 +317,30 @@ function S.Window(name, w, h, title)
     banner:SetSize(bw, 64)
   end
   f.close = close
+  return f
+end
+
+-- A window of S.Window shown inside another (the main window): without its frame, close button,
+-- emblem and resize grip, filling the parent, not movable and not closed by Escape on its own.
+function S.Embed(f, parent)
+  if f.embedded == true then return f end
+  f.embedded = true
+  f:SetParent(parent)
+  f:ClearAllPoints()
+  f:SetAllPoints(parent)
+  if f.SetFrameStrata and parent.GetFrameStrata then f:SetFrameStrata(parent:GetFrameStrata() or "HIGH") end
+  if f.SetFrameLevel and parent.GetFrameLevel then f:SetFrameLevel((tonumber(parent:GetFrameLevel()) or 1) + 2) end
+  if f.SetToplevel then f:SetToplevel(false) end
+  f:SetMovable(false)
+  f:SetScript("OnDragStart", nil)
+  f:SetScript("OnDragStop", nil)
+  if f.SetBackdrop then f:SetBackdrop(nil) end
+  for _, x in ipairs(type(f.art) == "table" and f.art or {}) do x:Hide() end
+  for _, k in ipairs({ "close", "emblem", "banner", "grip" }) do if type(f[k]) == "table" then f[k]:Hide() end end
+  local name = f.GetName and f:GetName()
+  for i = #(UISpecialFrames or {}), 1, -1 do
+    if name and UISpecialFrames[i] == name then table.remove(UISpecialFrames, i) end
+  end
   return f
 end
 

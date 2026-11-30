@@ -150,38 +150,39 @@ local function Build()
   host:Hide()
 end
 
--- Opens the window on a tab ("craft" or "flip"; nil: the one open last time).
-function V.Show(id)
+-- Draws a tab ("craft" or "flip"; nil: the one open last time) of the view in the main window.
+function V.Open(id)
   Build()
   if not panels[id] then id = current or (WA.db and WA.db.vendorTab) end
   if not panels[id] then id = TABS[1][1] end
   local open = host:IsShown()
   if open and id == current then return end
-  if open then Leave() end
+  if open and current then Leave() end
   current = id
   if WA.db then WA.db.vendorTab = id end
   for k, p in pairs(panels) do p:SetShown(k == id) end
   tabs.Select(id)
   if not open then
-    Place()
+    if host.embedded ~= true then Place() end
     host:Show()
   end
   Enter()
   V.Update()
 end
 
-function V.Toggle(id)
-  if host and host:IsShown() and (id == nil or id == current) then
-    Leave()
-    host:Hide()
-    return
-  end
-  V.Show(id)
+function V.Show(id)
+  if WA.UI and WA.UI.ShowView then WA.UI.ShowView("vendor", id) end
 end
+
+function V.Toggle(id)
+  if WA.UI and WA.UI.ToggleView then WA.UI.ToggleView("vendor", id) end
+end
+
+function V.Tab() return current end
 
 -- Whether the window is open (on that tab, when one is named).
 function V.IsOpen(id)
-  return host ~= nil and host:IsShown() and (id == nil or id == current) or false
+  return host ~= nil and host:IsShown() and WA.UI.ViewShown("vendor") and (id == nil or id == current) or false
 end
 
 function V.Frame() Build() return host, panels end
@@ -254,7 +255,7 @@ ev:SetScript("OnEvent", function(_, event)
       end)
     end
     if scanButton then scanButton:SetText(WA.Fix(ScanLabel())) end
-    if host and host:IsShown() then Place() end
+    if host and host:IsShown() and host.embedded ~= true then Place() end
   end
   V.Update()
 end)

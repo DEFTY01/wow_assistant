@@ -1,5 +1,7 @@
 ## 2.42.1
 
+- **Everything in one window**: Options, AH → vendor and Chronicle now open inside the main window, in place of the page.
+- **Fixed:** with an empty loot list, the session bar's arrow and resize corner no longer overlap.
 - Session bar: free bag slots show as a bag icon and a number, yellow from 10, red under 5.
 
 ## 2.42.0
