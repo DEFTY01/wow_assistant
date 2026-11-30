@@ -1497,9 +1497,13 @@ local function Column(key, text)
   local f = bar.cols[key]
   if not f then
     f = bar:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-    f:SetPoint("LEFT", COLS[key][1], 0)
+    if key == "slots" then
+      f:SetPoint("RIGHT", bar, "RIGHT", -22, 0)
+    else
+      f:SetPoint("LEFT", COLS[key][1], 0)
+    end
     f:SetWidth(COLS[key][2])
-    f:SetJustifyH("LEFT")
+    f:SetJustifyH(key == "slots" and "RIGHT" or "LEFT")
     if f.SetWordWrap then f:SetWordWrap(false) end
     bar.cols[key] = f
   end
@@ -1527,8 +1531,9 @@ local function UpdateBar()
   Column("goal", gst and ("|cffe8c26b" .. (gst.done and (L"done!") or (math.floor(gst.progress * 100) .. "%")) .. "|r") or "")
   local slots = ""
   if bags.total > 0 then
-    local col = bags.free <= 3 and "|cffff4040" or (bags.free <= BAG_WARN and "|cffff9933" or "|cff9aa3ad")
-    slots = col .. (L"%d free"):format(bags.free) .. "|r"
+    -- the bag and the free slots: red under 5, yellow up to 10
+    local col = bags.free < 5 and "|cffff4040" or (bags.free <= 10 and "|cffffd100" or "|cffe3e6ea")
+    slots = Icon(ICONS.bag) .. " " .. col .. bags.free .. "|r"
   end
   Column("slots", slots)
   bar.text:SetText("")

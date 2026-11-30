@@ -1,3 +1,7 @@
+## 2.42.1
+
+- Session bar: free bag slots show as a bag icon and a number, yellow from 10, red under 5.
+
 ## 2.42.0
 
 - **New session bar**: one block with its panel. **Minimal** is one thin strip (level progress on top, gold goal below); **Detailed** is an account book (experience, gold, goals, graphs); **Loot** shows who got what, how many, and the Need or Greed.
