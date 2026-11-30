@@ -779,7 +779,7 @@ function P.Build(input)
       profSeen[r.profession] = true
       professions[#professions + 1] = {
         name = r.profession, skill = r.skill, cap = r.cap,
-        next = first and ("%s ×%d (%d → %d)"):format(first.recipe, first.crafts, first.from, math.min(first.to, r.cap)) or nil,
+        next = first and ("%s ×%d (%d » %d)"):format(first.recipe, first.crafts, first.from, math.min(first.to, r.cap)) or nil,
         cost = first and M.Round(first.matsCost + first.trainingCost) or 0,
         note = (r.cap - r.skill <= 25 and r.cap < 300) and (nextRank[r.professionId] and nextRank[r.professionId].how ~= "trainer"
           and (L"you stop at %d: the next rank (%s) is not taught by the trainer: %s"):format(r.cap, nextRank[r.professionId].rank, nextRank[r.professionId].where)

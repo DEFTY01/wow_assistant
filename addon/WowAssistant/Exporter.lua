@@ -599,7 +599,7 @@ local function FinishFull()
     if not ok then
       char.errors = char.errors or {}
       char.errors.flip = tostring(err)
-      Print(L"AH → vendor stopped with an error: " .. tostring(err))
+      Print(L"AH » vendor stopped with an error: " .. tostring(err))
     end
   end
 end

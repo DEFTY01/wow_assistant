@@ -1528,7 +1528,7 @@ local function Report()
             row.next and (L", the next point %s DPS (%s%%)"):format(Signed(row.next), Signed(row.nextPct)) or (L", maxed"),
             row.note and (" · " .. row.note) or ""))
           for _, w in ipairs(row.weights or {}) do
-            WA.Print(("      %s: %s → %s DPS / %d"):format(w.label, F2(w.without), F2(w.with), w.per))
+            WA.Print(("      %s: %s » %s DPS / %d"):format(w.label, F2(w.without), F2(w.with), w.per))
           end
         end
       end
@@ -1545,7 +1545,7 @@ local function Report()
   end
   if values and values.best then
     local b = values.best
-    WA.Print((L"The most valuable next point now: %s %d/%d → %d/%d, %s DPS (%s%%)%s. Source: %s.")
+    WA.Print((L"The most valuable next point now: %s %d/%d » %d/%d, %s DPS (%s%%)%s. Source: %s.")
       :format(b.name, b.rank, b.max, b.rank + 1, b.max, Signed(b.next), Signed(b.nextPct),
         (values.unspent or 0) > 0 and "" or (L" (you have no free point now)"), b.nextSource or "?"))
   end

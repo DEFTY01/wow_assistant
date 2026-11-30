@@ -226,7 +226,7 @@ local function Store(s, at, unresolved, final)
     -- items asked for, and the seconds until their merchant prices were in (after the reading)
     d.loaded, d.loadSeconds = s.loads, s.t0 and math.floor(GetTime() - s.t0 + 0.5) or nil
     local rows, total = F.List()
-    Print((L"AH → vendor: %d items below the merchant price, %s profit in total. /wa flip"):format(#rows, Short(total)))
+    Print((L"AH » vendor: %d items below the merchant price, %s profit in total. /wa flip"):format(#rows, Short(total)))
   end
   if F.Refresh then F.Refresh() end
 end
@@ -239,7 +239,7 @@ local function Fail(s, err)
     WA.char.errors = WA.char.errors or {}
     WA.char.errors.flip = tostring(err)
   end
-  Print(L"AH → vendor stopped with an error: " .. tostring(err))
+  Print(L"AH » vendor stopped with an error: " .. tostring(err))
 end
 
 -- Items the client had not loaded: looked at again every 2 s while they keep arriving (a round
@@ -1164,7 +1164,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
       sellButton:SetScript("OnClick", F.SellAll)
       sellButton:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(WA.Fix(L"Sells only whole stacks you bought with Waystone's AH → vendor, up to 12 at a time (the buyback tab can undo them)."), 1, 1, 1, true)
+        GameTooltip:AddLine(WA.Fix(L"Sells only whole stacks you bought with Waystone's AH » vendor, up to 12 at a time (the buyback tab can undo them)."), 1, 1, 1, true)
         GameTooltip:Show()
       end)
       sellButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1197,4 +1197,4 @@ for _, e in ipairs({ "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "
 end
 if WA.AHLine then WA.AHLine.OnChange(function() if Open() then F.Refresh() end end) end
 
-WA.Command("flip", function() F.Toggle() end, L"/wa flip – AH → vendor, Buy & resell: auctions below the merchant price")
+WA.Command("flip", function() F.Toggle() end, L"/wa flip – AH » vendor, Buy & resell: auctions below the merchant price")

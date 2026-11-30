@@ -1,3 +1,7 @@
+## 2.42.2
+
+- Fixed: the arrows and stars that showed as empty boxes in titles and column headers.
+
 ## 2.42.1
 
 - **Everything in one window**: Options, AH → vendor and Chronicle now open inside the main window, in place of the page.

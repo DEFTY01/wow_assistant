@@ -889,7 +889,7 @@ local function Open() return frame ~= nil and WA.Vendor ~= nil and WA.Vendor.IsO
 local function Detail(res)
   local r = res.r
   local lines = {}
-  lines[1] = (L"|cffffd100%s|r → %s%s, vendor %s / ea%s%s"):format(r.name, ItemName(r.product),
+  lines[1] = (L"|cffffd100%s|r » %s%s, vendor %s / ea%s%s"):format(r.name, ItemName(r.product),
     r.min == r.max and (r.min > 1 and (" ×" .. r.min) or "") or (" ×" .. r.min .. "–" .. r.max),
     Coins(res.each), res.exact and "" or (L" |cffff9933(the client has not loaded it yet, estimated)|r"),
     r.cd > 0 and (" · cooldown " .. math.floor(r.cd / 60) .. L" min") or "")
@@ -945,7 +945,7 @@ function VC.Refresh()
   frame.prof:Refresh()
   frame.skill:Refresh()
   for i, h in ipairs(frame.heads) do
-    h.text:SetText(WA.Style.Upper(COLS[i][1]) .. (f.sort == i and (f.dir > 0 and " ↑" or " ↓") or ""))
+    h.text:SetText(WA.Style.Upper(COLS[i][1]) .. (f.sort == i and (f.dir > 0 and " |TInterface\\Buttons\\Arrow-Up-Up:12|t" or " |TInterface\\Buttons\\Arrow-Down-Up:12|t") or ""))
   end
   local m = Market()
   local live = 0
@@ -966,7 +966,7 @@ function VC.Refresh()
   local c1, c2, c3 = frame.cards[1], frame.cards[2], frame.cards[3]
   c1.label:SetText(L"BEST FOR ONE SALE")
   c1.value:SetText(best and best.r.name or "|cff9e917a–|r")
-  c1.sub:SetText(best and ("|cff5ee05e+" .. Short(best.profit) .. L"|r net · " .. best.items .. L" items → " .. Short(best.income)) or (L"none makes a profit now"))
+  c1.sub:SetText(best and ("|cff5ee05e+" .. Short(best.profit) .. L"|r net · " .. best.items .. L" items » " .. Short(best.income)) or (L"none makes a profit now"))
   c2.label:SetText(L"WORTH IT")
   c2.value:SetText((L"%d recipes"):format(worth))
   c2.sub:SetText(f.qty and (f.qty .. L"× crafted, per recipe") or (L"with the best batch, per recipe"))
@@ -1084,7 +1084,7 @@ for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "TRADE_SKILL_
   pcall(ev.RegisterEvent, ev, e)
 end
 
-WA.Command("vendor", function() VC.Toggle() end, L"/wa vendor – AH → vendor, Craft & sell: what is worth crafting for a merchant")
+WA.Command("vendor", function() VC.Toggle() end, L"/wa vendor – AH » vendor, Craft & sell: what is worth crafting for a merchant")
 
 ---------------------------------------------------------------------------
 -- the item tooltip: the auction house price of the last full scan, and for what you craft,

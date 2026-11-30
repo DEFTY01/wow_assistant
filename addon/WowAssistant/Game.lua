@@ -985,9 +985,9 @@ local function TalentNote(input, ctx)
     local shift = WA.Talent.TalentShift(input.class, input, M.Context, ctx)
     local bits = {}
     for _, w in ipairs(shift) do
-      bits[#bits + 1] = ("%s %s → %s DPS / %d"):format(w.label, WA.Talent.F2(w.without), WA.Talent.F2(w.with), w.per)
+      bits[#bits + 1] = ("%s %s » %s DPS / %d"):format(w.label, WA.Talent.F2(w.without), WA.Talent.F2(w.with), w.per)
     end
-    shiftCache = { key = k, note = #bits > 0 and (L"Your talents change the stats' values (without talents → with them): %s. Details: /wa talent."):format(table.concat(bits, ", ")) or nil }
+    shiftCache = { key = k, note = #bits > 0 and (L"Your talents change the stats' values (without talents » with them): %s. Details: /wa talent."):format(table.concat(bits, ", ")) or nil }
   end
   return shiftCache.note
 end

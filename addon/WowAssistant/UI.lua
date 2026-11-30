@@ -87,7 +87,7 @@ local PAGES = WA.LR {
   { "farm", L"Farming", "Interface\\Icons\\INV_Misc_Coin_01" },
 }
 local WINDOWS = WA.LR {
-  { L"AH → vendor", "Interface\\Icons\\INV_Misc_Coin_02", function() UI.ToggleView("vendor") end, view = "vendor" },
+  { L"AH » vendor", "Interface\\Icons\\INV_Misc_Coin_02", function() UI.ToggleView("vendor") end, view = "vendor" },
   { L"Session bar", "Interface\\Icons\\INV_Misc_PocketWatch_01", function()
     local hidden = WA.db.session and WA.db.session.hidden
     if WA.Session then WA.Session.Command(hidden and "show" or "hide") end
@@ -450,7 +450,7 @@ local function DrawTable(child, b, x, y, w, detail)
     h:SetWidth(v.w)
     h:SetPoint("TOPLEFT", child, "TOPLEFT", cx, -y)
     h.text:SetJustifyH(c[3] or "LEFT")
-    h.text:SetText(WA.Style.Upper(c[1]) .. ((s and s[1] == i) and (s[2] > 0 and " ↑" or " ↓") or ""))
+    h.text:SetText(WA.Style.Upper(c[1]) .. ((s and s[1] == i) and (s[2] > 0 and " |TInterface\\Buttons\\Arrow-Up-Up:12|t" or " |TInterface\\Buttons\\Arrow-Down-Up:12|t") or ""))
     h:SetScript("OnClick", function()
       local cur = UI.sort[b.id]
       if cur and cur[1] == i then cur[2] = -cur[2]
@@ -882,7 +882,7 @@ local function DrawChain(child, b, x, y, w)
       a:SetJustifyH("CENTER")
       a:SetWordWrap(false)
       a:SetPoint("TOPLEFT", child, "TOPLEFT", cx + CHAIN_W, -(cy + top + CHAIN_ICON / 2 - 12))
-      a:SetText(Color(HEX.gold, "→"))
+      a:SetText(Color(HEX.gold, "»"))
     elseif c.arrows and c.loop then
       local a = Acquire("chainLoop", function()
         local tx = child:CreateTexture(nil, "ARTWORK")
@@ -1347,7 +1347,7 @@ function UI.pages.plan()
   local rot = WA.Rotation and WA.Rotation.Build(ctx)
   if rot then
     out[#out + 1] = Section("plan.rot", L"Suggested rotation · " .. rot.spec, { { p = rot.summary }, UI.RotChain(rot),
-      { p = L"Order, numbers per ability and their sources: Combat page → Suggested rotation.", muted = true } }, true)
+      { p = L"Order, numbers per ability and their sources: Combat page » Suggested rotation.", muted = true } }, true)
   end
   out[#out + 1] = Section("plan.buy", L"Buy now", { { table = { id = "plan.buy", cols = OptionCols(true), rows = OptionRows(p.buy, true),
     empty = L"With this gold there is no worthwhile upgrade right now." } } }, true, #p.buy)
@@ -2162,7 +2162,7 @@ end
 local function BeastRow(e, level)
   local b = e.beast or e
   local factor = e.factor or WA.Pets.DpsFactor(b)
-  local name = b.name .. (b.rare and Color(HEX.gold, " ★") or "")
+  local name = b.name .. (b.rare and Color(HEX.gold, " *") or "")
   local taught = Teaches(b)
   return { cells = { Cell(name, b.name), Cell(FamilyHu(b.family), b.family),
     Cell(b.speed < 200 and Color(HEX.good, WA.Pets.SpeedLabel(b)) or WA.Pets.SpeedLabel(b), b.speed),
@@ -2239,7 +2239,7 @@ function UI.pages.pet()
       else
         how = r.next and Muted((L"next rank: pet level %d"):format(r.next.level)) or Muted(L"the highest rank")
       end
-      local rank = r.status == "done" and tostring(r.have) or ((r.have > 0 and (r.have .. " → ") or "") .. tostring(r.rank or "?"))
+      local rank = r.status == "done" and tostring(r.have) or ((r.have > 0 and (r.have .. " » ") or "") .. tostring(r.rank or "?"))
       rows[#rows + 1] = { cells = { r.ability, Cell(STATUS[r.status] or r.status, ORDER[r.status] or 9), rank,
         Cell((r.tp and r.status ~= "done") and r.tp or "", r.tp or 0), how },
         tip = r.ability .. ": " .. (r.hu or "") .. (r.desc and ("\n" .. r.desc) or "") }
@@ -2259,7 +2259,7 @@ function UI.pages.pet()
     for _, e in ipairs(best.dps) do rows[#rows + 1] = BeastRow(e, level) end
     out[#out + 1] = Section("pet.best", L"Best damage pet for your level", { { p = L"Damage = the family's multiplier × the attack speed " ..
       L"(a normal 2.0 s pet is 1.00×). By the Classic rule a pet does the same damage per hit, so a faster beast does more DPS. " ..
-      L"Beasts close to your level first; ★ rare.", muted = true },
+      L"Beasts close to your level first; * rare.", muted = true },
       { table = { id = "pet.best", cols = BEAST_COLS, rows = rows } } }, true, #rows)
     local tank = {}
     for _, e in ipairs(best.tank) do
@@ -2719,7 +2719,7 @@ function UI.pages.prof()
   local cards = {}
   for i, r in ipairs(routes) do
     if i <= 4 then
-      cards[#cards + 1] = { label = r.profession, value = ("%d → %d"):format(r.skill, r.target),
+      cards[#cards + 1] = { label = r.profession, value = ("%d » %d"):format(r.skill, r.target),
         sub = Money(r.totalMats + r.totalTraining) .. L" total" }
     end
   end
@@ -2736,14 +2736,14 @@ function UI.pages.prof()
     for _, s in ipairs(r.steps) do
       local reag = {}
       for _, rg in ipairs(s.reagents) do reag[#reag + 1] = rg.qty .. "× " .. rg.name end
-      rows[#rows + 1] = { cells = { Cell(s.from .. " → " .. s.to, s.from), s.recipe .. (s.known and "" or Color(HEX.warn, L" (to learn)")), Cell(s.crafts, s.crafts),
+      rows[#rows + 1] = { cells = { Cell(s.from .. " » " .. s.to, s.from), s.recipe .. (s.known and "" or Color(HEX.warn, L" (to learn)")), Cell(s.crafts, s.crafts),
         Cell(Money(s.matsCost), s.matsCost), Cell(s.trainingCost > 0 and Money(s.trainingCost) or "", s.trainingCost),
         Cell(s.vendorBack > 0 and Money(s.vendorBack) or "", s.vendorBack) }, tip = table.concat(reag, ", ") }
     end
     blocks[#blocks + 1] = { table = { id = "prof.steps." .. r.professionId, cols = { { "Skill", 80 }, { L"Recipe", 0, flex = true },
       { L"Qty", 44, "RIGHT" }, { L"Materials", 92, "RIGHT" }, { L"Training", 92, "RIGHT", extra = true }, { L"Vendor back", 100, "RIGHT", extra = true } },
       rows = rows, limit = 12 } }
-    out[#out + 1] = Section("prof.route." .. r.professionId, ("%s: %d → %d"):format(r.profession, r.skill, r.target), blocks, i == 1, #r.steps)
+    out[#out + 1] = Section("prof.route." .. r.professionId, ("%s: %d » %d"):format(r.profession, r.skill, r.target), blocks, i == 1, #r.steps)
     local shop = {}
     for _, x in ipairs(r.shopping) do
       shop[#shop + 1] = { cells = { Cell(x.name, x.name), Cell(x.qty, x.qty), Cell(Money(x.total), x.total),
@@ -3016,9 +3016,9 @@ local function GuideSection(class, pt, cur, st)
       local parts = {}
       for i, d in ipairs(diff) do
         if i > 6 then parts[#parts + 1] = (L"and %d more"):format(#diff - 6) break end
-        parts[#parts + 1] = ("%s %d → %d"):format(d.name, d.yours, d.guide)
+        parts[#parts + 1] = ("%s %d » %d"):format(d.name, d.yours, d.guide)
       end
-      Add(blocks, { tips = { { level = "info", title = (L"At your level (%d) the path differs (yours → the path):"):format(at), text = table.concat(parts, ", ") } } })
+      Add(blocks, { tips = { { level = "info", title = (L"At your level (%d) the path differs (yours » the path):"):format(at), text = table.concat(parts, ", ") } } })
     end
   end
 
@@ -3031,7 +3031,7 @@ local function GuideSection(class, pt, cur, st)
     items[#items + 1] = { icon = icon, top = (L"Lv %s"):format(range), label = gr.name, badge = ("%d/%d"):format(gr.rank, max), state = state,
       tip = function(tt)
         tt:AddLine(gr.name, 1, 0.82, 0)
-        tt:AddLine(WA.Fix((L"Levels %s: rank %d → %d of %d"):format(range, gr.rank0, gr.rank, max)), 1, 1, 1)
+        tt:AddLine(WA.Fix((L"Levels %s: rank %d » %d of %d"):format(range, gr.rank0, gr.rank, max)), 1, 1, 1)
         if gr.tree ~= g.tree then tt:AddLine(WA.Fix((L"From the %s tree"):format(treeName[gr.tree] or "?")), 0.4, 0.8, 1) end
         if d and d.desc and d.desc[gr.rank] then tt:AddLine(WA.Fix(d.desc[gr.rank]), 1, 0.82, 0.5, true) end
         tt:AddLine(WA.Fix(L"Click: show the trees at this level"), 0.62, 0.57, 0.48)
@@ -3220,7 +3220,7 @@ function UI.pages.talent()
       if row.now then tt:AddLine(WA.Fix((L"The %d ranks in the plan: %s DPS (%s%%)"):format(r, S2(row.now), S2(row.nowPct))), 1, 1, 1) end
       if row.next then tt:AddLine(WA.Fix((L"The next point: %s DPS (%s%%)"):format(S2(row.next), S2(row.nextPct))), 1, 1, 1) end
       for _, wt in ipairs(row.weights or {}) do
-        tt:AddLine(WA.Fix((L"Because of it %s: %s → %s DPS / %d"):format(wt.label, T.F2(wt.without), T.F2(wt.with), wt.per)), 0.8, 0.8, 0.8)
+        tt:AddLine(WA.Fix((L"Because of it %s: %s » %s DPS / %d"):format(wt.label, T.F2(wt.without), T.F2(wt.with), wt.per)), 0.8, 0.8, 0.8)
       end
       if row.note then tt:AddLine(WA.Fix(row.note), 1, 0.6, 0.2, true) end
       local src = row.nextSource or row.source
@@ -3252,7 +3252,7 @@ function UI.pages.talent()
   local diffRows = {}
   for _, c in ipairs(value and value.changes or {}) do
     diffRows[#diffRows + 1] = { cells = {
-      c.name, Cell(("%d → %d"):format(c.from, c.to), c.to - c.from),
+      c.name, Cell(("%d » %d"):format(c.from, c.to), c.to - c.from),
       c.value and Cell(S2(c.value), c.value) or Muted("–"),
       c.counted and (c.source or "") or Muted(c.reason or ""),
     }, tip = c.source or c.reason }

@@ -55,7 +55,7 @@ MakeFont("WowAssistantFontMuted", S.BODY, 12, 0.62, 0.57, 0.48)
 MakeFont("WowAssistantFontDisableSmall", S.BODY, 11, 0.62, 0.57, 0.48)
 
 -- For text shown in the game's own font (chat, tooltips).
-local FIX = { ["ő"] = "ö", ["ű"] = "ü", ["Ő"] = "Ö", ["Ű"] = "Ü", ["→"] = "->", ["↑"] = "^", ["↓"] = "v", ["…"] = "...", ["≈"] = "~" }
+local FIX = { ["ő"] = "ö", ["ű"] = "ü", ["Ő"] = "Ö", ["Ű"] = "Ü", ["→"] = "->", ["»"] = "»", ["↑"] = "^", ["↓"] = "v", ["…"] = "...", ["≈"] = "~" }
 function S.Fix(s)
   if type(s) ~= "string" then return s end
   return (s:gsub("[\226\197][\128-\191][\128-\191]?", function(c) return FIX[c] end))

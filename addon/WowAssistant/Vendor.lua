@@ -99,7 +99,7 @@ local BUILD = {
 local function Build()
   if host then return end
   local St = WA.Style
-  host = St.Window("WowAssistantVendorFrame", W, 200, L"AH → vendor")
+  host = St.Window("WowAssistantVendorFrame", W, 200, L"AH » vendor")
   tabs = St.Tabs(host, TABS, function(id) V.Show(id) end)
   -- the scan row: right of the tabs when they are buttons on top, else on its own
   local y = host.top
@@ -232,7 +232,7 @@ ev:SetScript("OnEvent", function(_, event)
       ahButton = CreateFrame("Button", nil, AuctionHouseFrame, "UIPanelButtonTemplate")
       ahButton:SetSize(120, 22)
       ahButton:SetPoint("BOTTOMRIGHT", AuctionHouseFrame, "TOPRIGHT", -24, 0)
-      ahButton:SetText(WA.Fix(L"AH → vendor")) -- the game's font has no arrow
+      ahButton:SetText(WA.Fix(L"AH » vendor")) -- the game's font has no arrow
       ahButton:SetScript("OnClick", function() V.Toggle() end)
 
       scanButton = CreateFrame("Button", nil, AuctionHouseFrame, "UIPanelButtonTemplate")
