@@ -940,11 +940,94 @@ local function Rows(expanded)
   return BuildCompactRows(expanded)
 end
 
+-- The panel under the bar (2.43.0): one block with the bar. Rows of the detailed view:
+-- { "sec", title, big number }, { "row", left, right }, { "bar", { { share, r, g, b }, ... } },
+-- { "line" }; of the loot view: { "card", who got what, how }.
+local LOOT_CARDS = 6
+local function Per(copper) return Money(copper, true) .. " /h" end
+
+local function DetailPanel()
+  local rows = {}
+  local function sec(l, r) rows[#rows + 1] = { "sec", l, r or "" } end
+  local function row(l, r) rows[#rows + 1] = { "row", l, r or "" } end
+  local function bar(segs) rows[#rows + 1] = { "bar", segs } end
+  local a = session.active
+  if not IsMaxed() then
+    local cur, max = UnitXP("player"), UnitXPMax("player")
+    local rph = Rate(session.xp, a, 60) or 0
+    sec(L"Experience", "|cffb99bff" .. Abbrev(rph) .. " /h|r")
+    if session.xp > 0 then
+      local kill, quest, other = Sources(session)
+      row(L"Kills · Quests · Other", ("%d%% · %d%% · %d%%"):format(Pct(kill, session.xp), Pct(quest, session.xp), Pct(other, session.xp)))
+      bar({ { kill / session.xp, 0.6, 0.45, 1 }, { quest / session.xp, 0.37, 0.83, 1 }, { other / session.xp, 0.3, 0.36, 0.42 } })
+    end
+    local pct = max > 0 and cur / max * 100 or 0
+    row((L"Level %d"):format(UnitLevel("player")), rph > 0 and (L"%d%% · next in %s"):format(math.floor(pct), FmtTime((max - cur) / rph * 3600))
+      or ("%d%%"):format(math.floor(pct)))
+  end
+  local inc, exp = Sum(session.income), Sum(session.expense)
+  sec(L"Gold", Per(Rate(inc - exp, a, 60) or 0))
+  row(L"Income", Money(inc))
+  for _, c in ipairs(CAT_ORDER) do
+    local v = session.income[c]
+    if v and v > 0 then row("  |cff9aa3ad" .. CATS[c] .. "|r", Money(v)) end
+  end
+  row(L"Spending", exp > 0 and ("|cffff8080-|r" .. Money(exp)) or Money(0))
+  for _, c in ipairs(CAT_ORDER) do
+    local v = session.expense[c]
+    if v and v > 0 then row("  |cff9aa3ad" .. CATS[c] .. "|r", Money(v)) end
+  end
+  rows[#rows + 1] = { "line" }
+  row(L"Net", Money(inc - exp, true))
+  row(L"Farm value / hour", Money(Rate(Farm(session), a, 60) or 0))
+  if session.lootLuckN > 0 then row((L"Rare drops (%d)"):format(session.lootLuckN), "|cff1eff00" .. Money(session.lootLuck) .. "|r") end
+  row(L"Balance", Money(GetMoney()))
+  local gst, lst = GoalStatus("gold"), GoalStatus("level")
+  if gst or lst then
+    sec(L"Goals")
+    local function goal(label, st, rgb)
+      local pct = math.floor(st.progress * 100)
+      row(label, st.done and L"|cff3cff3cdone!|r" or (pct .. "%" .. (st.eta and (" · " .. FmtTime(st.eta)) or "")
+        .. (st.late and L" |cffff4040(slow)|r" or "")))
+      bar({ { math.min(1, st.progress), rgb[1], rgb[2], rgb[3] } })
+    end
+    if gst then goal(Money(gst.goal.target) .. (not gst.done and (L" · %s left"):format(Money(gst.remaining)) or ""), gst, { 0.91, 0.76, 0.42 }) end
+    if lst then goal((L"Level %d"):format(lst.goal.target), lst, { 0.6, 0.45, 1 }) end
+  end
+  return rows
+end
+
+-- the roll that gave who this item (its Need or Greed), if one did
+local function RollOf(LT, store, t)
+  local id = tonumber((t.link or ""):match("item:(%d+)"))
+  for _, e in ipairs(store.rolls or {}) do
+    if e.id == id and LT.SameName(e.winner, t.who) and math.abs((e.t or 0) - (t.t or 0)) <= 120 then return e end
+  end
+end
+
+local function LootPanel()
+  local rows = {}
+  local LT = WA.Loot
+  local store = LT and LT.Store and LT.Store()
+  local list = store and store.taken or {}
+  local down = not (WA.db.lootfeed and WA.db.lootfeed.dir == "up")
+  local n = math.min(LOOT_CARDS, #list)
+  for i = 1, n do
+    local t = list[down and i or (n - i + 1)]
+    local e = RollOf(LT, store, t)
+    local how = e and LT.HowText(e) or nil
+    rows[#rows + 1] = { "card", LT.Who(t.who, t.class) .. "  |cff9aa3ad–|r  " .. t.link .. ((t.n or 1) > 1 and ("  ×" .. t.n) or ""),
+      how or L"looted" }
+  end
+  if n == 0 then rows[1] = { "card", L"|cff9aa3adNothing looted in a group yet.|r", "" } end
+  return rows
+end
+
 ---------------------------------------------------------------------------
 -- UI: sáv
 ---------------------------------------------------------------------------
 local bar = CreateFrame("Frame", "SessionBarFrame", UIParent, "BackdropTemplate")
-bar:SetHeight(20)
+bar:SetHeight(26)
 bar:SetWidth(200)
 bar:SetClampedToScreen(true)
 bar:SetMovable(true)
@@ -1086,100 +1169,158 @@ local ROW_H = 14
 
 local function AnchorPanel()
   panel:ClearAllPoints()
-  panel:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -2)
+  panel:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, 1)
 end
 
-local function UpdatePanel()
+local UpdatePanel
+local BAR_MIN = 300
+local pools = { fs = {}, tex = {} }
+local used = { fs = 0, tex = 0 }
+local function FS(font, justify)
+  used.fs = used.fs + 1
+  local f = pools.fs[used.fs]
+  if not f then
+    f = panel:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+    pools.fs[used.fs] = f
+  end
+  f:SetFontObject(font or "WowAssistantFontHighlightSmall")
+  f:SetJustifyH(justify or "LEFT")
+  f:ClearAllPoints()
+  f:Show()
+  return f
+end
+local function Tex(r, g, b, alpha, layer)
+  used.tex = used.tex + 1
+  local t = pools.tex[used.tex]
+  if not t then
+    t = panel:CreateTexture(nil, "ARTWORK")
+    pools.tex[used.tex] = t
+  end
+  t:SetColorTexture(r, g, b, alpha or 1)
+  if t.SetDrawLayer then t:SetDrawLayer(layer or "ARTWORK") end
+  t:ClearAllPoints()
+  t:Show()
+  return t
+end
+
+local tabs = {}
+local function DrawTabs(width, y)
+  local w = (width - 2) / #VIEWS
+  for i, v in ipairs(VIEWS) do
+    local b = tabs[i]
+    if not b then
+      b = CreateFrame("Button", nil, panel)
+      b.text = b:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+      b.text:SetPoint("CENTER")
+      b.mark = b:CreateTexture(nil, "ARTWORK")
+      b.mark:SetColorTexture(0.37, 0.83, 1, 1)
+      b.mark:SetHeight(2)
+      b.mark:SetPoint("BOTTOMLEFT")
+      b.mark:SetPoint("BOTTOMRIGHT")
+      b:SetScript("OnClick", function()
+        db.view, db.detail = v, v == "detail" or nil
+        Safe("panel", UpdatePanel)
+        if WA.Options then WA.Options.Refresh() end
+      end)
+      tabs[i] = b
+    end
+    b:SetSize(w, 18)
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", 1 + (i - 1) * w, -y)
+    local on = View() == v
+    b.text:SetText((on and "|cff5fd4ff" or "|cff9aa3ad") .. VIEW_NAME[v] .. "|r")
+    if on then b.mark:Show() else b.mark:Hide() end
+    b:Show()
+  end
+  return 20
+end
+
+function UpdatePanel()
   if not panel:IsShown() or not session then return end
-  local rows = Rows(true)
-  local width = SPARK_WIDTH
-  local items, nr, nn = {}, 0, 0
-  for _, r in ipairs(rows) do
-    if r[3] == "n" then
-      nn = nn + 1
-      local fs = panel.notes[nn]
-      if not fs then
-        fs = panel:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-        fs:SetJustifyH("LEFT")
-        fs:SetTextColor(0.8, 0.8, 0.8)
-        panel.notes[nn] = fs
+  used.fs, used.tex = 0, 0
+  local view = View()
+  local width = math.max(BAR_MIN, bar:GetWidth() or BAR_MIN)
+  local y = 0
+  for _, b in ipairs(tabs) do b:Hide() end
+  if db.switcher then y = y + DrawTabs(width, y) end
+  PanelLook(view == "loot")
+  if view == "detail" then
+    y = y + 4
+    for _, r in ipairs(DetailPanel()) do
+      if r[1] == "sec" then
+        y = y + 6
+        local l = FS("WowAssistantFontHeader")
+        l:SetPoint("TOPLEFT", 12, -y)
+        l:SetText(r[2])
+        local v = FS("WowAssistantFontHighlight", "RIGHT")
+        v:SetPoint("TOPRIGHT", -12, -y)
+        v:SetText(r[3])
+        y = y + 17
+        local line = Tex(0.2, 0.25, 0.29, 1)
+        line:SetPoint("TOPLEFT", 12, -y)
+        line:SetSize(width - 24, 1)
+        y = y + 4
+      elseif r[1] == "row" then
+        local l = FS()
+        l:SetPoint("TOPLEFT", 12, -y)
+        l:SetText(r[2])
+        local v = FS(nil, "RIGHT")
+        v:SetPoint("TOPRIGHT", -12, -y)
+        v:SetText(r[3])
+        y = y + ROW_H + 2
+      elseif r[1] == "bar" then
+        local back = Tex(0.16, 0.2, 0.24, 1, "BORDER")
+        back:SetPoint("TOPLEFT", 12, -y)
+        back:SetSize(width - 24, 4)
+        local x = 12
+        for _, seg in ipairs(r[2]) do
+          local w = math.max(0, math.min(1, seg[1])) * (width - 24)
+          if w >= 1 then
+            local t = Tex(seg[2], seg[3], seg[4], 1)
+            t:SetPoint("TOPLEFT", x, -y)
+            t:SetSize(w, 4)
+            x = x + w
+          end
+        end
+        y = y + 8
+      elseif r[1] == "line" then
+        local line = Tex(0.2, 0.25, 0.29, 1)
+        line:SetPoint("TOPLEFT", 12, -(y + 1))
+        line:SetSize(width - 24, 1)
+        y = y + 5
       end
-      fs:SetText(r[1])
-      items[#items + 1] = { note = fs }
-    else
-      nr = nr + 1
-      local row = panel.rows[nr]
-      if not row then
-        row = {
-          l = panel:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall"),
-          r = panel:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall"),
-        }
-        row.r:SetJustifyH("RIGHT")
-        panel.rows[nr] = row
-      end
-      row.l:SetText(r[1])
-      row.r:SetText(r[2])
-      if r[3] == "h" then row.l:SetTextColor(1, 0.82, 0) else row.l:SetTextColor(0.85, 0.85, 0.85) end
-      width = math.max(width, row.l:GetStringWidth() + row.r:GetStringWidth() + 30)
-      items[#items + 1] = { row = row }
     end
-  end
-  width = math.min(width, 420)
-  local y = 6
-  for _, it in ipairs(items) do
-    if it.note then
-      it.note:ClearAllPoints()
-      it.note:SetPoint("TOPLEFT", 8, -y)
-      it.note:SetWidth(width - 16)
-      it.note:Show()
-      y = y + it.note:GetStringHeight() + 3
-    else
-      it.row.l:ClearAllPoints()
-      it.row.l:SetPoint("TOPLEFT", 8, -y)
-      it.row.r:ClearAllPoints()
-      it.row.r:SetPoint("TOPRIGHT", -8, -y)
-      it.row.l:Show(); it.row.r:Show()
-      y = y + ROW_H
-    end
-  end
-  for i = nr + 1, #panel.rows do panel.rows[i].l:Hide(); panel.rows[i].r:Hide() end
-  for i = nn + 1, #panel.notes do panel.notes[i]:Hide() end
-  local floating = View() == "loot"
-  PanelLook(floating)
-  panel.spark:ClearAllPoints()
-  panel.spark:SetPoint("TOPLEFT", 0, -(y + 2))
-  if floating then
-    panel.spark:Hide()
-  else
+    panel.spark:ClearAllPoints()
+    panel.spark:SetPoint("TOPLEFT", 4, -(y + 4))
     panel.spark:Show()
     UpdateSpark(panel.spark)
-    y = y + 2 + SPARK_HEIGHT
+    y = y + 6 + SPARK_HEIGHT
+  else
+    panel.spark:Hide()
+    if view == "loot" then
+      for _, r in ipairs(LootPanel()) do
+        y = y + 2
+        local back = Tex(0.082, 0.094, 0.11, 0.88, "BACKGROUND")
+        back:SetPoint("TOPLEFT", 0, -y)
+        local h = r[3] ~= "" and 36 or 22
+        back:SetSize(width, h)
+        local l = FS()
+        l:SetPoint("TOPLEFT", 10, -(y + 5))
+        l:SetWidth(width - 20)
+        if l.SetWordWrap then l:SetWordWrap(false) end
+        l:SetText(r[2])
+        if r[3] ~= "" then
+          local how = FS("WowAssistantFontMuted")
+          how:SetPoint("TOPLEFT", 10, -(y + 20))
+          how:SetText(r[3])
+        end
+        y = y + h
+      end
+    end
   end
-  panel.more.text:SetText(L"Details: loot log, mobs, zones (/wa loot)")
-  panel.more:SetWidth(math.min(width - 30, panel.more.text:GetStringWidth() + 4))
-  panel.more:ClearAllPoints()
-  panel.more:SetPoint("TOPLEFT", 8, -(y + 2))
-  y = y + 18
-  if not panel.view then
-    local b = CreateFrame("Button", nil, panel)
-    b:SetHeight(14)
-    b.text = b:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-    b.text:SetPoint("LEFT")
-    b:SetScript("OnClick", function()
-      local now = View()
-      for i, v in ipairs(VIEWS) do if v == now then db.view = VIEWS[i % #VIEWS + 1] break end end
-      db.detail = nil
-      Safe("panel", UpdatePanel)
-      if WA.Options then WA.Options.Refresh() end
-    end)
-    panel.view = b
-  end
-  panel.view.text:SetText((L"|cffffd100View:|r %s (click to change)"):format(VIEW_NAME[View()]))
-  panel.view:SetWidth(width - 30)
-  panel.view:ClearAllPoints()
-  panel.view:SetPoint("TOPLEFT", 8, -(y + 2))
-  y = y + 18
-  panel:SetSize(width, y + 14) -- room for the grip in the corner
+  for i = used.fs + 1, #pools.fs do pools.fs[i]:Hide() end
+  for i = used.tex + 1, #pools.tex do pools.tex[i]:Hide() end
+  panel:SetSize(width, math.max(1, y + (view == "detail" and 12 or 0)))
   AnchorPanel()
 end
 
@@ -1223,7 +1364,9 @@ end
 
 local function SetExpanded(on)
   db.expanded = on and true or false
-  if on then
+  local something = View() ~= "min" or db.switcher
+  if something then toggle:Show() else toggle:Hide() end
+  if on and something then
     panel:Show()
     toggle:SetNormalTexture(ARROW_UP)
     GameTooltip:Hide()
@@ -1239,6 +1382,11 @@ toggle:SetScript("OnClick", function() SetExpanded(not panel:IsShown()) end)
 -- new rolls and group loot redraw the open loot view
 function WA.SessionPanelChanged()
   if session and panel:IsShown() and View() == "loot" then Safe("panel", UpdatePanel) end
+end
+-- the view or the switcher changed: open or close the panel for it
+function WA.SessionViewChanged()
+  if not session then return end
+  SetExpanded(db.expanded)
 end
 
 ---------------------------------------------------------------------------
@@ -1316,18 +1464,40 @@ local function UpdateBar()
   local a = session.active
   local clock = FmtTime(now - session.start)
   if not IsActive(now) then clock = "|cff888888" .. clock .. " AFK|r" end
-  local parts = { Icon(ICONS.clock) .. " " .. clock }
+  local parts = { clock }
+  local level = 0
   if not IsMaxed() then
-    parts[#parts + 1] = Icon(ICONS.xp) .. " +" .. Abbrev(session.xp) .. Trend(Rate(session.xp, a, MIN_RATE_ACTIVE), hist.avgXph)
+    local cur, max = UnitXP("player"), UnitXPMax("player")
+    local rph = Rate(session.xp, a, 60) or 0
+    level = max > 0 and cur / max or 0
+    parts[#parts + 1] = "|cffb99bff" .. Abbrev(rph) .. " XP/h" .. (rph > 0 and max > 0 and (" · " .. FmtTime((max - cur) / rph * 3600)) or "") .. "|r"
   end
-  parts[#parts + 1] = Money(inc - exp, true) .. Trend(Rate(inc - exp, a, MIN_RATE_ACTIVE), hist.avgGph)
-  if bags.total > 0 and bags.free <= BAG_WARN then
-    local col = bags.free <= 3 and "|cffff4040" or "|cffffd100"
-    parts[#parts + 1] = Icon(ICONS.bag) .. " " .. col .. bags.free .. "|r"
+  parts[#parts + 1] = Money(Rate(inc - exp, a, 60) or 0, true) .. "/h"
+  local gst = GoalStatus("gold")
+  if gst then
+    parts[#parts + 1] = "|cffe8c26b" .. Money(gst.goal.target) .. " " .. (gst.done and (L"done!") or (math.floor(gst.progress * 100) .. "%")) .. "|r"
   end
-  bar.text:SetText(table.concat(parts, "   "))
-  local width = bar.text:GetStringWidth() + 6 + 22
+  if bags.total > 0 then
+    local col = bags.free <= 3 and "|cffff4040" or (bags.free <= BAG_WARN and "|cffff9933" or "|cff9aa3ad")
+    parts[#parts + 1] = col .. (L"%d slots"):format(bags.free) .. "|r"
+  end
+  bar.text:SetText(table.concat(parts, "    "))
+  local width = math.max(BAR_MIN, bar.text:GetStringWidth() + 12 + 22)
   bar:SetWidth(width)
+  -- the level's progress along the top
+  if not bar.xp then
+    bar.xpBack = bar:CreateTexture(nil, "BORDER")
+    bar.xpBack:SetColorTexture(0.16, 0.2, 0.24, 1)
+    bar.xpBack:SetHeight(3)
+    bar.xpBack:SetPoint("TOPLEFT", 1, -1)
+    bar.xp = bar:CreateTexture(nil, "ARTWORK")
+    bar.xp:SetColorTexture(0.6, 0.45, 1, 1)
+    bar.xp:SetHeight(3)
+    bar.xp:SetPoint("TOPLEFT", 1, -1)
+  end
+  bar.xpBack:SetWidth(width - 2)
+  bar.xp:SetWidth(math.max(0.01, (width - 2) * math.min(1, level)))
+  if IsMaxed() then bar.xp:Hide() bar.xpBack:Hide() else bar.xp:Show() bar.xpBack:Show() end
   UpdateGoalLines(width)
 end
 
@@ -1800,7 +1970,12 @@ local function SessionCommand(msg)
     if not VIEW_NAME[v] then Print("/sbar view min | detail | loot") return end
     db.view, db.detail = v, v == "detail" or nil
     Print(L"expanded view: " .. VIEW_NAME[v])
+    WA.SessionViewChanged()
     if panel:IsShown() then Safe("panel", UpdatePanel) end
+  elseif cmd == "switcher" then
+    db.switcher = arg == "on" or nil
+    Print(db.switcher and L"view switcher on the bar: on" or L"view switcher on the bar: off")
+    WA.SessionViewChanged()
     Safe("panel", UpdatePanel)
   elseif cmd == "autosummary" then
     db.summary = arg ~= "off"

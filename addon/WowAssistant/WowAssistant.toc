@@ -12,6 +12,7 @@
 ## AddonCompartmentFuncOnLeave: WowAssistant_OnAddonCompartmentLeave
 
 Core.lua
+Clean.lua
 Locale_hu.lua
 Style.lua
 Recipes.lua

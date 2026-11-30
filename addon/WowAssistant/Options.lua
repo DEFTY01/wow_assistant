@@ -37,7 +37,7 @@ local function Tip(w, text, cmd)
   local hook = w.HookScript and "HookScript" or "SetScript"
   w[hook](w, "OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    if text then GameTooltip:AddLine(WA.Fix(text), 1, 1, 1, true) end
+    if text then GameTooltip:AddLine(WA.Fix(WA.Clean(text)), 1, 1, 1, true) end
     if cmd then GameTooltip:AddLine(WA.Fix(L"Command: ") .. cmd, 0.6, 0.8, 1) end
     GameTooltip:Show()
   end)
@@ -293,6 +293,11 @@ local function SessionBar(c)
     function(v) Run("sbar view " .. v) end,
     L"What the opened session bar lists. Minimal: the numbers you play by and your loot by mob. Detailed: every number. Loot: group rolls, who looted what, your loot. The bar also has a View line to switch.",
     "/wa sbar view min | detail | loot")
+  CheckRow(c, L"View switcher on the bar",
+    function() return SessionDB().switcher end,
+    function(on) Run("sbar switcher " .. (on and "on" or "off")) end,
+    L"Three tabs under the session bar to change the view there too. Off: the view is chosen only here.",
+    "/wa sbar switcher on | off")
   CheckRow(c, L"Roll window",
     function() return not (WA.db.lootfeed and WA.db.lootfeed.rollwin == false) end,
     function(on) Run("rollwin " .. (on and "on" or "off")) end,

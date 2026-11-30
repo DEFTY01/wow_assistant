@@ -471,7 +471,7 @@ local function DrawTable(child, b, x, y, w, detail)
         GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
         if self.invSlot then pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", self.invSlot)
         elseif self.itemId then pcall(GameTooltip.SetItemByID, GameTooltip, self.itemId) end
-        if self.tip and self.tip ~= "" then GameTooltip:AddLine(WA.Fix(self.tip), 1, 0.82, 0.5, true) end
+        if self.tip and self.tip ~= "" then GameTooltip:AddLine(WA.Fix(WA.Clean(self.tip)), 1, 0.82, 0.5, true) end
         GameTooltip:Show()
       end)
       btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -560,7 +560,7 @@ local function DrawCards(child, b, x, y, w)
     card.tip = c.tip
     card:SetScript("OnEnter", c.tip and function(self)
       GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-      GameTooltip:AddLine(WA.Fix(self.tip), 1, 0.82, 0.5, true)
+      GameTooltip:AddLine(WA.Fix(WA.Clean(self.tip)), 1, 0.82, 0.5, true)
       GameTooltip:Show()
     end or nil)
     card:SetScript("OnLeave", c.tip and function() GameTooltip:Hide() end or nil)
@@ -1154,6 +1154,7 @@ function UI.Draw()
   if not blocks then
     local ok, res = pcall(UI.pages[UI.tab])
     blocks = ok and res or { { empty = { L"Error", Color(HEX.bad, tostring(res)) } } }
+    blocks = WA.CleanBlocks and WA.CleanBlocks(blocks) or blocks -- no outside source names on screen
     UI.cache[UI.tab] = blocks
   end
   local child = frame.child
@@ -1172,13 +1173,13 @@ function UI.Draw()
   for id, b in pairs(frame.nav) do b:SetSelected(id == UI.tab) end
   local head = UI.head[UI.tab] or {}
   frame.pageTitle:SetText(head[1] or "")
-  frame.pageSub:SetText(head[2] or "")
+  frame.pageSub:SetText(WA.Clean(head[2] or ""))
   pcall(SetPortraitTexture, frame.portrait, "player")
   frame.name:SetText(UnitName("player") or "")
   local class = UnitClass and UnitClass("player")
   frame.level:SetText((L"Level %d%s"):format(UnitLevel("player") or 0, class and (" · " .. class) or ""))
   frame.money:SetText(Money(GetMoney()))
-  frame.note:SetText(UI.status or "")
+  frame.note:SetText(WA.Clean(UI.status or ""))
 end
 
 -- Recomputes the current page (new prices, fights, gear...).
@@ -2032,17 +2033,13 @@ function UI.pages.combat()
       local blocks5 = {
         { p = ("%s %s."):format(Color(HEX.gold, spec.name and (L"The model counts for the %s spec:"):format(spec.name) or "Spec:"), spec.from or "–") },
         { buttons = specButtons },
-        { p = (L"WoWSims Forever (%s): the %s%s. The engine only builds level 60 characters%s."):format(C.SIM_SOURCE, cm.name,
-          cm.shared and (" " .. cm.shared .. L" modeled after") or (L" specs are separate models"),
-          level > 0 and level < 60 and (L", so at your level (" .. level .. L") there is no same-level reference; your own measured data is still usable") or ""), muted = true },
-        { table = { id = "combat.models", cols = { { "Spec", 170 }, { "WoWSims", 90 }, { "Waystone", 120 }, { L"What it means", 0, flex = true } }, rows = rows5 } },
       }
       if cm.note then blocks5[#blocks5 + 1] = { p = cm.note, muted = true } end
       if #refs > 0 then
         blocks5[#blocks5 + 1] = { h = L"Reference functions (the model's inputs)" }
         blocks5[#blocks5 + 1] = { table = { id = "combat.refs", cols = { { L"What", 190 }, { L"Value", 90, "RIGHT" }, { L"From", 0, flex = true } }, rows = refs } }
       end
-      out[#out + 1] = Section("combat.models", L"Model for your class" .. (spec.name and (" · " .. spec.name) or ""), blocks5, false, #rows5)
+      out[#out + 1] = Section("combat.models", L"Model for your class" .. (spec.name and (" · " .. spec.name) or ""), blocks5, false, #refs)
     end
   end
   -- WA-006: the suggested rotation for your spec, beside your fights (a calculation, not a verdict)

@@ -36,7 +36,7 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
 - All nine classes have their own damage model, built from your current stats, gear, **talents** and
   **spec**. It tells you which spec you are in and how it knows.
 - Your recorded fights **calibrate** the model: fights close to your current level count the most.
-- Every number names its source (Wowhead Forever, WoWSims Forever, your combat log or the game itself).
+- Numbers come from the game, your own fights and Forever's game data.
 
 ### Combat page
 - Every fight is recorded: damage, DPS, the abilities you used and a **combat score** (S to D).
@@ -61,14 +61,13 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
 ### Plan and gear
 - **Plan**: what to buy and what to do next, from your level, gold, skills and class.
 - **Only your class's spells**, and the ones a quest or an item teaches: which quest, where it
-  starts, or who sells the book, for your side and race only (Wowhead Forever). What the quest asks
+  starts, or who sells the book, for your side and race only. What the quest asks
   for, how many you have, and what the rest costs on the AH or at a merchant.
 - **Gear**: what is worth replacing and which dungeon or quest drops the upgrade, scored with your
   class's damage model. Only what your class may use, from dungeons meant for your level; a weapon
   type you have not learned yet comes with the weapon master who teaches it.
 - **The armor type you wear comes first**: mail for a shaman from level 40, plate for a warrior, and
-  so on. A lighter piece shows only when it is clearly stronger (8 item levels, as GearQuest Forever
-  ranks it).
+  so on. A lighter piece shows only when it is clearly stronger (8 item levels).
 - **Enchants** that suit your role, for every class.
 - **Stones, oils, poisons, kits and scopes** for what you wear, by your role and weapon type, with AH prices.
 - **Item levels**: every gear tooltip and every slot of the character window shows the item's level,
@@ -183,7 +182,7 @@ the auction house scan and tooltip prices, and the tools. Each control's tooltip
 | `/wa help` | Every command |
 
 ## Good to know
-- Made for **Forever**: its numbers, not Classic's. The game data (spells, talents, items) comes from Wowhead Forever.
+- Made for **Forever**: its numbers, not Classic's.
 - The interface is **English** by default; Hungarian is one click away.
 - Your data stays on your computer, in the game's saved variables.
 

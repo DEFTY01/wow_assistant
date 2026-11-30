@@ -1,8 +1,11 @@
 ## 2.42.0
 
-- **Shadow priest rotation** (WoWSims Forever list): Shadow Word: Pain, Devouring Plague, Mind Blast, Shadow Word: Death, Starshards, Mind Flay. Racial spells count only when your spellbook has them.
+- **New session bar**: one block with its panel. **Minimal** is one thin strip (level progress on top, gold goal below); **Detailed** is an account book (experience, gold, goals, graphs); **Loot** shows who got what, how many, and the Need or Greed.
+- The view is chosen in **Options**; the switch under the bar is off unless you turn it on there. The roll window, the floating group loot and its direction have their own switches.
+- **Shadow priest rotation**: Shadow Word: Pain, Devouring Plague, Mind Blast, Shadow Word: Death, Starshards, Mind Flay. Racial spells count only when your spellbook has them.
 - **Balance druid rotation**: Moonfire, Insect Swarm, Wrath, and Starfire on Eclipse charges.
-- **Feral (Cat Form) rotation**, simplified from the WoWSims cat list: Rake, Rip, Ferocious Bite, Shred or Claw.
+- **Feral (Cat Form) rotation**, simplified: Rake, Rip, Ferocious Bite, Shred or Claw.
+- The pages no longer name outside sources.
 - The new texts are **English**; the Hungarian translation is **partial** now and says so.
 - Not in it yet: Discipline and Holy priest, Restoration druid and shaman, Holy paladin.
 

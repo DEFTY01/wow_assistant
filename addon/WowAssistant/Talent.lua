@@ -1552,7 +1552,7 @@ local function Report()
   if not data then
     WA.Print(L"The talent data (TalentData.lua) is missing: node scripts/build-talents.mjs --install")
   else
-    WA.Print((L"Data: Wowhead Forever talent calculator, downloaded %s."):format(_G.WowAssistantTalents.fetched or "?"))
+    WA.Print((L"Talent data from %s."):format(_G.WowAssistantTalents.fetched or "?"))
   end
 end
 T.Report = Report
