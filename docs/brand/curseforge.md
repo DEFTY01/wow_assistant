@@ -122,9 +122,9 @@ The lists show as many rows as fit the window, with a scroll bar.
 - **Best pet for your level** and a searchable **bestiary** of every tameable beast.
 
 ### Session bar
-A compact bar with this session's playtime, XP and gold per hour and your goals. Open it in one of
-three views: **Minimal**, **Detailed** (experience, the gold account, goals, graphs) or **Loot** (what your
-group looted, floating under the bar).
+A thin, fixed-width strip with this session's playtime, XP and gold per hour, your gold goal and free
+bag slots. Pick what it opens in Options: **Minimal** (the strip alone), **Detailed** (experience, the
+gold account, goals, graphs) or **Loot** (what your group looted, with Need or Greed, fading out).
 
 ### Farming
 - **A loot log**: which mob, chest or node dropped what, where, and how much coin.
