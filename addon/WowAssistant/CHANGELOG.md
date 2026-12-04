@@ -6,6 +6,10 @@
 - **Session page** (was the "Session bar" entry): summary, advice, your zones and earlier sessions, with show/hide for the bar.
 - **Options**: group loot and the roll window are part of the Session bar section; long labels fit.
 - **Roll window**: finished rolls fold into one line after 30 s; click a line to open or fold it.
+- **Your own loot**: every item (every quality) and looted money show in the session bar's loot view and the floating text, also when you are not in a group.
+- **Healer specs** (Discipline, Holy, Restoration druid and shaman, Holy paladin): each heal calculated at your level with your healing power, crit and talents - healing, per second, per mana, and which one when. A calculation, not a fixed rotation.
+- **Feral rotation**: counts Shifting Power (from your mana and fight length) and Omen of Clarity (when you have it).
+- **Mage and hunter**: the damage model uses the Forever spell numbers (Frostbolt and Fireball at your level, book ranks only if learned; Arcane Shot, Multi-Shot, Aimed Shot, Raptor Strike, Serpent Sting).
 
 ## 2.42.2
 

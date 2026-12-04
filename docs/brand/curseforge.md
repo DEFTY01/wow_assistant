@@ -48,7 +48,9 @@ Every page is split into tabs, with its key numbers on top.
 - **Suggested rotation**: the order to use your abilities in as a row of spell icons, with pro tips and
   the DPS the model expects from it. Rogue, mage, hunter and warlock (all specs), Arms and Fury warrior,
   Elemental and Enhancement shaman, Retribution and Protection paladin, Shadow priest, Balance and Feral
-  (cat) druid; healing specs are not covered.
+  (cat) druid.
+- **Healers** (Discipline and Holy priest, Restoration druid and shaman, Holy paladin): every heal you
+  have, calculated at your level with your healing power and talents, and which one to use when.
 - Advice only calls something a mistake when your fight data and a rule checked for Forever prove it.
 - Hunters: your pet's damage counts as yours.
 
