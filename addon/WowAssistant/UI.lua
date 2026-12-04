@@ -85,13 +85,10 @@ local PAGES = WA.LR {
   { "prof", L"Professions", "Interface\\Icons\\Trade_Engineering" },
   { "talent", L"Talents", "Interface\\Icons\\Ability_Marksmanship" },
   { "farm", L"Farming", "Interface\\Icons\\INV_Misc_Coin_01" },
+  { "session", L"Session", "Interface\\Icons\\INV_Misc_PocketWatch_01" },
 }
 local WINDOWS = WA.LR {
   { L"AH » vendor", "Interface\\Icons\\INV_Misc_Coin_02", function() UI.ToggleView("vendor") end, view = "vendor" },
-  { L"Session bar", "Interface\\Icons\\INV_Misc_PocketWatch_01", function()
-    local hidden = WA.db.session and WA.db.session.hidden
-    if WA.Session then WA.Session.Command(hidden and "show" or "hide") end
-  end },
   { "Chronicle", "Interface\\Icons\\INV_Misc_Book_09", function() UI.ToggleView("chronicle") end, view = "chronicle" },
   { L"Options", "Interface\\Icons\\INV_Misc_Gear_01", function() UI.ToggleView("options") end, view = "options" },
 }
@@ -540,7 +537,8 @@ end
 local function DrawCards(child, b, x, y, w)
   local n = #b.cards
   if n == 0 then return y end
-  local cw = math.floor((w - (n - 1) * 10) / n)
+  local per = b.perRow or n
+  local cw = math.floor((w - (per - 1) * 10) / per)
   for i, c in ipairs(b.cards) do
     local card = Acquire("card", function()
       local fr = CreateFrame("Frame", nil, child, "BackdropTemplate")
@@ -564,7 +562,8 @@ local function DrawCards(child, b, x, y, w)
       return fr
     end)
     card:SetWidth(cw)
-    card:SetPoint("TOPLEFT", child, "TOPLEFT", x + (i - 1) * (cw + 10), -y)
+    card:SetPoint("TOPLEFT", child, "TOPLEFT", x + ((i - 1) % per) * (cw + 10), -(y + math.floor((i - 1) / per) * 78))
+    card.value:SetFontObject(b.small and "WowAssistantFontHighlight" or "WowAssistantFontBig")
     card.label:SetText(WA.Style.Upper(c.label))
     card.value:SetText(c.value or "–")
     card.sub:SetText(c.sub or "")
@@ -576,7 +575,7 @@ local function DrawCards(child, b, x, y, w)
     end or nil)
     card:SetScript("OnLeave", c.tip and function() GameTooltip:Hide() end or nil)
   end
-  return y + 70 + 14
+  return y + math.ceil(n / per) * 78 + 4
 end
 
 local TIP_COLOR = { fix = HEX.bad, warn = HEX.warn, tip = HEX.gold, info = HEX.muted, good = HEX.good }
@@ -1170,7 +1169,20 @@ function UI.Draw()
   end
   local child = frame.child
   UI.hits = 0
-  local y = DrawBlocks(child, blocks, 0, 4, CONTENT_W, false)
+  local lay = UI.Layout and UI.Layout(UI.tab, blocks) or { body = blocks }
+  local y = 4
+  if lay.side then
+    -- the cards over everything, then the list on the left and the section beside it
+    y = DrawBlocks(child, lay.top, 0, y, CONTENT_W, false)
+    local sy = y
+    for _, t in ipairs(lay.side) do
+      sy = DrawButtons(child, { buttons = { t } }, 0, sy) - 4
+    end
+    local by = DrawBlocks(child, lay.body, 140, y, CONTENT_W - 140, false)
+    y = math.max(by, sy)
+  else
+    y = DrawBlocks(child, lay.body, 0, y, CONTENT_W, false)
+  end
   if UI.filter ~= "" and UI.hits == 0 then
     y = DrawBlocks(child, { { empty = { L"No results", (L"Nothing on this page contains “%s”."):format(UI.filter) } } }, 0, y, CONTENT_W, false)
   end

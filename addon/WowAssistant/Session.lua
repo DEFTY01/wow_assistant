@@ -2085,7 +2085,7 @@ local function Data()
     net = Net(session), here = ZoneName(), Rate = Rate, minRate = MIN_RATE_ACTIVE,
     advice = GoldAdvice(), levelAdvice = not IsMaxed() and LevelAdvice() or nil }
 end
-WA.Session = { Command = SessionCommand, Data = Data, Rows = BuildCompactRows, FullRows = BuildRows }
+WA.Session = { Command = SessionCommand, Money = Money, Data = Data, Rows = BuildCompactRows, FullRows = BuildRows }
 WA.SessionState = function() return session, charDB end
 WA.Command("sbar", SessionCommand, L"/wa sbar goal | advice | zones | summary | history | reset | lock | unlock | scale | hide | show | detail (formerly /sbar)")
 SLASH_SESSIONBAR1 = "/sbar"

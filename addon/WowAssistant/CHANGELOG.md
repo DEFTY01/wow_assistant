@@ -1,3 +1,12 @@
+## 2.43.0
+
+- **Pages in tabs**: Plan, Combat, Gear, Pet, Professions, Talents and Farming are split into tabs; the key numbers stay on top.
+- **Gear**: the next upgrade of each slot as small cards.
+- **Talents**: Import / Export has its own tab.
+- **Session page** (was the "Session bar" entry): summary, advice, your zones and earlier sessions, with show/hide for the bar.
+- **Options**: group loot and the roll window are part of the Session bar section; long labels fit.
+- **Roll window**: finished rolls fold into one line after 30 s; click a line to open or fold it.
+
 ## 2.42.2
 
 - Fixed: the arrows and stars that showed as empty boxes in titles and column headers.

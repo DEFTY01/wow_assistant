@@ -32,6 +32,8 @@ It wears its own **Runestone** look: dark slate with a rune-blue edge.
 
 ## Features
 
+Every page is split into tabs, with its key numbers on top.
+
 ### A damage model for every class
 - All nine classes have their own damage model, built from your current stats, gear, **talents** and
   **spec**. It tells you which spec you are in and how it knows.

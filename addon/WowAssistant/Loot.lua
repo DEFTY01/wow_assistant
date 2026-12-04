@@ -983,33 +983,56 @@ end
 
 function LT.Who(name, class) return Colored(name, class or ClassOf(name)) or name or "?" end
 
--- the window's lines: each drop's item, then everyone's pick; passes are counted, not listed
-function LT.RollLines(max)
-  local lines, n = {}, 0
-  local function Drop(link, picks, state, winner)
-    n = n + 1
-    lines[#lines + 1] = ItemIcon(ItemId(link), 14) .. link .. (state and ("  |cff" .. Hex("muted") .. state .. "|r") or "")
-    local passed = 0
+local OPEN_AFTER = 30  -- s: a finished roll stays open this long, then folds into one line
+local userOpen = {}    -- drop key -> opened or folded by a click
+
+-- the drops in the window, the rolls still going first: { key, head (the folded line), title,
+-- lines (everyone's pick), open }
+function LT.RollDrops(max)
+  local drops = {}
+  local now = time()
+  local function Drop(key, link, picks, state, winner, how, fresh)
+    local lines, passed = {}, 0
     for _, p in ipairs(Picks(picks)) do
       if p.how == "pass" then passed = passed + 1 else lines[#lines + 1] = PickLine(p, winner) end
     end
     if passed > 0 then lines[#lines + 1] = "   |cff" .. Hex("muted") .. (L"%d passed"):format(passed) .. "|r" end
+    local item = ItemIcon(ItemId(link), 14) .. link
+    local open = userOpen[key]
+    if open == nil then open = fresh end
+    local title = item .. (state and ("  |cff" .. Hex("muted") .. state .. "|r") or "")
+    local head = title
+    if winner then head = item .. "  " .. (Colored(winner, ClassOf(winner)) or winner) .. (how and ("  |cff" .. Hex("muted") .. how .. "|r") or "") end
+    drops[#drops + 1] = { key = key, title = title, head = head, lines = lines, open = open }
   end
   for _, d in ipairs(LT.Live()) do
-    if n >= max then break end
-    Drop(d.link, d.picks, L"rolling")
+    if #drops >= max then break end
+    Drop("live" .. tostring(d.link), d.link, d.picks, L"rolling", nil, nil, true)
   end
   for _, e in ipairs(store and store.rolls or {}) do
-    if n >= max then break end
+    if #drops >= max then break end
     local picks = e.picks
     if not picks and e.winner then picks = { [e.winner] = { how = e.how, roll = e.roll, off = e.off, class = e.class } } end
-    Drop(e.link or LT.Link(e.id), picks, e.passed and L"everyone passed" or nil, e.winner)
+    Drop(tostring(e.id) .. ":" .. tostring(e.t), e.link or LT.Link(e.id), picks, e.passed and L"everyone passed" or nil, e.winner,
+      LT.HowText(e), now - (e.t or 0) < OPEN_AFTER)
+  end
+  return drops
+end
+function LT.RollToggle(key, open) userOpen[key] = open end
+
+-- every line of the window with all drops open
+function LT.RollLines(max)
+  local lines = {}
+  for _, d in ipairs(LT.RollDrops(max)) do
+    lines[#lines + 1] = d.title
+    for _, l in ipairs(d.lines) do lines[#lines + 1] = l end
   end
   return lines
 end
 
 local function RollWinOn() return db and db.rollwin ~= false end
 
+local DrawRollWindow
 local function RollWindow()
   if rollWin then return rollWin end
   local S = WA.Style
@@ -1037,33 +1060,53 @@ local function RollWindow()
   f.close:SetSize(18, 18)
   f.close:SetPoint("TOPRIGHT", -4, -4)
   f.close:SetScript("OnClick", function() open.test = nil f:Hide() end)
-  f.lines = {}
+  local wait = 0
+  f:SetScript("OnUpdate", function(self, elapsed)
+    wait = wait + (elapsed or 0)
+    if wait < 1 then return end
+    wait = 0
+    DrawRollWindow()
+  end)
   f:Hide()
   rollWin = f
   return f
 end
 
-local function DrawRollWindow()
+function DrawRollWindow()
   local f = RollWindow()
-  local lines = LT.RollLines(WIN_DROPS)
-  if #lines == 0 then lines = { "|cff" .. Hex("muted") .. L"No rolls yet." .. "|r" } end
-  local y = 26
-  for i, text in ipairs(lines) do
-    local fs = f.lines[i]
-    if not fs then
-      fs = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
-      fs:SetJustifyH("LEFT")
-      if fs.SetWordWrap then fs:SetWordWrap(false) end
-      f.lines[i] = fs
+  if type(f.rows) ~= "table" then f.rows = {} end
+  local y, n = 26, 0
+  local function Row(text, indent, onClick)
+    n = n + 1
+    local r = f.rows[n]
+    if not r then
+      r = CreateFrame("Button", nil, f)
+      r.text = r:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+      r.text:SetPoint("LEFT")
+      r.text:SetPoint("RIGHT")
+      r.text:SetJustifyH("LEFT")
+      if r.text.SetWordWrap then r.text:SetWordWrap(false) end
+      f.rows[n] = r
     end
-    fs:ClearAllPoints()
-    fs:SetPoint("TOPLEFT", 8, -y)
-    fs:SetWidth(WIN_W - 16)
-    fs:SetText(text)
-    fs:Show()
+    r:ClearAllPoints()
+    r:SetPoint("TOPLEFT", 8 + indent, -y)
+    r:SetSize(WIN_W - 16 - indent, 15)
+    r.text:SetText(text)
+    r:SetScript("OnClick", onClick)
+    r:Show()
     y = y + 15
   end
-  for i = #lines + 1, #f.lines do f.lines[i]:Hide() end
+  local drops = LT.RollDrops(WIN_DROPS)
+  local muted = "|cff" .. Hex("muted")
+  for _, d in ipairs(drops) do
+    Row((d.open and (muted .. "- |r") or (muted .. "+ |r")) .. (d.open and d.title or d.head), 0, function()
+      LT.RollToggle(d.key, not d.open)
+      DrawRollWindow()
+    end)
+    if d.open then for _, l in ipairs(d.lines) do Row(l, 8) end end
+  end
+  if #drops == 0 then Row(muted .. L"No rolls yet." .. "|r", 0) end
+  for i = n + 1, #f.rows do f.rows[i]:Hide() end
   f:SetSize(WIN_W, y + 6)
 end
 

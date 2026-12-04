@@ -12,7 +12,7 @@ local O = {}
 WA.Options = O
 
 local W, H = 720, 500
-local LABEL_W, GAP = 110, 24
+local LABEL_W, GAP = 140, 24
 local MIN_COL = 320 -- a column narrower than this cuts the button texts
 local MIN_BTN = 84  -- a row that wraps keeps its buttons at least this wide
 local frame
@@ -244,7 +244,6 @@ end
 -- The group loot feed (Loot.lua): who in the party looted what, as floating text.
 local function LootFeedDB() return WA.db.lootfeed or {} end
 local function GroupLoot(c)
-  Section(c, L"Group loot")
   CheckRow(c, L"Show who looted what as floating text",
     function() return not LootFeedDB().off end,
     function(on) Run("lootfeed " .. (on and "on" or "off")) end,
@@ -267,11 +266,6 @@ local function GroupLoot(c)
     function() return LootFeedDB().quality or 1 end,
     function(v) Run("lootfeed quality " .. tostring(v)) end,
     L"Items below this quality are not shown.", "/wa lootfeed quality 0-4")
-  ButtonRow(c, nil, {
-    { L"Test", function() Run("lootfeed test") end, L"Two example lines where the feed shows.", "/wa lootfeed test" },
-    { L"Move", function() Run("lootfeed move") end, L"Shows the feed's box to drag; click again to lock it.", "/wa lootfeed move" },
-    { L"Farming page", function() Run("loot") end, L"What you looted, where and from what.", "/wa loot" },
-  })
 end
 
 local function SessionBar(c)
@@ -308,12 +302,18 @@ local function SessionBar(c)
     function(on) Run("rollwin " .. (on and "on" or "off")) end,
     L"A small window with who needed, greeded and rolled what; it opens by itself on a group roll. /wa rollwin shows or hides it.",
     "/wa rollwin on | off")
-  ButtonRow(c, L"Test the roll window", { { L"Test", function() Run("rollwin test") end,
-    L"Shows the roll window with a made-up roll, so you can see it and drag it where you want it. Nothing is saved.", "/wa rollwin test" } })
-  DropRow(c, L"Group loot direction", 150, function() return { { "down", L"Top to bottom" }, { "up", L"Bottom to top" } } end,
+  GroupLoot(c)
+  DropRow(c, L"Loot direction", 150, function() return { { "down", L"Top to bottom" }, { "up", L"Bottom to top" } } end,
     function() return (WA.db.lootfeed and WA.db.lootfeed.dir) == "up" and "up" or "down" end,
     function(v) Run("lootfeed dir " .. v) end,
     L"Which way the group's loot comes in, in the floating text and in the session bar's loot view.", "/wa lootfeed dir up | down")
+  ButtonRow(c, nil, {
+    { L"Test rolls", function() Run("rollwin test") end,
+      L"Shows the roll window with a made-up roll, so you can see it and drag it where you want it. Nothing is saved.", "/wa rollwin test" },
+    { L"Test text", function() Run("lootfeed test") end, L"Two example lines where the feed shows.", "/wa lootfeed test" },
+    { L"Move text", function() Run("lootfeed move") end, L"Shows the feed's box to drag; click again to lock it.", "/wa lootfeed move" },
+    { L"Farming page", function() Run("loot") end, L"What you looted, where and from what.", "/wa loot" },
+  })
 
   -- scale: 0.5 to 2 in steps of 0.1
   Label(c, L"Scale")
@@ -372,10 +372,10 @@ local function SessionBar(c)
   c.y = c.y - 22
 
   ButtonRow(c, nil, {
-    { L"Summary", function() Run("sbar summary") end, L"This session so far, in chat.", "/wa sbar summary" },
-    { L"Advice", function() Run("sbar advice") end, L"Where your gold and XP could come from faster, in chat.", "/wa sbar advice" },
-    { L"Zones", function() Run("sbar zones") end, L"Your best zones for gold and XP per hour, in chat.", "/wa sbar zones" },
-    { L"History", function() Run("sbar history") end, L"Your last five sessions, in chat.", "/wa sbar history" },
+    { L"Summary", function() WA.UI.ShowTab("session", 1) end, L"This session so far, on the Session page.", "/wa sbar summary" },
+    { L"Advice", function() WA.UI.ShowTab("session", 2) end, L"Where your gold and XP could come from faster, on the Session page.", "/wa sbar advice" },
+    { L"Zones", function() WA.UI.ShowTab("session", 3) end, L"Your best zones for gold and XP per hour, on the Session page.", "/wa sbar zones" },
+    { L"History", function() WA.UI.ShowTab("session", 4) end, L"Your earlier sessions, on the Session page.", "/wa sbar history" },
   })
 
   -- a new session takes two clicks: the current one goes to the history
@@ -450,7 +450,6 @@ local function Build()
   left.y = left.y - 8
   Chronicle(left)
   left.y = left.y - 8
-  GroupLoot(left)
   local right = Column(child)
   SessionBar(right)
   right.y = right.y - 8
