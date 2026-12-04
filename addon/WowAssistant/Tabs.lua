@@ -146,6 +146,14 @@ local function KeyRow(page, blocks)
     local ctx = G.Context and G.Context()
     local rot = ctx and WA.Rotation and WA.Rotation.Build(ctx)
     if not rot then return nil end
+    if rot.heal then
+      local f, c = rot.fastest, rot.cheapest
+      return { cards = {
+        { label = "Healing power", value = ("%d"):format(rot.power or 0), sub = rot.spec or "" },
+        { label = "In a hurry", value = f and ("%d/s"):format(f.quick) or "–", sub = f and f.name or "" },
+        { label = "Per mana", value = c and ("%.1f"):format(c.hpm) or "–", sub = c and c.name or "" },
+      } }
+    end
     local best
     for _, r in ipairs(rot.rows or {}) do if r.diff and r.diff > 0 and (not best or r.diff > best.diff) then best = r end end
     return { cards = {

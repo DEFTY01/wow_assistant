@@ -4416,6 +4416,268 @@ local function CatDruid(ctx)
     rotDps = rotDps, other = 0, off = off, nowRates = nowR, builder = builder, list = "cat" }
 end
 
+---------------------------------------------------------------------------
+-- Healer specs. WoWSims Forever has no healing rotation lists, so no order is taken from anywhere:
+-- every heal you have is calculated at your level, with your healing power, crit and talents.
+
+-- { level, spell id, direct base, gain per level, last level, cast s, healing power share,
+--   mana, tick base, tick healing power share, ticks, duration s } (WoWSims Forever d5144855
+-- spell data, assets spells_auto_gen.go)
+R.HEALS = {
+  ["Lesser Heal"] = { { 1, 2050, 51, 0.3, 3, 1.5, 0.429, 30, 0, 0, 0, 0 },
+    { 4, 2052, 94, 0.7, 9, 2, 0.571, 45, 0, 0, 0, 0 },
+    { 10, 2053, 163, 1.2, 15, 2.5, 0.714, 75, 0, 0, 0, 0 } },
+  ["Heal"] = { { 16, 2054, 270, 2, 21, 3, 0.857, 155, 0, 0, 0, 0 },
+    { 22, 2055, 375, 2.9, 27, 3, 0.857, 205, 0, 0, 0, 0 },
+    { 28, 6063, 523, 4, 33, 3, 0.857, 255, 0, 0, 0, 0 },
+    { 34, 6064, 651, 4.5, 39, 3, 0.857, 305, 0, 0, 0, 0 } },
+  ["Greater Heal"] = { { 40, 2060, 844, 5.1, 45, 3, 0.857, 370, 0, 0, 0, 0 },
+    { 46, 10963, 1099, 5.8, 51, 3, 0.857, 455, 0, 0, 0, 0 },
+    { 52, 10964, 1403, 6.6, 57, 3, 0.857, 545, 0, 0, 0, 0 },
+    { 58, 10965, 1782, 7.5, 63, 3, 0.857, 655, 0, 0, 0, 0 },
+    { 60, 25314, 1960, 8.1, 65, 3, 0.857, 710, 0, 0, 0, 0 } },
+  ["Flash Heal"] = { { 20, 2061, 194, 1.9, 25, 1.5, 0.429, 125, 0, 0, 0, 0 },
+    { 26, 9472, 249, 2.2, 31, 1.5, 0.429, 155, 0, 0, 0, 0 },
+    { 32, 9473, 312, 2.5, 37, 1.5, 0.429, 185, 0, 0, 0, 0 },
+    { 38, 9474, 383, 2.8, 43, 1.5, 0.429, 215, 0, 0, 0, 0 },
+    { 44, 10915, 507, 3.3, 49, 1.5, 0.429, 265, 0, 0, 0, 0 },
+    { 50, 10916, 644, 3.7, 55, 1.5, 0.429, 315, 0, 0, 0, 0 },
+    { 56, 10917, 825, 4.2, 61, 1.5, 0.429, 380, 0, 0, 0, 0 } },
+  ["Renew"] = { { 8, 139, 0, 0, 13, 0, 0, 30, 9, 0.2, 5, 15 },
+    { 14, 6074, 0, 0, 19, 0, 0, 65, 15, 0.2, 5, 15 },
+    { 20, 6075, 0, 0, 25, 0, 0, 105, 25, 0.2, 5, 15 },
+    { 26, 6076, 0, 0, 31, 0, 0, 140, 32, 0.2, 5, 15 },
+    { 32, 6077, 0, 0, 37, 0, 0, 170, 41, 0.2, 5, 15 },
+    { 38, 6078, 0, 0, 43, 0, 0, 205, 54, 0.2, 5, 15 },
+    { 44, 10927, 0, 0, 49, 0, 0, 250, 74, 0.2, 5, 15 },
+    { 50, 10928, 0, 0, 55, 0, 0, 305, 102, 0.2, 5, 15 },
+    { 56, 10929, 0, 0, 61, 0, 0, 365, 134, 0.2, 5, 15 },
+    { 60, 25315, 0, 0, 65, 0, 0, 410, 166, 0.2, 5, 15 } },
+  ["Prayer of Healing"] = { { 30, 596, 178, 0.8, 39, 3, 0.286, 410, 0, 0, 0, 0 },
+    { 40, 996, 265, 1, 49, 3, 0.286, 560, 0, 0, 0, 0 },
+    { 50, 10960, 401, 1.3, 59, 3, 0.286, 770, 0, 0, 0, 0 },
+    { 60, 10961, 583, 1.5, 69, 3, 0.286, 1030, 0, 0, 0, 0 },
+    { 60, 25316, 649, 1.6, 69, 3, 0.286, 1070, 0, 0, 0, 0 } },
+  ["Holy Light"] = { { 1, 635, 43, 0.8, 5, 2.5, 0.714, 35, 0, 0, 0, 0 },
+    { 6, 639, 83, 1.1, 11, 2.5, 0.714, 60, 0, 0, 0, 0 },
+    { 14, 647, 155, 1.7, 19, 2.5, 0.714, 110, 0, 0, 0, 0 },
+    { 22, 1026, 287, 2.4, 27, 2.5, 0.714, 190, 0, 0, 0, 0 },
+    { 30, 1042, 452, 3.1, 35, 2.5, 0.714, 275, 0, 0, 0, 0 },
+    { 38, 3472, 646, 3.8, 43, 2.5, 0.714, 365, 0, 0, 0, 0 },
+    { 46, 10328, 899, 4.6, 51, 2.5, 0.714, 465, 0, 0, 0, 0 },
+    { 54, 10329, 1217, 5.2, 59, 2.5, 0.714, 580, 0, 0, 0, 0 },
+    { 60, 25292, 1580, 5.8, 65, 2.5, 0.714, 660, 0, 0, 0, 0 } },
+  ["Flash of Light"] = { { 20, 19750, 46, 1, 25, 1.5, 0.429, 35, 0, 0, 0, 0 },
+    { 26, 19939, 66, 1.3, 31, 1.5, 0.429, 50, 0, 0, 0, 0 },
+    { 34, 19940, 101, 1.6, 39, 1.5, 0.429, 70, 0, 0, 0, 0 },
+    { 42, 19941, 151, 1.9, 47, 1.5, 0.429, 90, 0, 0, 0, 0 },
+    { 50, 19942, 223, 2.2, 55, 1.5, 0.429, 115, 0, 0, 0, 0 },
+    { 58, 19943, 303, 2.6, 63, 1.5, 0.429, 140, 0, 0, 0, 0 } },
+  ["Healing Touch"] = { { 1, 5185, 44, 0.8, 5, 1.5, 0.429, 25, 0, 0, 0, 0 },
+    { 8, 5186, 100, 1.3, 13, 2, 0.571, 55, 0, 0, 0, 0 },
+    { 14, 5187, 201, 1.9, 19, 2.5, 0.714, 110, 0, 0, 0, 0 },
+    { 20, 5188, 362, 2.7, 25, 3, 0.857, 190, 0, 0, 0, 0 },
+    { 26, 5189, 546, 3.5, 31, 3.5, 1, 280, 0, 0, 0, 0 },
+    { 32, 6778, 707, 4, 37, 3.5, 1, 350, 0, 0, 0, 0 },
+    { 38, 8903, 898, 4.5, 43, 3.5, 1, 425, 0, 0, 0, 0 },
+    { 44, 9758, 1173, 5.2, 49, 3.5, 1, 520, 0, 0, 0, 0 },
+    { 50, 9888, 1516, 5.9, 55, 3.5, 1, 630, 0, 0, 0, 0 },
+    { 56, 9889, 1920, 6.6, 61, 3.5, 1, 755, 0, 0, 0, 0 },
+    { 60, 25297, 2332, 7.3, 65, 3.5, 1, 840, 0, 0, 0, 0 } },
+  ["Regrowth"] = { { 12, 8936, 87, 1.8, 17, 2, 0.286, 70, 13, 0.071, 7, 21 },
+    { 18, 8938, 164, 2.5, 23, 2, 0.286, 125, 22, 0.071, 7, 21 },
+    { 24, 8939, 235, 3.1, 29, 2, 0.286, 170, 32, 0.071, 7, 21 },
+    { 30, 8940, 311, 3.6, 35, 2, 0.286, 210, 42, 0.071, 7, 21 },
+    { 36, 8941, 394, 4.1, 41, 2, 0.286, 250, 52, 0.071, 7, 21 },
+    { 42, 9750, 504, 4.7, 47, 2, 0.286, 305, 68, 0.071, 7, 21 },
+    { 48, 9856, 645, 5.3, 53, 2, 0.286, 370, 88, 0.071, 7, 21 },
+    { 54, 9857, 817, 6, 59, 2, 0.286, 445, 113, 0.071, 7, 21 },
+    { 60, 9858, 1021, 6.8, 65, 2, 0.286, 525, 142, 0.071, 7, 21 } },
+  ["Rejuvenation"] = { { 4, 774, 0, 0, 9, 0, 0, 25, 8, 0.2, 4, 12 },
+    { 10, 1058, 0, 0, 15, 0, 0, 40, 12, 0.2, 4, 12 },
+    { 16, 1430, 0, 0, 21, 0, 0, 75, 23, 0.2, 4, 12 },
+    { 22, 2090, 0, 0, 27, 0, 0, 105, 32, 0.2, 4, 12 },
+    { 28, 2091, 0, 0, 33, 0, 0, 135, 42, 0.2, 4, 12 },
+    { 34, 3627, 0, 0, 39, 0, 0, 160, 51, 0.2, 4, 12 },
+    { 40, 8910, 0, 0, 45, 0, 0, 195, 71, 0.2, 4, 12 },
+    { 46, 9839, 0, 0, 51, 0, 0, 235, 94, 0.2, 4, 12 },
+    { 52, 9840, 0, 0, 57, 0, 0, 280, 124, 0.2, 4, 12 },
+    { 58, 9841, 0, 0, 63, 0, 0, 335, 161, 0.2, 4, 12 },
+    { 60, 25299, 0, 0, 65, 0, 0, 360, 194, 0.2, 4, 12 } },
+  ["Healing Wave"] = { { 1, 331, 39, 0.7, 5, 1.5, 0.429, 25, 0, 0, 0, 0 },
+    { 6, 332, 71, 1, 11, 2, 0.571, 45, 0, 0, 0, 0 },
+    { 12, 547, 131, 1.5, 17, 2.5, 0.714, 80, 0, 0, 0, 0 },
+    { 18, 913, 256, 2.3, 23, 3, 0.857, 155, 0, 0, 0, 0 },
+    { 24, 939, 342, 2.7, 29, 3, 0.857, 200, 0, 0, 0, 0 },
+    { 32, 959, 484, 3.3, 37, 3, 0.857, 265, 0, 0, 0, 0 },
+    { 40, 8005, 685, 3.9, 45, 3, 0.857, 340, 0, 0, 0, 0 },
+    { 48, 10395, 972, 4.7, 53, 3, 0.857, 440, 0, 0, 0, 0 },
+    { 56, 10396, 1344, 5.5, 61, 3, 0.857, 560, 0, 0, 0, 0 },
+    { 60, 25357, 1615, 5.5, 65, 3, 0.857, 620, 0, 0, 0, 0 } },
+  ["Lesser Healing Wave"] = { { 20, 8004, 153, 1.7, 25, 1.5, 0.429, 105, 0, 0, 0, 0 },
+    { 28, 8008, 224, 2.1, 33, 1.5, 0.429, 145, 0, 0, 0, 0 },
+    { 36, 8010, 304, 2.5, 41, 1.5, 0.429, 185, 0, 0, 0, 0 },
+    { 44, 10466, 426, 3, 49, 1.5, 0.429, 235, 0, 0, 0, 0 },
+    { 52, 10467, 608, 3.6, 57, 1.5, 0.429, 305, 0, 0, 0, 0 },
+    { 60, 10468, 820, 4.2, 65, 1.5, 0.429, 380, 0, 0, 0, 0 } },
+  ["Chain Heal"] = { { 40, 1064, 251, 2.5, 45, 2.5, 0.714, 260, 0, 0, 0, 0 },
+    { 46, 10622, 335, 2.8, 51, 2.5, 0.714, 315, 0, 0, 0, 0 },
+    { 54, 10623, 490, 3.3, 59, 2.5, 0.714, 405, 0, 0, 0, 0 } },
+}
+-- ranks only a book teaches: counted when the spellbook has them
+R.HEAL_BOOK = { [25314] = true, [25315] = true, [25316] = true, [25292] = true, [25297] = true, [25299] = true, [25357] = true }
+R.HEAL_GCD = 1.5
+
+-- the lines of each class; "ladder": the later spell replaces the earlier one
+local HEAL_LINES = {
+  PRIEST = { { "Lesser Heal", "Heal", "Greater Heal" }, { "Flash Heal" }, { "Renew" }, { "Prayer of Healing" } },
+  PALADIN = { { "Holy Light" }, { "Flash of Light" } },
+  DRUID = { { "Healing Touch" }, { "Regrowth" }, { "Rejuvenation" } },
+  SHAMAN = { { "Healing Wave" }, { "Lesser Healing Wave" }, { "Chain Heal" } },
+}
+local HEAL_GROUP = { ["Prayer of Healing"] = { n = 5, mult = 5, said = "on 5 targets" },
+  ["Chain Heal"] = { n = 3, mult = 1.75, said = "on 3 targets (each jump heals half)" } }
+local HEAL_EXTRA = {
+  PRIEST = { { "Penance", "your instant volley: use it when it is ready" }, { "Prayer of Mending", "keep it on the one taking hits" },
+    { "Divine Aegis", "your critical heals leave a shield" } },
+  PALADIN = { { "Holy Shock", "your instant heal for emergencies and while moving" }, { "Light's Vigil", "put it on the one taking hits" },
+    { "Divine Favor", "use it before a big heal that must land hard" } },
+  DRUID = { { "Swiftmend", "instant heal from a Rejuvenation or Regrowth that is running" }, { "Wild Growth", "when the group is hurt at once" },
+    { "Bloom", "let Rejuvenation and Regrowth run out: the end heals too" } },
+  SHAMAN = { { "Riptide", "keep it on the one taking hits; Chain Heal on them heals more" },
+    { "Nature's Swiftness", "an instant Healing Wave in an emergency" }, { "Mana Tide Totem", "when the group runs out of mana" } },
+}
+
+local function HealerRotation(ctx)
+  local input = ctx.input or {}
+  local class = ctx.class
+  local level = ctx.level or input.level or 0
+  local power = input.healing or 0
+  local crit = math.max(0, math.min(input.spellCrit or 0, 100)) / 100
+  local specName = ctx.spec and ctx.spec.name or input.spec and input.spec.name or "Healer"
+  local function T(name) return Talent(ctx, name) end
+  local function V(name) local t = T(name) return t and t.vals[1] or 0 end
+  local critBonus = 0.5 * (1 + V("Holy Power") / 100)
+
+  local spells = {}
+  local function Add(name)
+    local best
+    for _, r in ipairs(R.HEALS[name]) do
+      if level >= r[1] and (not R.HEAL_BOOK[r[2]] or (input.knownIds and input.knownIds[r[2]])) then best = r end
+    end
+    if not best then return nil end
+    local r = best
+    local mult, hotMult, cost, cast, c, ticks, dur = 1, 1, r[8], r[6], crit, r[11], r[12]
+    local used = {}
+    local function Use(t) used[#used + 1] = t end
+    local function Pct(tname, apply)
+      local v = V(tname)
+      if v > 0 then apply(v) Use(tname) end
+    end
+    local function More(v) mult, hotMult = mult * (1 + v / 100), hotMult * (1 + v / 100) end
+    local function Cheaper(v) cost = cost * (1 - v / 100) end
+    if class == "PRIEST" then
+      Pct("Spiritual Healing", More)
+      if name == "Renew" then Pct("Improved Renew", More) Pct("Twin Disciplines", More) Pct("Mental Agility", Cheaper) end
+      if name == "Lesser Heal" or name == "Heal" or name == "Greater Heal" then Pct("Improved Healing", Cheaper) end
+      if name == "Heal" or name == "Greater Heal" then Pct("Divine Fury", function(v) cast = cast - v end) end
+    elseif class == "PALADIN" then
+      Pct("Healing Light", More)
+    elseif class == "DRUID" then
+      Pct("Gift of Nature", More)
+      if name == "Rejuvenation" then Pct("Improved Rejuvenation", More) end
+      Pct("Genesis", function(v) if ticks > 0 then hotMult = hotMult * (1 + v / 100) end end)
+      if name == "Regrowth" then Pct("Improved Regrowth", function(v) c = math.min(1, c + v / 100) end) end
+      if name == "Healing Touch" then Pct("Naturalist", function(v) cast = cast - v end) Pct("Tranquil Spirit", function() Cheaper(T("Tranquil Spirit").vals[1]) end) end
+      if (name == "Rejuvenation" or name == "Regrowth") and T("Nature's Splendor") then
+        local more = name == "Rejuvenation" and 1 or 2
+        dur, ticks = dur + more * dur / ticks, ticks + more
+        Use("Nature's Splendor")
+      end
+    elseif class == "SHAMAN" then
+      Pct("Purification", More)
+      Pct("Tidal Focus", Cheaper)
+      Pct("Tidal Mastery", function(v) c = math.min(1, c + v / 100) end)
+      if name == "Healing Wave" then
+        Pct("Healing Way", More)
+        Pct("Improved Healing Wave", function(v) cast = cast - v end)
+      end
+    end
+    local lv = math.max(0, math.min(level, r[5]) - r[1])
+    local direct = 0
+    if r[3] > 0 then direct = (r[3] + r[4] * lv + r[7] * power) * mult * (1 + c * critBonus) end
+    local hot = 0
+    if r[9] > 0 then hot = (r[9] + r[10] * power) * ticks * hotMult end
+    local group = HEAL_GROUP[name]
+    local total = (direct + hot) * (group and group.mult or 1)
+    local spent = cost
+    if V("Illumination") > 0 and direct > 0 then
+      spent = cost - r[8] * crit * 0.5
+      Use("Illumination")
+    end
+    local x = { name = name, rank = r, heal = total, cost = cost, cast = cast, dur = dur, hot = r[9] > 0 and direct == 0,
+      over = r[9] > 0, group = group, hps = total / math.max(cast, R.HEAL_GCD), hpm = spent > 0 and total / spent or 0,
+      quick = direct * (group and group.mult or 1) / math.max(cast, R.HEAL_GCD) }
+    x.from = ("%s%d (from level %d): %s%s; %d healing power, %d%% crit%s"):format(WH, r[2], r[1],
+      r[3] > 0 and ("%d + %d%% of healing power"):format(Round(r[3] + r[4] * lv), Round(r[7] * 100)) or "",
+      r[9] > 0 and ("%s%d ticks of %d + %d%% of healing power"):format(r[3] > 0 and ", then " or "", ticks, r[9], Round(r[10] * 100)) or "",
+      Round(power), Round(c * 100), #used > 0 and ("; with " .. table.concat(used, ", ")) or "")
+    return x
+  end
+
+  for _, ladder in ipairs(HEAL_LINES[class]) do
+    local got
+    for _, name in ipairs(ladder) do got = Add(name) or got end
+    if got then spells[#spells + 1] = got end
+  end
+  if #spells == 0 then return nil, L"you have no healing spell at this level yet" end
+
+  local rows, byHps, byHpm, hot, group = {}, nil, nil, nil, nil
+  for _, x in ipairs(spells) do
+    rows[#rows + 1] = { name = x.name, level = x.rank[1], amount = Round(x.heal), hps = x.hps, hpm = x.hpm, cost = Round(x.cost),
+      note = (x.group and x.group.said) or (x.over and ("over " .. x.dur .. " s")) or "", from = x.from }
+    if x.group then
+      group = x
+    else
+      if not x.hot and (not byHps or x.quick > byHps.quick) then byHps = x end
+      if not byHpm or x.hpm > byHpm.hpm then byHpm = x end
+      if x.hot then hot = x end
+    end
+  end
+
+  local priority, seen = {}, {}
+  local function P(x, when)
+    if x and not seen[x.name] then
+      seen[x.name] = true
+      priority[#priority + 1] = { name = x.name, when = when }
+    end
+  end
+  P(hot, "on the one taking steady damage, before they are low")
+  P(byHps, "when someone needs health now: the most right away per second of casting")
+  P(byHpm, "when there is time: the most healing for your mana")
+  P(group, "when several are hurt at once")
+  for _, x in ipairs(spells) do P(x, "when the others do not fit") end
+
+  local tips = {}
+  if byHps then tips[#tips + 1] = { title = "In a hurry: " .. byHps.name, text = ("%d healing right away per second of casting, %d in all each cast."):format(Round(byHps.quick), Round(byHps.heal)) } end
+  if byHpm then tips[#tips + 1] = { title = "To save mana: " .. byHpm.name, text = ("%.1f healing for each point of mana."):format(byHpm.hpm) } end
+  for _, e in ipairs(HEAL_EXTRA[class]) do
+    if T(e[1]) then tips[#tips + 1] = { title = e[1], text = "You have it: " .. e[2] .. " (not in the numbers)." } end
+  end
+  tips[#tips + 1] = { title = "Do not overheal", text = "The numbers count every point as needed. A smaller heal that fits the missing health costs less mana." }
+
+  local notes = {
+    "How: each heal alone, the highest rank you can learn at your level (book ranks when your spellbook has them), with your healing power, crit and the talents named in each line.",
+    "A calculation, not a fixed rotation: healing follows who is hurt. Your fights are not compared here.",
+    "A heal over time counts all of its ticks against one global cooldown. Not counted: overhealing, mana regeneration, set bonuses, trinkets, the talent spells in the tips.",
+  }
+  local summary = ("In a hurry %s (%d per second), to save mana %s (%.1f per mana)."):format(
+    byHps and byHps.name or "-", byHps and Round(byHps.quick) or 0, byHpm and byHpm.name or "-", byHpm and byHpm.hpm or 0)
+
+  return { spec = specName, heal = true, power = power, fastest = byHps, cheapest = byHpm, priority = priority, tips = tips, rows = rows,
+    cooldowns = {}, notes = notes, summary = summary }
+end
+
 -- The rotations' spells by name: { a spell id (the first rank), its icon } from Wowhead Forever
 -- (nether.wowhead.com/forever/tooltip/spell/<id>, read 2026-11-29: the name and the icon). The
 -- icon draws the chain on the Combat page, the id gives the game's own tooltip.
@@ -4517,6 +4779,20 @@ R.SPELL = {
   ["Claw"] = { 1082, "ability_druid_rake" },
   ["Ferocious Bite"] = { 22568, "ability_druid_ferociousbite" },
   ["Shifting Power"] = { 1322605, "spell_druid_displacement" },
+  ["Lesser Heal"] = { 2050, "spell_holy_lesserheal" },
+  ["Heal"] = { 2054, "spell_holy_heal" },
+  ["Greater Heal"] = { 2060, "spell_holy_greaterheal" },
+  ["Flash Heal"] = { 2061, "spell_holy_flashheal" },
+  ["Renew"] = { 139, "spell_holy_renew" },
+  ["Prayer of Healing"] = { 596, "spell_holy_prayerofhealing02" },
+  ["Holy Light"] = { 635, "spell_holy_holybolt" },
+  ["Flash of Light"] = { 19750, "spell_holy_flashheal" },
+  ["Healing Touch"] = { 5185, "spell_nature_healingtouch" },
+  ["Regrowth"] = { 8936, "spell_nature_resistnature" },
+  ["Rejuvenation"] = { 774, "spell_nature_rejuvenation" },
+  ["Healing Wave"] = { 331, "spell_nature_magicimmunity" },
+  ["Lesser Healing Wave"] = { 8004, "spell_nature_healingwavelesser" },
+  ["Chain Heal"] = { 1064, "spell_nature_healingwavegreater" },
 }
 
 -- A priority entry's spells: "Presence of Mind, Arcane Power" is two, each with its id and icon.
@@ -4559,10 +4835,11 @@ R.SPECS = { ROGUE = { [1] = function(ctx) return RogueRotation(ctx, 1) end, [2] 
     [3] = function(ctx) return HunterRotation(ctx, 3) end },
   WARLOCK = { [1] = function(ctx) return WarlockRotation(ctx, 1) end, [2] = function(ctx) return WarlockRotation(ctx, 2) end,
     [3] = function(ctx) return WarlockRotation(ctx, 3) end },
-  SHAMAN = { [1] = function(ctx) return ShamanRotation(ctx, 1) end, [2] = function(ctx) return ShamanRotation(ctx, 2) end },
-  PALADIN = { [2] = function(ctx) return PaladinRotation(ctx, 2) end, [3] = function(ctx) return PaladinRotation(ctx, 3) end },
-  PRIEST = { [3] = ShadowPriest },
-  DRUID = { [1] = BalanceDruid, [2] = CatDruid } }
+  SHAMAN = { [1] = function(ctx) return ShamanRotation(ctx, 1) end, [2] = function(ctx) return ShamanRotation(ctx, 2) end,
+    [3] = HealerRotation },
+  PALADIN = { [1] = HealerRotation, [2] = function(ctx) return PaladinRotation(ctx, 2) end, [3] = function(ctx) return PaladinRotation(ctx, 3) end },
+  PRIEST = { [1] = HealerRotation, [2] = HealerRotation, [3] = ShadowPriest },
+  DRUID = { [1] = BalanceDruid, [2] = CatDruid, [3] = HealerRotation } }
 
 -- The rotation for the context's class and spec; nil and why when there is none (yet).
 function R.Build(ctx)

@@ -1850,7 +1850,32 @@ local function RotTips(rot)
   return list
 end
 
+-- a healer's section: the order, then every heal with its numbers (no DPS)
+local function HealSection(rot)
+  local blocks = { { p = rot.summary }, RotChain(rot) }
+  local tips = RotTips(rot)
+  if #tips > 0 then
+    blocks[#blocks + 1] = { h = L"Pro tips and tricks" }
+    blocks[#blocks + 1] = { tips = tips }
+  end
+  local prio = {}
+  for i, x in ipairs(rot.priority) do prio[#prio + 1] = { Cell(i .. ".", i), Cell(SpellIcons(x) .. x.name, x.name), x.when } end
+  blocks[#blocks + 1] = { h = "Which heal when" }
+  blocks[#blocks + 1] = { table = { id = "combat.rot.prio", cols = { { "#", 30, "RIGHT" }, { L"Ability", 130 }, { L"When", 0, flex = true } }, rows = prio } }
+  local rows = {}
+  for _, x in ipairs(rot.rows) do
+    rows[#rows + 1] = { cells = { Cell(SpellIcons(x) .. x.name, x.name), Cell(x.amount, x.amount), Cell(F1(x.hps), x.hps), Cell(F1(x.hpm), x.hpm),
+      Cell(x.cost, x.cost), x.note, x.from }, tip = x.name .. "\n" .. x.from }
+  end
+  blocks[#blocks + 1] = { h = "Your heals at your level" }
+  blocks[#blocks + 1] = { table = { id = "combat.heal", cols = { { L"Ability", 130 }, { "Heals", 60, "RIGHT" }, { "Per second", 76, "RIGHT" },
+    { "Per mana", 68, "RIGHT" }, { "Mana", 48, "RIGHT" }, { "", 90 }, { L"Source", 0, flex = true } }, rows = rows } }
+  for _, n in ipairs(rot.notes) do blocks[#blocks + 1] = { p = n, muted = true } end
+  return Section("combat.rot", L"Suggested rotation · " .. rot.spec, blocks, true, #rot.rows)
+end
+
 local function RotationSection(rot, report)
+  if rot.heal then return HealSection(rot) end
   local blocks = {}
   local head = (L"Expected %s DPS with this order"):format(Color(HEX.gold, F1(rot.dps)))
   if rot.now then

@@ -926,6 +926,13 @@ function G.ModelInput()
     input.spellHit = Read("shit", GetSpellHitModifier) or 0
     input.tab = (G.MainTalentTab())
   end
+  -- healing power and the crit of the healing school (Rotation.lua, the healer specs)
+  local healSchool = ({ PRIEST = 2, PALADIN = 2, DRUID = 4, SHAMAN = 4 })[input.class]
+  if healSchool then
+    input.healing = Read("healing", GetSpellBonusHealing) or 0
+    input.spellCrit = input.spellCrit or Read("hcrit", GetSpellCritChance, healSchool) or 0
+    input.knownIds = input.knownIds or KnownSpellIds()
+  end
   -- every class gets the spec (WA-030); the models that branch on it read input.tab
   input.spec = G.Spec()
   input.tab = input.spec.tab
