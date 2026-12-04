@@ -31,13 +31,18 @@ local function F1(n) return ("%.1f"):format(n) end
 local Round = M.Round
 
 -- { level learned, value } per rank; the value at a level is the highest rank learned by then.
+-- WoWSims Forever d5144855 spell data: Arcane Shot's base damage (+ 15% of ranged attack power),
+-- Multi-Shot's one rank and Aimed Shot add their base + 9 to a normalized weapon shot, Raptor
+-- Strike's weapon bonus, Serpent Sting's 5 ticks (+ 5% of ranged attack power each)
 local RANKS = {
-  arcane = { { 6, 13 }, { 12, 21 }, { 20, 33 }, { 28, 59 }, { 36, 83 }, { 44, 115 }, { 52, 145 }, { 60, 183 } },
-  multi = { { 18, 0 }, { 30, 40 }, { 42, 80 }, { 54, 120 }, { 60, 150 } },
-  aimed = { { 20, 70 }, { 28, 125 }, { 36, 200 }, { 44, 330 }, { 52, 460 }, { 60, 600 } },
-  raptor = { { 1, 5 }, { 8, 11 }, { 16, 21 }, { 24, 34 }, { 32, 50 }, { 40, 80 }, { 48, 110 }, { 56, 140 } },
-  serpent = { { 4, 20 }, { 10, 40 }, { 18, 80 }, { 26, 140 }, { 34, 210 }, { 42, 290 }, { 50, 385 }, { 58, 490 } },
+  arcane = { { 6, 25 }, { 12, 35 }, { 20, 50 }, { 28, 85 }, { 36, 120 }, { 44, 175 }, { 52, 220 }, { 60, 280 } },
+  multi = { { 18, 9 } },
+  aimed = { { 20, 49 }, { 28, 79 }, { 36, 124 }, { 44, 194 }, { 52, 269 }, { 60, 359 } },
+  raptor = { { 1, 5 }, { 8, 11 }, { 16, 21 }, { 24, 30 }, { 32, 35 }, { 40, 40 }, { 48, 55 }, { 56, 70 } },
+  serpent = { { 4, 15 }, { 10, 35 }, { 18, 70 }, { 26, 130 }, { 34, 200 }, { 42, 290 }, { 50, 375 }, { 58, 500 } },
 }
+local SERPENT_BOOK = { id = 25295, level = 60, total = 675 }
+local ARCANE_AP, SERPENT_AP, NORMALIZED = 0.15, 0.25, 2.8
 local function Rank(name, level)
   local v
   for _, r in ipairs(RANKS[name]) do if r[1] <= level then v = r[2] end end
@@ -62,6 +67,12 @@ function H.Shot(sh, w)
   return (w.min + w.max) / 2 + ammo * w.speed + (sh.rap / 14) * w.speed
 end
 
+-- the same shot with the normalized speed, which Multi-Shot and Aimed Shot use
+function H.Normalized(sh, w)
+  if not w then return 0 end
+  return H.Shot(sh, w) + (sh.rap / 14) * (NORMALIZED - w.speed)
+end
+
 -- Sustained DPS of one target, leveling style.
 function H.Dps(sh, p)
   local total = p.petDps + p.stingDps + p.otherDps
@@ -75,9 +86,10 @@ function H.Dps(sh, p)
   if sh.ranged then
     local shot = H.Shot(sh, sh.ranged)
     total = total + p.rangedUptime * (sh.haste / sh.ranged.speed) * shot * rf * rw
-    total = total + p.multiPerSec * (shot + p.multiBonus) * rf * rw * (p.barrageMult or 1)
-    total = total + p.aimedPerSec * (shot + p.aimedBonus) * rf * rw * (p.barrageMult or 1)
-    total = total + p.arcanePerSec * p.arcaneDamage * rf * m
+    local norm = H.Normalized(sh, sh.ranged)
+    total = total + p.multiPerSec * (norm + p.multiBonus) * rf * rw * (p.barrageMult or 1)
+    total = total + p.aimedPerSec * (norm + p.aimedBonus) * rf * rw * (p.barrageMult or 1)
+    total = total + p.arcanePerSec * (p.arcaneDamage + ARCANE_AP * (sh.rap or 0)) * rf * m
   end
   if sh.mh then
     local mcrit = math.min(sh.mcrit, 100) / 100
@@ -152,7 +164,8 @@ function H.Context(input)
     aimedPerSec = known["Aimed Shot"] and 1 / 20 or 0, aimedBonus = Rank("aimed", level) or 0,
     raptorBonus = Rank("raptor", level) or 0,
     petDps = early and 0 or 0.7 * level * (1 + ((tal.unleashedFury or 0) + (tal.focusedFire or 0)) / 100),
-    stingDps = level >= 4 and (Rank("serpent", level) or 0) / 15 * 0.5 * (1 + (tal.impStings or 0) / 100) or 0,
+    stingDps = level >= 4 and (((level >= SERPENT_BOOK.level and input.knownIds and input.knownIds[SERPENT_BOOK.id]) and SERPENT_BOOK.total
+      or Rank("serpent", level) or 0) + SERPENT_AP * (sheet.rap or 0)) / 15 * 0.5 * (1 + (tal.impStings or 0) / 100) or 0,
     allMult = 1 + (early and (tal.loneWolf or 0) or (tal.focusedFire or 0)) / 100,
     rangedMult = 1 + (tal.rangedSpec or 0) / 100, barrageMult = 1 + (tal.barrage or 0) / 100,
     savageStrikes = tal.savageStrikes or 0, predatorCrit = tal.predatorCrit or 0, predatorOh = tal.predatorOh or 0,
@@ -195,9 +208,10 @@ function H.Context(input)
     local arc = rate("Arcane Shot", "arcanePerSec")
     -- the logged damage has the damage talents in it
     if arc and landed(arc) > 0 then
-      params.arcaneDamage = mix(params.arcaneDamage, arc.dmg / (arc.hit + params.critMult * arc.crit) / params.allMult, landed(arc), 10)
+      params.arcaneDamage = mix(params.arcaneDamage, math.max(0, arc.dmg / (arc.hit + params.critMult * arc.crit) / params.allMult
+        - ARCANE_AP * (sheet.rap or 0)), landed(arc), 10)
     end
-    local shot = H.Shot(sheet, ranged)
+    local shot = H.Normalized(sheet, ranged)
     local shotMult = params.allMult * params.rangedMult * params.barrageMult
     local multi = rate("Multi-Shot", "multiPerSec")
     if multi and ranged and landed(multi) > 0 then

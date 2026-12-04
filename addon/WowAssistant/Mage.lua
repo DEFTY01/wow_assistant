@@ -3,14 +3,10 @@
 -- Model.lua and Warlock.lua: the same context shape (score, describe, buffGain, weaponWarning, ...)
 -- so the plan, the gear report and the pages work for mages unchanged.
 --
--- Forever rules the model follows (Wowhead Forever and WoWSims Forever d5144855, 2026-11-26):
---   * Frostbolt and Fireball by rank: the level, the cast time and the damage from each rank's
---     Wowhead Forever tooltip (spell=116 ... 25304, 133 ... 25306). Frostbolt goes from 1.5 s to
---     3 s, Fireball from 1.5 s to 3.5 s.
---   * spell power coefficient: Frostbolt 0.407 at 1.5 s and 0.814 at 3 s (Wowhead Forever
---     spell=116, 8406, 25304), that is cast time / 3.5 x 0.95 (the slow); Fire Blast and Scorch
---     0.429, an Arcane Missiles missile 0.286 (spell=10199, 10207, 25346). Wowhead shows none for
---     Fireball: the model uses the same rule, cast time / 3.5, and says so.
+-- Forever rules the model follows (WoWSims Forever d5144855 spell data):
+--   * Frostbolt and Fireball by rank, at your level: Rotation.lua R.FROSTBOLT and R.FIREBALL (base,
+--     gain per level, last level, cast time, spell power share), the same numbers as the rotation
+--   * the book ranks (Frostbolt 25304, Fireball 25306) only when the spellbook has them
 --   * a mana potion or a mana gem gives mana, and mana over the maximum is lost (sim/core/mana.go
 --     AddMana: new mana = min(old + gained, maximum); the energize event states the lost part)
 --   * a wand's damage does not grow with spell power
@@ -31,13 +27,6 @@ WA.Mage = MG
 local function F1(n) return ("%.1f"):format(n) end
 local Round = M.Round
 
--- { level, min, max, cast seconds } per rank (Wowhead Forever tooltips)
-MG.RANKS = {
-  Frostbolt = { { 4, 18.8, 20.8, 1.5 }, { 8, 28.4, 32.0, 1.8 }, { 14, 45.4, 50.6, 2.2 }, { 20, 69.6, 76.8, 2.6 }, { 26, 104.5, 113.9, 3 },
-    { 32, 134.9, 146.7, 3 }, { 38, 181.4, 196.6, 3 }, { 44, 243.6, 262.8, 3 }, { 50, 305.8, 331.0, 3 }, { 56, 382.9, 412.3, 3 }, { 60, 470.0, 505.6, 3 } },
-  Fireball = { { 1, 15, 23, 1.5 }, { 6, 27, 39, 2 }, { 12, 45, 61, 2.5 }, { 18, 68, 93, 3 }, { 24, 108, 143, 3.5 }, { 30, 138, 182, 3.5 },
-    { 36, 171, 222, 3.5 }, { 42, 213, 275, 3.5 }, { 48, 272, 348, 3.5 }, { 54, 339, 431, 3.5 }, { 60, 409, 517, 3.5 } },
-}
 MG.SCHOOL = { Frostbolt = "frost", Fireball = "fire" }
 MG.NUKES = { Frostbolt = true, Fireball = true, ["Fire Blast"] = true, Scorch = true, Pyroblast = true, ["Arcane Missiles"] = true,
   ["Arcane Blast"] = true, ["Ice Lance"] = true, ["Frostfire Bolt"] = true }
@@ -66,19 +55,25 @@ MG.Kind = Kind
 local function WandDps(w) return w and w.speed and w.speed > 0 and (w.min + w.max) / 2 / w.speed or 0 end
 MG.WandDps = WandDps
 
--- the highest rank at this level: { level, min, max, cast }, or nil before the first
-function MG.Rank(spell, level)
-  local best
-  for _, r in ipairs(MG.RANKS[spell] or {}) do if r[1] <= (level or 1) then best = r end end
-  return best
+-- The highest rank you have at this level: { level, min, max, cast, spell power share }, min and
+-- max both the average damage at your level; nil before the first.
+function MG.Rank(spell, level, known)
+  local R = WA.Rotation
+  local list = R and (spell == "Frostbolt" and R.FROSTBOLT or spell == "Fireball" and R.FIREBALL)
+  if not list then return nil end
+  level = level or 1
+  local book = spell == "Frostbolt" and R.FROSTBOLT_BOOK or R.FIREBALL_BOOK
+  local r
+  for _, x in ipairs(list) do if x[1] <= level then r = x end end
+  if level >= book[1] and known and known[book[2]] then r = book end
+  if not r then return nil end
+  local dmg = r[3] + r[4] * math.max(0, math.min(level, r[5]) - r[1])
+  return { r[1], dmg, dmg, r[6], r[7] }
 end
 
--- spell power coefficient of a rank (cast time / 3.5; Frostbolt x 0.95 for its slow)
+-- spell power coefficient of a rank (its own, from the spell data)
 function MG.Coef(spell, rank)
-  if not rank then return 0 end
-  local c = math.min(rank[4], 3.5) / 3.5
-  if spell == "Frostbolt" then c = c * 0.95 end
-  return c
+  return rank and rank[5] or 0
 end
 
 ---------------------------------------------------------------------------
@@ -127,8 +122,8 @@ function MG.Context(input)
   local nuke
   if counts.Frostbolt + counts.Fireball > 0 then nuke = counts.Fireball > counts.Frostbolt and "Fireball" or "Frostbolt"
   else nuke = (input.tab == 2 or level < 4) and "Fireball" or "Frostbolt" end
-  local rank = MG.Rank(nuke, level) or MG.Rank("Fireball", level)
-  if not MG.Rank(nuke, level) then nuke = "Fireball" end
+  local rank = MG.Rank(nuke, level, input.knownIds)
+  if not rank then nuke, rank = "Fireball", MG.Rank("Fireball", level, input.knownIds) end
   local coef = MG.Coef(nuke, rank)
   local school = MG.SCHOOL[nuke]
   local sp = school == "fire" and (input.spFire or input.sp or 0) or (input.spFrost or input.sp or 0)
@@ -138,10 +133,8 @@ function MG.Context(input)
   local schoolCrit = school == "fire" and input.spellCritFire or input.spellCritFrost
   local sheet = { sp = sp, spellCrit = schoolCrit or input.spellCrit or 0, spellHit = input.spellHit or 0, wand = wand,
     ap = input.ap or 0, crit = input.crit or 0, hit = input.hit or 0, mh = eq("MAIN_HAND").weapon }
-  notes[#notes + 1] = (L"Main spell: %s (level %d rank, %s s, %d–%d damage; Wowhead Forever), with %d%% of spell power%s. 1%% spell crit ≈ %s intellect. The wand is %s DPS, which does not grow with spell power.")
-    :format(nuke, rank[1], F1(rank[4]), Round(rank[2]), Round(rank[3]), Round(coef * 100),
-      nuke == "Fireball" and (L" (Wowhead shows no coefficient for Fireball: following Frostbolt, cast time / 3.5)") or "",
-      F1(intPerCrit), F1(WandDps(wand)))
+  notes[#notes + 1] = ("Main spell: %s (level %d rank, %s s, %d damage on average at your level; Wowhead Forever spell data), with %d%% of spell power. 1%% spell crit = %s intellect. The wand is %s DPS, which does not grow with spell power.")
+    :format(nuke, rank[1], F1(rank[4]), Round(rank[2]), Round(coef * 100), F1(intPerCrit), F1(WandDps(wand)))
 
   -- talents: Accelerant / Improved Frostbolt shorten the nuke's cast (the coefficient stays the
   -- rank's); Critical Mass is fire crit: when the client's fire crit is not above its frost crit by
