@@ -917,6 +917,11 @@ local function View()
 end
 
 local LOOT_LINES = 10
+-- a loot line's item (with the stack) or coin
+local function TakenText(t)
+  if t.money then return Money(t.money) end
+  return t.link .. ((t.n or 1) > 1 and (" ×" .. t.n) or "")
+end
 -- what the group looted, as lines: the newest on top ("down") or at the bottom ("up")
 local function BuildLootRows()
   local rows = {}
@@ -927,9 +932,9 @@ local function BuildLootRows()
   local n = math.min(LOOT_LINES, #list)
   for i = 1, n do
     local t = list[down and i or (n - i + 1)]
-    rows[#rows + 1] = { LT.Who(t.who, t.class) .. ": " .. t.link .. ((t.n or 1) > 1 and (" ×" .. t.n) or ""), "" }
+    rows[#rows + 1] = { LT.Who(t.who, t.class) .. ": " .. TakenText(t), "" }
   end
-  if n == 0 then rows[1] = { L"|cff888888Nothing looted in a group yet.|r", "" } end
+  if n == 0 then rows[1] = { "|cff888888Nothing looted yet.|r", "" } end
   return rows
 end
 
@@ -999,6 +1004,7 @@ end
 
 -- the roll that gave who this item (its Need or Greed), if one did
 local function RollOf(LT, store, t)
+  if t.money then return nil end
   local id = tonumber((t.link or ""):match("item:(%d+)"))
   for _, e in ipairs(store.rolls or {}) do
     if e.id == id and LT.SameName(e.winner, t.who) and math.abs((e.t or 0) - (t.t or 0)) <= 120 then return e end
@@ -1015,19 +1021,22 @@ local function LootLines()
   local rows = {}
   local LT = WA.Loot
   local store = LT and LT.Store and LT.Store()
-  if not (store and InGroupNow()) then return rows end
+  if not store then return rows end
+  local grouped = InGroupNow()
   local stay, now = LootStay(), time()
   for _, t in ipairs(store.taken or {}) do
     if #rows >= LOOT_CARDS then break end
     local age = now - (t.t or now)
     if stay > 0 and age >= stay then break end
+    -- outside a group only your own loot
+    if grouped or t.me then
     local alpha = 1
     if stay > 0 and age > stay - LOOT_FADE then alpha = math.max(0.1, (stay - age) / LOOT_FADE) end
     -- the older lines a little quieter
     alpha = alpha * math.max(0.55, 1 - 0.09 * #rows)
     local e = RollOf(LT, store, t)
-    rows[#rows + 1] = { LT.Who(t.who, t.class) .. "  " .. t.link .. ((t.n or 1) > 1 and ("  ×" .. t.n) or ""),
-      e and LT.HowText(e) or "", alpha }
+    rows[#rows + 1] = { LT.Who(t.who, t.class) .. "  " .. TakenText(t), e and LT.HowText(e) or "", alpha }
+    end
   end
   return rows
 end
@@ -2035,7 +2044,7 @@ local function SessionCommand(msg)
     local v = tonumber(arg)
     if not v or v < 0 then Print("/sbar lootstay 15 | 30 | 60 | 0") return end
     db.lootStay = v
-    Print(v > 0 and (L"loot lines stay for %d s"):format(v) or L"loot lines stay until you leave the group")
+    Print(v > 0 and (L"loot lines stay for %d s"):format(v) or "loot lines stay until newer ones push them out")
     WA.SessionPanelChanged()
   elseif cmd == "switcher" then
     db.switcher = arg == "on" or nil

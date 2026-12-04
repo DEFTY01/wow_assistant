@@ -938,16 +938,18 @@ end
 ---------------------------------------------------------------------------
 -- the roll window and the lists the session bar shows
 ---------------------------------------------------------------------------
-local TAKEN_MAX = 40   -- group loot lines kept
+local TAKEN_MAX = 100  -- loot lines kept: yours and the group's
 local LIVE_FOR = 120   -- s: a roll with no result after this long is no longer shown as going
 local WIN_DROPS = 4    -- drops in the roll window
 local WIN_W = 300
 local rollWin
 
-function LT.Remember(who, link, count)
-  if not store or not who or not link then return end
+-- me: your own loot (shown outside a group too); money: copper looted instead of an item
+function LT.Remember(who, link, count, me, money)
+  if not store or not who or not (link or money) then return end
   store.taken = store.taken or {}
-  table.insert(store.taken, 1, { t = time(), who = who, class = ClassOf(who), link = link, n = count or 1 })
+  table.insert(store.taken, 1, { t = time(), who = who, class = ClassOf(who), link = link, n = count or 1,
+    me = me or nil, money = money })
   while #store.taken > TAKEN_MAX do table.remove(store.taken) end
   if LT.Changed then LT.Changed() end
 end
@@ -1176,16 +1178,41 @@ local function OnLootChat(msg)
   if type(msg) ~= "string" then return end
   local r = LT.ParseRoll(msg)
   if r then OnRoll(r) return end
-  if not (IsInGroup and IsInGroup()) then return end
   local name, link, count, self = LT.ParseLoot(msg)
   if not link then return end
-  LT.Remember(self and Me() or Short(name), link, count)
+  -- your own loot always; the others' only in a group
+  if not self and not (IsInGroup and IsInGroup()) then return end
+  LT.Remember(self and Me() or Short(name), link, count, self)
   if not FeedOn() or Folded(ItemId(link), self and Me() or Short(name)) then return end
-  if self and not db.self then return end
-  local q = LinkQuality(link)
+  if self and db.self == false then return end
+  -- every item of yours, in every quality; the quality limit is for the others'
+  local q = not self and LinkQuality(link) or nil
   if q and q < (db.quality or 1) then return end
   local who = self and NameColor(Me()) or NameColor(name or "?")
   LT.Feed(who .. ": " .. link .. (count > 1 and (" x" .. count) or ""))
+end
+
+-- The copper a money loot line says ("You loot 1 Silver, 20 Copper", "Your share of the loot
+-- is ..."), from the client's own words for the coins.
+local COINS = { { "GOLD_AMOUNT", "%d Gold", 10000 }, { "SILVER_AMOUNT", "%d Silver", 100 }, { "COPPER_AMOUNT", "%d Copper", 1 } }
+function LT.ParseMoney(msg)
+  if type(msg) ~= "string" then return nil end
+  local sum = 0
+  for _, c in ipairs(COINS) do
+    local fmt = type(_G[c[1]]) == "string" and _G[c[1]] or c[2]
+    local p = fmt:gsub("([%(%)%.%[%]%*%+%-%?%^%$])", "%%%1"):gsub("%%d", "(%%d+)")
+    local n = tonumber(msg:match(p) or "")
+    if n then sum = sum + n * c[3] end
+  end
+  return sum > 0 and sum or nil
+end
+
+local function OnMoneyChat(msg)
+  local copper = LT.ParseMoney(Plain(msg))
+  if not copper then return end
+  LT.Remember(Me(), nil, 1, true, copper)
+  if not FeedOn() or db.self == false or not (WA.Session and WA.Session.Money) then return end
+  LT.Feed(NameColor(Me()) .. ": " .. WA.Session.Money(copper))
 end
 
 ---------------------------------------------------------------------------
@@ -1203,6 +1230,7 @@ function H.PLAYER_ENTERING_WORLD()
   if C_Timer and C_Timer.After then C_Timer.After(5, function() lastMoney = lastMoney or Balance() end) end
 end
 H.CHAT_MSG_LOOT = OnLootChat
+H.CHAT_MSG_MONEY = OnMoneyChat
 H.LOOT_HISTORY_UPDATE_DROP = HistoryDrop
 function H.LOOT_HISTORY_ROLL_COMPLETE() HistoryItems(false) end
 function H.PLAYER_TARGET_CHANGED() Learn("target") end
@@ -1279,7 +1307,7 @@ local function FeedCommand(rest)
     db.off = cmd == "off" or nil
     WA.Print(L"group loot feed: " .. (db.off and L"off" or L"on"))
   elseif cmd == "self" then
-    db.self = arg == "on" or nil
+    db.self = arg == "on"
     WA.Print(L"your own loot in the feed: " .. (db.self and L"on" or L"off"))
   elseif cmd == "dir" and (arg == "up" or arg == "down") then
     db.dir = arg
@@ -1305,7 +1333,7 @@ local function FeedCommand(rest)
     LT.SetMoving(not (feed and feed.moving))
   else
     WA.Print((L"group loot feed: %s · from %s · your own loot %s · rolls %s"):format(FeedOn() and L"on" or L"off",
-      LT.QualityName(db.quality or 1), db.self and L"on" or L"off", db.norolls and L"off" or L"on"))
+      LT.QualityName(db.quality or 1), db.self ~= false and L"on" or L"off", db.norolls and L"off" or L"on"))
     WA.Print("/wa lootfeed on | off | self on|off | rolls on|off | quality 0-4 | dir up|down | test | move")
   end
 end

@@ -250,9 +250,9 @@ local function GroupLoot(c)
     L"In a party or raid, each item a member loots rises on the screen, the name in its class color.",
     "/wa lootfeed on | off")
   CheckRow(c, L"Your own loot too",
-    function() return LootFeedDB().self end,
+    function() return LootFeedDB().self ~= false end,
     function(on) Run("lootfeed self " .. (on and "on" or "off")) end,
-    L"Also the items you loot yourself.", "/wa lootfeed self on | off")
+    "Your own items (every quality) and looted money, in a group or alone.", "/wa lootfeed self on | off")
   CheckRow(c, L"Who took each rolled item",
     function() return not LootFeedDB().norolls end,
     function(on) Run("lootfeed rolls " .. (on and "on" or "off")) end,
@@ -265,7 +265,7 @@ local function GroupLoot(c)
     end,
     function() return LootFeedDB().quality or 1 end,
     function(v) Run("lootfeed quality " .. tostring(v)) end,
-    L"Items below this quality are not shown.", "/wa lootfeed quality 0-4")
+    "The others' items below this quality are not shown; yours are all shown.", "/wa lootfeed quality 0-4")
 end
 
 local function SessionBar(c)
@@ -292,10 +292,10 @@ local function SessionBar(c)
     function(on) Run("sbar switcher " .. (on and "on" or "off")) end,
     L"Three tabs under the session bar to change the view there too. Off: the view is chosen only here.",
     "/wa sbar switcher on | off")
-  DropRow(c, L"Loot lines stay", 150, function() return { { "15", L"15 seconds" }, { "30", L"30 seconds" }, { "60", L"1 minute" }, { "0", L"While in the group" } } end,
+  DropRow(c, L"Loot lines stay", 150, function() return { { "15", L"15 seconds" }, { "30", L"30 seconds" }, { "60", L"1 minute" }, { "0", "Until pushed out" } } end,
     function() return tostring(SessionDB().lootStay or 30) end,
     function(v) Run("sbar lootstay " .. v) end,
-    L"How long a line stays in the session bar's loot view; it fades out at the end. The view is empty outside a group.",
+    "How long a line stays in the session bar's loot view; it fades out at the end. Alone it shows your own loot and money.",
     "/wa sbar lootstay 15 | 30 | 60 | 0")
   CheckRow(c, L"Roll window",
     function() return not (WA.db.lootfeed and WA.db.lootfeed.rollwin == false) end,
