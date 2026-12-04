@@ -4093,6 +4093,12 @@ R.SHRED = { { 20, 5221, 22 }, { 30, 6800, 32 }, { 38, 8992, 44 }, { 46, 9829, 64
 R.CLAW = { { 20, 1082, 27 }, { 28, 3029, 39 }, { 38, 5201, 57 }, { 48, 9849, 88 }, { 58, 9850, 115 } }
 R.SHRED_PCT, R.CLAW_PCT, R.SHRED_COST, R.CLAW_COST = 2, 1.4, 60, 45
 R.CAT_GCD, R.ENERGY_PER_SEC = 1, 10
+-- Shifting Power: spell 1322605, 40 energy, 8 s cooldown, 1 s global cooldown; its mana cost is
+-- the client's. Omen of Clarity: spell 16864, 2 procs a minute with the swing speed (the paws:
+-- 1 s) a chance for each landed hit, 10 s between two (WoWSims Forever d5144855
+-- sim/druid/omen_of_clarity.go: "2.0 procs per minute, measured").
+R.SHIFT = { id = 1322605, energy = 40, cd = 8, gcd = 1, below = 53 }
+R.OMEN = { id = 16864, ppm = 2, speed = 1, icd = 10 }
 local DRB = SIM .. "ui/specs/druid/"
 R.DRUID_APL = { balance = DRB .. "balance/defaults.siml", cat = DRB .. "feralcat/apls/adaptive.apl.siml" }
 
@@ -4320,24 +4326,59 @@ local function CatDruid(ctx)
   local t, energy, cp, gcd, rakeEnd, ripEnd, ripCp = 0, 100, 0, 0, -1, -1, 0
   local function Add(k, v) if t >= WARM then n[k] = n[k] + (v or 1) end end
   local function Gain() cp = math.min(5, cp + land + extraCp) end
+  -- Shifting Power: as many casts as your mana pays in a fight of your length, spread over it
+  local input = b.input
+  local fight = b.measured and b.secs / math.max(1, b.combat.fights or 1) or nil
+  local shifts, shiftEvery
+  if tSP and fight and (input.shiftCost or 0) > 0 and (input.maxMana or 0) > 0 then
+    shifts = math.min(math.floor(input.maxMana / input.shiftCost), math.floor(fight / R.SHIFT.cd) + 1)
+    if shifts > 0 then shiftEvery = math.max(R.SHIFT.cd, fight / shifts) end
+  end
+  local omen = input.knownIds and input.knownIds[R.OMEN.id] and true or false
+  local omenChance = R.OMEN.ppm * R.OMEN.speed / 60 * land
+  local omenAcc, omenReady, free, nextShift = 0, 0, false, 0
+  local frees, shifted = 0, 0
+  local function Roll(share)
+    if not omen or free or t < omenReady then return end
+    omenAcc = omenAcc + omenChance * share
+    if omenAcc >= 1 then
+      omenAcc, free, omenReady = 0, true, t + R.OMEN.icd
+    end
+  end
+  local function Can(cost) return free or energy >= cost end
+  local function Pay(cost)
+    if free then
+      free = false
+      if t >= WARM then frees = frees + 1 end
+    else
+      energy = energy - cost
+    end
+    Roll(1)
+  end
   while t < WARM + SPAN do
     energy = math.min(100, energy + R.ENERGY_PER_SEC * STEP)
+    Roll(STEP)
     if rakeEnd > t then Add("tRake", STEP / 3) end
     if ripEnd > t then Add("tRip", STEP / 2) if t >= WARM then sums.rip = sums.rip + STEP / 2 * RipTick(ripCp) end end
     if t >= gcd then
       local act
-      if rake and rakeEnd <= t then
-        if energy >= rakeCost then energy = energy - rakeCost rakeEnd = t + 9 Add("rake") Gain() act = true end
+      if shiftEvery and t >= nextShift and energy < R.SHIFT.below and not free then
+        energy = math.min(100, energy + R.SHIFT.energy)
+        nextShift = t + shiftEvery
+        gcd = t + R.SHIFT.gcd
+        if t >= WARM then shifted = shifted + 1 end
+      elseif rake and rakeEnd <= t then
+        if Can(rakeCost) then Pay(rakeCost) rakeEnd = t + 9 Add("rake") Gain() act = true end
       elseif rip and cp >= 4 and ripEnd <= t then
-        if energy >= R.RIP_COST then energy = energy - R.RIP_COST ripCp = math.floor(cp) ripEnd = t + 12 cp = cp - cp * land Add("rip") act = true end
+        if Can(R.RIP_COST) then Pay(R.RIP_COST) ripCp = math.floor(cp) ripEnd = t + 12 cp = cp - cp * land Add("rip") act = true end
       elseif bite and cp >= biteCp and (not rip or ripEnd - t >= 3) then
-        if energy >= R.BITE_COST then
-          local extra = energy - R.BITE_COST
+        if Can(R.BITE_COST) then
+          local extra = energy - (free and 0 or R.BITE_COST)
           if t >= WARM then sums.bite = sums.bite + Bite(math.floor(cp), extra) end
-          energy = 0 cp = cp - cp * land Add("bite") act = true
+          Pay(R.BITE_COST) energy = 0 cp = cp - cp * land Add("bite") act = true
         end
-      elseif energy >= bCost then
-        energy = energy - bCost Add("build") Gain() act = true
+      elseif Can(bCost) then
+        Pay(bCost) Add("build") Gain() act = true
       end
       if act then gcd = t + R.CAT_GCD end
     end
@@ -4394,13 +4435,22 @@ local function CatDruid(ctx)
   if rake then P("Rake", "when it is not on the target") end
   if rip then P("Rip", "at 4 or more combo points, when it is not on the target") end
   if bite then P("Ferocious Bite", "while Rip runs, at " .. biteCp .. " or more combo points") end
-  if tSP then P("Shifting Power", "below 53 energy, if you have the mana") end
+  if tSP then P("Shifting Power", "below " .. R.SHIFT.below .. " energy, if you have the mana") end
   P(builder, useShred and "to build combo points, from behind" or "to build combo points")
 
   notes[#notes + 1] = ("How: a simplified form of the WoWSims cat list is played out for %d minutes on one target, with %d energy a second."):format(SPAN / 60, R.ENERGY_PER_SEC)
   notes[#notes + 1] = "A calculation, not a mistake: the measured column is the average of your fights, the suggested one is the model's order on one target."
   if useShred then notes[#notes + 1] = "Shred needs you behind the target: when it faces you (solo), use Claw." end
-  notes[#notes + 1] = "Not counted: Shifting Power's energy, Omen of Clarity, Ravage from Prowl, potions and Thistle Tea."
+  if shiftEvery then
+    notes[#notes + 1] = ("Shifting Power: your %d mana pays %d of them (%d each) in a fight of your length, %d s; counted below %d energy (%s%d). Mana regeneration is not counted."):format(
+      Round(input.maxMana), shifts, Round(input.shiftCost), Round(fight), R.SHIFT.below, WH, R.SHIFT.id)
+  elseif tSP then
+    notes[#notes + 1] = "Shifting Power is not counted yet: it needs recorded fights (their length says how often your mana pays for it)."
+  end
+  if omen then
+    notes[#notes + 1] = ("Omen of Clarity: %s free abilities a minute (%s%d; %d procs a minute, %d s between two)."):format(F1(frees / SPAN * 60), WH, R.OMEN.id, R.OMEN.ppm, R.OMEN.icd)
+  end
+  notes[#notes + 1] = "Not counted: Ravage from Prowl, potions and Thistle Tea" .. (omen and "." or "; Omen of Clarity is not in your spellbook.")
   notes[#notes + 1] = ("Order: the WoWSims Forever cat list (%s)."):format(R.DRUID_APL.cat)
 
   local summary = ("%s; expected %s DPS%s."):format(("Rake, Rip at 4+, Ferocious Bite while Rip runs, " .. builder .. " between them"), F1(rotDps),
@@ -4413,7 +4463,8 @@ local function CatDruid(ctx)
 
   return { spec = "Feral", dps = rotDps, now = now, fightSecs = b.measured and b.secs / math.max(1, b.combat.fights or 1) or nil,
     priority = priority, tips = tips, rows = rows, cooldowns = {}, notes = notes, summary = summary, plan = plan, raw = pr, each = each,
-    rotDps = rotDps, other = 0, off = off, nowRates = nowR, builder = builder, list = "cat" }
+    rotDps = rotDps, other = 0, off = off, nowRates = nowR, builder = builder, list = "cat",
+    omen = omen and frees / SPAN * 60 or nil, shifts = shiftEvery and shifted / SPAN * 60 or nil }
 end
 
 ---------------------------------------------------------------------------

@@ -933,6 +933,15 @@ function G.ModelInput()
     input.spellCrit = input.spellCrit or Read("hcrit", GetSpellCritChance, healSchool) or 0
     input.knownIds = input.knownIds or KnownSpellIds()
   end
+  -- Feral: the spellbook (Omen of Clarity), mana and what a Shifting Power costs now
+  if input.class == "DRUID" then
+    input.knownIds = input.knownIds or KnownSpellIds()
+    input.maxMana = Read("maxmana", UnitPowerMax, "player", 0)
+    local ok, costs = pcall((C_Spell and C_Spell.GetSpellPowerCost) or GetSpellPowerCost, 1322605)
+    for _, c in ipairs(ok and type(costs) == "table" and costs or {}) do
+      if c.type == 0 then input.shiftCost = c.cost end
+    end
+  end
   -- every class gets the spec (WA-030); the models that branch on it read input.tab
   input.spec = G.Spec()
   input.tab = input.spec.tab
