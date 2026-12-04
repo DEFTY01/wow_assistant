@@ -122,6 +122,40 @@ local function Cards(page)
   end
 end
 
+-- the second row of key numbers: what the page's own sections and the session say
+local function KeyRow(page, blocks)
+  local count = {}
+  for _, b in ipairs(blocks) do if b.section then count[b.section.id or ""] = b.section.count or 0 end end
+  if page == "plan" then
+    local cards = {
+      { label = L"To buy", value = tostring(count["plan.buy"] or 0), sub = L"in Next steps" },
+      { label = L"To learn", value = tostring((count["plan.skills"] or 0) + (count["plan.learn"] or 0)), sub = L"trainer, quests, items" },
+    }
+    local D = WA.Session and WA.Session.Data and WA.Session.Data()
+    if D and not D.maxed then
+      local rph = D.Rate(D.session.xp, D.session.active or 0, 60) or 0
+      local max = UnitXPMax("player") or 0
+      local left = max - (UnitXP("player") or 0)
+      local h = rph > 0 and left / rph or nil
+      cards[#cards + 1] = { label = L"Next level", value = h and ("%d:%02d"):format(math.floor(h), math.floor(h * 60) % 60) or "–",
+        sub = (L"%d XP / hour"):format(math.floor(rph + 0.5)) }
+      cards[#cards + 1] = { label = L"Gold", value = WA.Session.Money(GetMoney()), sub = (L"%s this session"):format(WA.Session.Money(D.net)) }
+    end
+    return { cards = cards }
+  elseif page == "combat" then
+    local ctx = G.Context and G.Context()
+    local rot = ctx and WA.Rotation and WA.Rotation.Build(ctx)
+    if not rot then return nil end
+    local best
+    for _, r in ipairs(rot.rows or {}) do if r.diff and r.diff > 0 and (not best or r.diff > best.diff) then best = r end end
+    return { cards = {
+      { label = L"Suggested DPS", value = ("%.1f"):format(rot.dps or 0), sub = rot.spec or "" },
+      { label = L"Your rates", value = rot.now and ("%.1f"):format(rot.now) or "–", sub = rot.now and L"the same model" or L"no fights yet" },
+      { label = L"Biggest gain", value = best and ("+%.1f"):format(best.diff) or "–", sub = best and best.name or "" },
+    } }
+  end
+end
+
 -- blocks of a page -> what is drawn: { top = blocks in every tab, body = the tab's blocks,
 -- side = { labels } or nil, tabs = labels, current }
 function UI.Layout(page, blocks)
@@ -154,6 +188,13 @@ function UI.Layout(page, blocks)
   end
   local extra = Cards(page)
   if extra then table.insert(top, 1, extra) end
+  local ok, row = pcall(KeyRow, page, blocks)
+  if ok and row then
+    -- under the page's first cards
+    local at = 1
+    while top[at] and top[at].cards do at = at + 1 end
+    table.insert(top, at, row)
+  end
   -- only the tabs that have something
   local shown = {}
   for i, tab in ipairs(def.tabs) do
