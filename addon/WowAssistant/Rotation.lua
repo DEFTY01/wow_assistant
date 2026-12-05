@@ -906,7 +906,7 @@ local function WarriorRotation(ctx, tab)
   local bt = tBT and Rank(R.BLOODTHIRST, level)
   local slamR, rendR, opR, exR = Rank(R.SLAM, level), Rank(R.REND, level), Rank(R.OVERPOWER, level), Rank(R.EXECUTE, level)
   local ww = level >= R.WHIRLWIND.level
-  local hsRank = WR.HsRank(level) or WR.HS[1]
+  local hsRank = WR.HsRank(level, ctx.input and ctx.input.knownIds) or WR.HS[1]
   local hsCost = R.HS_COST - (tHS and tHS.vals[1] or 0)
   local exCost = R.EXEC_COST - (tExec and tExec.vals[1] or 0)
   local slamCd = R.SLAM_CD - (tSlam and tSlam.vals[1] or 0)
@@ -3252,6 +3252,8 @@ local function ShamanRotation(ctx, tab)
   local lb = Rank(R.LIGHTNING, level)
   if not lb then return nil, L"the model gave no numbers" end
   local es, fs = Rank(R.EARTH_SHOCK, level), Rank(R.FLAME_SHOCK, level)
+  -- rank 6 (29228) is a book (Tablet of Flame Shock VI): only when the spellbook has it
+  if fs and fs[2] == 29228 and not (ctx.input.knownIds and ctx.input.knownIds[29228]) then fs = Rank(R.FLAME_SHOCK, 59) end
   local cl = not enh and Rank(R.CHAIN, level) or nil
   local nova = enh and Rank(R.FIRE_NOVA, level) or nil
   local magma = enh and Rank(R.MAGMA, level) or nil

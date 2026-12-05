@@ -847,6 +847,7 @@ function G.ModelInput()
     input.sp = Read("sp4", GetSpellBonusDamage, 4) or 0
     input.spellCrit = Read("scrit4", GetSpellCritChance, 4) or 0
     input.spellHit = Read("shit", GetSpellHitModifier) or 0
+    input.knownIds = KnownSpellIds()
     local known = KnownSpells()
     if known then input.known = { Stormstrike = known.Stormstrike or nil } end
   elseif input.class == "DRUID" then
@@ -898,6 +899,7 @@ function G.ModelInput()
     input.spellHit = Read("shit", GetSpellHitModifier) or 0
     input.tab = (G.MainTalentTab())
   elseif input.class == "WARRIOR" then
+    input.knownIds = KnownSpellIds()
     input.tab = (G.MainTalentTab())
   elseif input.class == "PRIEST" then
     local _, int = Read("stat4", UnitStat, "player", 4)

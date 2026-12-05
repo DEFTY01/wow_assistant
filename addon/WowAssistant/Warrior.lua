@@ -39,9 +39,12 @@ WR.WEAPON_SPECIALS = { ["Mortal Strike"] = true, Overpower = true, Slam = true, 
 -- rage you press yourself (its loss over the maximum is your choice), and the passive procs
 WR.RAGE_PRESSED = { Bloodrage = true, Charge = true, ["Berserker Rage"] = true }
 
-function WR.HsRank(level)
+-- rank 9 (25286) is a book from Ahn'Qiraj: only when the spellbook has it
+function WR.HsRank(level, knownIds)
   local best
-  for _, r in ipairs(WR.HS) do if r[1] <= (level or 1) then best = r end end
+  for _, r in ipairs(WR.HS) do
+    if r[1] <= (level or 1) and (r[1] < 60 or (knownIds and knownIds[25286])) then best = r end
+  end
   return best
 end
 
@@ -154,7 +157,7 @@ function WR.Context(input)
   -- a shield in the off hand (Bastion): armor class 4, subclass 6
   local shield = ohItem and not oh and ohItem.item and ((ohItem.item.classID == 4 and ohItem.item.sub == 6) or ohItem.item.equipLoc == "INVTYPE_SHIELD") or false
   local sheet = { ap = input.ap or 0, crit = crit, hit = input.hit or 0, mh = mh, oh = oh, shield = shield }
-  local hsRank = WR.HsRank(level)
+  local hsRank = WR.HsRank(level, input.knownIds)
 
   local params = {
     level = level, agiPerCrit = agiPerCrit, statMult = 1, dodge = math.max(0, 5 - M.EquippedExpertise(equipped)),
