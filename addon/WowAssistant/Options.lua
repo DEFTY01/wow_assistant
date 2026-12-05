@@ -424,6 +424,7 @@ local function Tools(c)
     { L"Main window", function() Run("") end, nil, "/wa" },
     { L"Craft & sell", function() Run("vendor") end, L"AH » vendor: what is worth crafting for a merchant.", "/wa vendor" },
     { L"Buy & resell", function() Run("flip") end, L"AH » vendor: auctions below the merchant price.", "/wa flip" },
+    { L"Writs", function() Run("writs") end, L"AH » vendor: Craftsman's Writs, the cost of a point of reputation.", "/wa writs" },
     { L"Talents", function() Run("talents") end, L"The talent calculator.", "/wa talents" },
   }, 104) -- "Gyártás, eladás"
   ButtonRow(c, L"Tools", {

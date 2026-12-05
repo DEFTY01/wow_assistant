@@ -22,6 +22,7 @@ local POLL = 0.5 -- seconds between looks at the scan while the window is open
 local TABS = WA.LR {
   { "craft", L"Craft & sell" },
   { "flip", L"Buy & resell" },
+  { "writs", L"Writs" },
 }
 
 local host, tabs, current, entered
@@ -94,6 +95,7 @@ end
 local BUILD = {
   craft = function(p) return WA.VC and WA.VC.BuildPanel and WA.VC.BuildPanel(p) end,
   flip = function(p) return WA.Flip and WA.Flip.BuildPanel and WA.Flip.BuildPanel(p) end,
+  writs = function(p) return WA.Writs and WA.Writs.BuildPanel(p) end,
 }
 
 local function Build()

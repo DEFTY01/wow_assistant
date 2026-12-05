@@ -106,6 +106,17 @@ Méret: **S** néhány óra, **M** egy-két munkamenet, **L** több munkamenet.
 | [WA-028](WA-028-bizonyithato-hibak.md) | Új bizonyítható hibaszabályok | M | közepes | WA-005, WA-006 |
 | [WA-029](WA-029-webapp-paritas.md) | Webapp: a kasztmodellek és a játék közötti különbség | M | alacsony | – |
 
+### 7. Craftsman's Writs
+
+| Ticket | Cím | Méret | Prioritás | Előfeltétel |
+|---|---|---|---|---|
+| [WA-035](WA-035-writ-adat.md) | Writ-adat generálása (kész) | S | magas | – |
+| [WA-036](WA-036-writ-arszamitas.md) | Writ ár reputációpontonként (kész) | S | magas | WA-035 |
+| [WA-037](WA-037-writ-ful.md) | Writs fül (kész) | M | magas | WA-036 |
+| [WA-038](WA-038-writ-jelolesek.md) | Writ jelölések és zóna (kész) | S | közepes | WA-037 |
+| [WA-039](WA-039-writ-vasarlas.md) | Megvétel egy kattintással | M | közepes | WA-037 |
+| [WA-040](WA-040-writ-erszeny.md) | Coin Pouch mérése | S | alacsony | WA-038 |
+
 ## Függőségek röviden
 
 - WA-031 → WA-032 → WA-032a … WA-032i (kasztonként); WA-032 → WA-033 → WA-034; WA-031 → WA-030
