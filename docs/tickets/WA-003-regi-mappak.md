@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 0. Stabilizálás | S | közepes | döntés | nyitott |
+| 0. Stabilizálás | S | közepes | döntés | kész (2026-12-05, D14) |
 
 **Előfeltétel:** nincs  
 **Erre épül:** nincs
