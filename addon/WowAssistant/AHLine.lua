@@ -1,7 +1,8 @@
 -- Waystone: the line to the auction house.
 --
 -- Every search Waystone sends goes through here, one at a time, and purchases wait for the line
--- to be free. What the Forever client needs (seen in play, and in other addons written for it):
+-- to be free. You come first: background searches stop while a sell form is up and for a few
+-- seconds after any search or post that is not Waystone's, and use only part of the minute's limit. What the Forever client needs (seen in play, and in other addons written for it):
 --   * one message out at a time (C_AuctionHouse.IsThrottledMessageSystemReady), and at most 100
 --     searches a minute;
 --   * an item key the client knows: MakeItemKey(itemID) is searched only once GetItemKeyInfo has
@@ -21,6 +22,7 @@
 --     reason without res: "closed", "uncached", "timeout", "error"
 --   Line.IsOpen(), Line.CanAct() -> ok, why, Line.Reserve() -> release()
 --   Line.SetPaused(on): background (not priority) searches wait
+--   Line.DropBackground(): forgets the background searches that have not gone out (reason "closed")
 
 local _, WA = ...
 local Line = {}
@@ -29,6 +31,8 @@ WA.AHLine = Line
 Line.TIMEOUT = 6      -- seconds for an answer
 Line.KEY_WAIT = 8     -- seconds for the client to learn an item's key
 Line.PER_MINUTE = 95  -- searches a minute (the game allows 100)
+Line.BACKGROUND_PER_MINUTE = 40 -- of those, the most the background ones may use
+Line.QUIET = 5        -- seconds background searches wait after your own search or post
 Line.MAX_PAGES = 10
 
 local open = false
@@ -37,6 +41,9 @@ local sentAt = {}
 local reserved = nil
 local paused = false
 local listeners = {}
+local userUntil = 0   -- background searches wait until then
+local own = false     -- Waystone's own search is going out (the watch skips it)
+local waking = false
 
 local function Plain(v)
   if issecretvalue and issecretvalue(v) then return nil end
@@ -58,10 +65,22 @@ local function Ready()
   return true
 end
 
-local function SearchAllowed()
+-- You are using the auction house: a sell form is up, or you just searched or posted.
+local function UserBusy()
+  if GetTime() < userUntil then return true end
+  local f = AuctionHouseFrame
+  if not f then return false end
+  for _, key in ipairs({ "CommoditiesSellFrame", "ItemSellFrame" }) do
+    local form = f[key]
+    if type(form) == "table" and form.IsVisible and form:IsVisible() then return true end
+  end
+  return false
+end
+
+local function SearchAllowed(job)
   local now = GetTime()
   while sentAt[1] and now - sentAt[1] >= 61 do table.remove(sentAt, 1) end
-  return #sentAt < Line.PER_MINUTE
+  return #sentAt < (job.priority and Line.PER_MINUTE or Line.BACKGROUND_PER_MINUTE)
 end
 
 -- Whether a purchase can go out now (inside the player's click).
@@ -210,7 +229,7 @@ end
 Send = function(job)
   if job.done then return end
   if not open then return Finish(job, nil, "closed") end
-  if reserved or not Ready() or not SearchAllowed() then
+  if reserved or not Ready() or not SearchAllowed(job) or (not job.priority and UserBusy()) then
     job.state = "waiting"
     Arm(job, 1, Send) -- the throttle's ready event comes too; this is the fallback
     return
@@ -221,7 +240,9 @@ Send = function(job)
   sentAt[#sentAt + 1] = GetTime()
   job.state = "out"
   job.pages = 1
+  own = true
   local ok = pcall(fn, job.key, Sorts(), true)
+  own = false
   if not ok then return Finish(job, nil, "error") end
   Arm(job, Line.TIMEOUT, OnTimeout)
 end
@@ -262,13 +283,19 @@ end
 
 Pump = function()
   if active or reserved or not open then return end
+  local held = UserBusy()
   for i, job in ipairs(queue) do
-    if job.priority or not paused then
+    if job.priority or not (paused or held) then
       table.remove(queue, i)
       active = job
       Changed()
       return Start(job)
     end
+  end
+  -- held back for you: looked at again in a second
+  if held and not paused and #queue > 0 and not waking then
+    waking = true
+    C_Timer.After(1, function() waking = false Pump() end)
   end
 end
 Line.Pump = Pump
@@ -295,6 +322,12 @@ function Line.Search(itemID, onDone, opts)
       return true
     end
   end
+  -- a background search that has not gone out gives way to one you clicked
+  if opts.priority and active and not active.priority and active.state == "waiting" then
+    active.token = (active.token or 0) + 1
+    table.insert(queue, 1, active)
+    active = nil
+  end
   local job = { itemID = itemID, callbacks = { onDone }, below = opts.below, priority = opts.priority == true, pages = 0 }
   if job.priority then
     local at = #queue + 1
@@ -307,6 +340,34 @@ function Line.Search(itemID, onDone, opts)
   return true
 end
 
+function Line.DropBackground()
+  local keep, drop = {}, {}
+  for _, job in ipairs(queue) do
+    local list = job.priority and keep or drop
+    list[#list + 1] = job
+  end
+  queue = keep
+  if active and not active.priority and (active.state == "waiting" or active.state == "key") then
+    drop[#drop + 1] = active
+    active = nil
+  end
+  for _, job in ipairs(drop) do Finish(job, nil, "closed") end
+end
+
+-- A search or a post that is not Waystone's: background searches stand back for a moment.
+local watched = false
+local function Watch()
+  if watched or not (hooksecurefunc and C_AuctionHouse) then return end
+  watched = true
+  for _, name in ipairs({ "SendSearchQuery", "SendSellSearchQuery", "SendBrowseQuery", "PostItem", "PostCommodity" }) do
+    if C_AuctionHouse[name] then
+      hooksecurefunc(C_AuctionHouse, name, function()
+        if not own then userUntil = GetTime() + Line.QUIET end
+      end)
+    end
+  end
+end
+
 -- Background searches waiting (not counting the one out).
 function Line.Busy() return active ~= nil or reserved ~= nil end
 
@@ -314,6 +375,7 @@ local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", function(_, event, a, b)
   if event == "AUCTION_HOUSE_SHOW" then
     open = true
+    Watch()
     Changed()
     Pump()
   elseif event == "AUCTION_HOUSE_CLOSED" then

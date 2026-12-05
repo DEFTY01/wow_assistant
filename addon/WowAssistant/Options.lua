@@ -409,7 +409,7 @@ local function AuctionHouse(c)
   CheckRow(c, L"Scan when the auction house opens",
     function() return WA.AHScan and WA.AHScan.Auto() end,
     function(on) Run("ah auto " .. (on and "on" or "off")) end,
-    L"A full scan a few seconds after the auction house opens, when the server allows one (every 15 minutes, for every addon together). An addon that downloads the list first is not asked again: Waystone reads its list. Off: the \"Scan the AH\" button on the auction house starts it." .. " Off also stops the automatic live price searches of Craft & sell, so posting your own auctions is not slowed down.",
+    L"A full scan a few seconds after the auction house opens, when the server allows one (every 15 minutes, for every addon together). An addon that downloads the list first is not asked again: Waystone reads its list. Off: the \"Scan the AH\" button on the auction house starts it.",
     "/wa ah auto on | off")
   CheckRow(c, L"Auction house prices in item tooltips",
     function() return WA.db.ahTooltip ~= false end,

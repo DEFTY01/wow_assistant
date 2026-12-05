@@ -139,7 +139,11 @@ local function Build()
     minW = MIN_W, minH = function() return minH end,
     onSize = Relayout,
   })
-  host:SetScript("OnHide", Leave)
+  host:SetScript("OnHide", function()
+    -- closed: the price searches still waiting are not worth the auction house's line any more
+    if WA.AHLine then WA.AHLine.DropBackground() end
+    Leave()
+  end)
   local wait = 0
   host:SetScript("OnUpdate", function(_, elapsed)
     wait = wait + (elapsed or 0)

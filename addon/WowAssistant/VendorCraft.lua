@@ -7,7 +7,7 @@
 --   * reagent prices are an order book: every listing, from the newest of the web app's hourly
 --     download (Market.lua, written by the uploader) and the in-game full scan (/wa ah), replaced
 --     live whenever the auction house shows the listings of a reagent (your own search, the
---     "Árak frissítése" button, or the reagents of the best crafts when the window opens there);
+--     button of the window; nothing is searched on its own);
 --   * your professions and skill come from the skill list, the recipes you know from the
 --     profession window (open it once per profession).
 -- Costs are bought listing by listing, cheapest first; a batch ends at the craft where buying
@@ -543,9 +543,6 @@ end
 -- live price requests ("Árak frissítése")
 ---------------------------------------------------------------------------
 local function AHOpen() return WA.AHLine and WA.AHLine.IsOpen() end
--- with the scan on opening off, nothing is searched on its own: the line stays free for posting
-local function AutoSearch() return not (WA.AHScan and not WA.AHScan.Auto()) end
-
 function VC.RequestPrices(ids, quiet)
   if not AHOpen() then
     if not quiet then Print(L"Open the auction house for live prices.") end
@@ -560,7 +557,7 @@ end
 -- Live prices for the reagents of the best crafts of every profession, whatever the filter
 -- shows: the hourly data can be an hour old, and the list is only right when the cheapest
 -- listings are still there. Rank 1 of every profession is asked first, then rank 2, and so on.
-local TOP = 10
+local TOP = 3 -- searched only on the button: nothing goes out on its own, the line stays free
 function VC.RefreshTop(quiet)
   local f = VC.filter
   local saved = { f.prof, f.skill, f.known, f.text }
@@ -836,7 +833,7 @@ local function Build(f)
     for i = 1, #res.r.reagents, 2 do if not R.vendor[res.r.reagents[i]] then ids[#ids + 1] = res.r.reagents[i] end end
     VC.RequestPrices(ids)
   end)
-  f.topBtn = St.Button(f, L"Live prices of the best 10 per profession", 230, function() VC.RefreshTop(false) end)
+  f.topBtn = St.Button(f, L"Live prices of the best 3 per profession", 230, function() VC.RefreshTop(false) end)
   f.note = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontDisableSmall")
   f.note:SetPoint("BOTTOMLEFT", inset, St.Wow() and 16 or 8)
   f.note:SetPoint("RIGHT", -(inset + 12), 0) -- clear of the resize grip
@@ -1020,7 +1017,7 @@ function VC.Refresh()
   end
 end
 
--- The tab opens: the saved number of crafts, fresh results, and live prices at the auction house.
+-- The tab opens: the saved number of crafts and fresh results.
 local function OnShow()
   VC.filter.qty = WowAssistantDB and WowAssistantDB.vcQty or VC.filter.qty
   frame.qtyBox.setting = true
@@ -1028,7 +1025,6 @@ local function OnShow()
   frame.qtyBox.setting = false
   dirty = true
   VC.Refresh()
-  if AHOpen() and AutoSearch() then VC.RefreshTop(true) end
 end
 
 function VC.BuildPanel(p)
@@ -1062,8 +1058,6 @@ ev:SetScript("OnEvent", function(_, event, a)
   if event == "AUCTION_HOUSE_SHOW" then
     if Open() then
       VC.Refresh()
-      -- after the game's own first searches (and once the line knows the house is open)
-      C_Timer.After(0.5, function() if AHOpen() and AutoSearch() then VC.RefreshTop(true) end end)
     end
   elseif event == "AUCTION_HOUSE_CLOSED" then
     if Open() then VC.Refresh() end
