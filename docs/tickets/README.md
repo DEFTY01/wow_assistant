@@ -1,6 +1,6 @@
 # Waystone: fejlesztési út és ticketek
 
-Állapot: 2.17.1 (mind a kilenc kasztnak van sebzésmodellje). A ticketek a fennmaradó munkát fedik le, a javasolt sorrendben.
+Állapot: 2.43.0 (mind a kilenc kasztnak van sebzésmodellje, minden specnek rotációs vagy gyógyítási javaslata, a Protection warrior és a Feral medve kivételével). A ticketek a fennmaradó munkát fedik le, a javasolt sorrendben.
 
 ## Javasolt út
 
@@ -62,20 +62,20 @@ Méret: **S** néhány óra, **M** egy-két munkamenet, **L** több munkamenet.
 | [WA-009a](WA-009a-rotacio-mage-arcane.md) | Rotációs javaslat: Mage – Arcane (kész, 2.41.0) | M | közepes | WA-006, WA-032c |
 | [WA-009b](WA-009b-rotacio-mage-fire.md) | Rotációs javaslat: Mage – Fire (kész, 2.41.0) | M | közepes | WA-006, WA-032c |
 | [WA-009c](WA-009c-rotacio-mage-frost.md) | Rotációs javaslat: Mage – Frost (kész, 2.41.0) | M | közepes | WA-006, WA-032c |
-| [WA-010a](WA-010a-rotacio-warlock-affliction.md) | Rotációs javaslat: Warlock – Affliction | M | közepes | WA-006, WA-032d |
-| [WA-010b](WA-010b-rotacio-warlock-demonology.md) | Rotációs javaslat: Warlock – Demonology | M | közepes | WA-006, WA-032d |
-| [WA-010c](WA-010c-rotacio-warlock-destruction.md) | Rotációs javaslat: Warlock – Destruction | M | közepes | WA-006, WA-032d |
-| [WA-011a](WA-011a-rotacio-hunter-bm.md) | Rotációs javaslat: Hunter – Beast Mastery | M | közepes | WA-006, WA-032e |
-| [WA-011b](WA-011b-rotacio-hunter-mm.md) | Rotációs javaslat: Hunter – Marksmanship | M | közepes | WA-006, WA-032e |
-| [WA-011c](WA-011c-rotacio-hunter-survival.md) | Rotációs javaslat: Hunter – Survival | M | közepes | WA-006, WA-032e |
-| [WA-012a](WA-012a-rotacio-shaman-elemental.md) | Rotációs javaslat: Shaman – Elemental | M | közepes | WA-006, WA-032f |
-| [WA-012b](WA-012b-rotacio-shaman-enhancement.md) | Rotációs javaslat: Shaman – Enhancement | M | közepes | WA-006, WA-032f |
-| [WA-013a](WA-013a-rotacio-druid-balance.md) | Rotációs javaslat: Druid – Balance | M | közepes | WA-006, WA-032g |
-| [WA-013b](WA-013b-rotacio-druid-feral-cat.md) | Rotációs javaslat: Druid – Feral (macska) | M | közepes | WA-006, WA-032g |
-| [WA-014a](WA-014a-rotacio-priest-shadow.md) | Rotációs javaslat: Priest – Shadow | M | közepes | WA-006, WA-032h |
-| [WA-014b](WA-014b-rotacio-priest-holy-disc-szolo.md) | Rotációs javaslat: Priest – Holy és Discipline (szólózás) | M | közepes | WA-006, WA-032h |
-| [WA-015a](WA-015a-rotacio-paladin-ret.md) | Rotációs javaslat: Paladin – Retribution | M | közepes | WA-006, WA-032i |
-| [WA-015b](WA-015b-rotacio-paladin-holy-prot-szolo.md) | Rotációs javaslat: Paladin – Holy és Protection (szólózás) | M | közepes | WA-006, WA-032i |
+| [WA-010a](WA-010a-rotacio-warlock-affliction.md) | Rotációs javaslat: Warlock – Affliction (kész, 2.41.0) | M | közepes | WA-006, WA-032d |
+| [WA-010b](WA-010b-rotacio-warlock-demonology.md) | Rotációs javaslat: Warlock – Demonology (kész, 2.41.0) | M | közepes | WA-006, WA-032d |
+| [WA-010c](WA-010c-rotacio-warlock-destruction.md) | Rotációs javaslat: Warlock – Destruction (kész, 2.41.0) | M | közepes | WA-006, WA-032d |
+| [WA-011a](WA-011a-rotacio-hunter-bm.md) | Rotációs javaslat: Hunter – Beast Mastery (kész, 2.41.0) | M | közepes | WA-006, WA-032e |
+| [WA-011b](WA-011b-rotacio-hunter-mm.md) | Rotációs javaslat: Hunter – Marksmanship (kész, 2.41.0) | M | közepes | WA-006, WA-032e |
+| [WA-011c](WA-011c-rotacio-hunter-survival.md) | Rotációs javaslat: Hunter – Survival (kész, 2.41.0) | M | közepes | WA-006, WA-032e |
+| [WA-012a](WA-012a-rotacio-shaman-elemental.md) | Rotációs javaslat: Shaman – Elemental (kész, 2.41.0) | M | közepes | WA-006, WA-032f |
+| [WA-012b](WA-012b-rotacio-shaman-enhancement.md) | Rotációs javaslat: Shaman – Enhancement (kész, 2.41.0) | M | közepes | WA-006, WA-032f |
+| [WA-013a](WA-013a-rotacio-druid-balance.md) | Rotációs javaslat: Druid – Balance (kész, 2.42.0) | M | közepes | WA-006, WA-032g |
+| [WA-013b](WA-013b-rotacio-druid-feral-cat.md) | Rotációs javaslat: Druid – Feral (macska) (kész, 2.43.0) | M | közepes | WA-006, WA-032g |
+| [WA-014a](WA-014a-rotacio-priest-shadow.md) | Rotációs javaslat: Priest – Shadow (kész, 2.42.0) | M | közepes | WA-006, WA-032h |
+| [WA-014b](WA-014b-rotacio-priest-holy-disc-szolo.md) | Rotációs javaslat: Priest – Holy és Discipline (szólózás) (kész, 2.43.0) | M | közepes | WA-006, WA-032h |
+| [WA-015a](WA-015a-rotacio-paladin-ret.md) | Rotációs javaslat: Paladin – Retribution (kész, 2.41.0) | M | közepes | WA-006, WA-032i |
+| [WA-015b](WA-015b-rotacio-paladin-holy-prot-szolo.md) | Rotációs javaslat: Paladin – Holy és Protection (szólózás) (kész, 2.43.0) | M | közepes | WA-006, WA-032i |
 
 ### 4. Gyógyítás
 

@@ -360,6 +360,7 @@ local RESIST = L"the model does not count the target's resistance"
 local DEMON = L"depends on the demon type; the model measures the demon's damage from your fights"
 local PET = L"the model measures the pet's damage from your fights; the pet's crit and speed are not in it separately"
 local HEAL = L"healing: goes into the healer model (WA-017), does not change damage"
+local HEALED = "healing: counted in your heals on the Combat page (healer specs); does not change damage"
 local BEAR = L"bear (tank): the bear model comes with the tank model (WA-026)"
 local PUSHBACK = L"protects against cast pushback: the model does not count being hit while casting"
 local TANK = L"works on block, or on hits and crits you take: the model does not count what hits you (tank model, WA-025)"
@@ -706,12 +707,12 @@ T.EFFECTS = WA.LR {
     -- Holy
     ["Spiritual Focus"] = { reason = PUSHBACK },
     ["Divine Strength"] = { { key = "divineStrength", val = 1, what = "strength %" } },
-    ["Healing Light"] = { reason = HEAL },
+    ["Healing Light"] = { reason = HEALED },
     Reverence = { reason = MANA },
     ["Improved Seals"] = { { key = "impSeals", val = 1, what = L"seal damage %" }, partial = L"the Judgement (the model measures it from your fights)" },
     ["Purifying Power"] = { reason = L"the model measures Exorcism's and Holy Wrath's damage from your fights; the shorter cooldown comes in the rotation ticket (WA-015b)" },
     ["Divine Favor"] = { reason = HEAL },
-    Illumination = { reason = MANA },
+    Illumination = { reason = HEALED },
     ["Holy Conduit"] = { reason = MANA },
     ["Divine Precision"] = { reason = L"the hit of holy spells (Judgement, Exorcism): the model measures these from your fights" },
     ["Infusion of Light"] = { reason = HEAL },
@@ -719,7 +720,7 @@ T.EFFECTS = WA.LR {
     ["Consecrated Ground"] = { reason = MULTI },
     ["Holy Shock"] = { reason = ROTATION("Holy Shock", "WA-015b") },
     ["Boundless Light"] = { reason = HEAL },
-    ["Holy Power"] = { reason = HEAL },
+    ["Holy Power"] = { reason = HEALED },
     ["Light's Vigil"] = { reason = HEAL },
     -- Protection
     ["Divine Intellect"] = { { key = "divineIntellect", val = 1, what = "intellect %" } },
@@ -751,7 +752,7 @@ T.EFFECTS = WA.LR {
     ["Holy Precision"] = { { key = "holyHit", val = 1, what = "holy hit %" } },
     ["Mental Strength"] = { { key = "mentalStrength", val = 1, what = "intellect %" } },
     Martyrdom = { reason = PUSHBACK },
-    ["Mental Agility"] = { reason = MANA },
+    ["Mental Agility"] = { reason = HEALED },
     ["Inner Focus"] = { reason = COOLDOWN("WA-014b") },
     ["Improved Power Word: Shield"] = { reason = SURVIVAL },
     Meditation = { reason = MANA },
@@ -764,7 +765,7 @@ T.EFFECTS = WA.LR {
     ["Power Infusion"] = { reason = COOLDOWN("WA-014b") },
     -- Holy
     ["Twilight Focus"] = { reason = PUSHBACK },
-    ["Improved Renew"] = { reason = HEAL },
+    ["Improved Renew"] = { reason = HEALED },
     ["Holy Specialization"] = { { key = "holySpec", val = 1, what = "holy crit %", gap = { "spellCritHoly", "spellCritShadow" } }, sheet = L"if the game's holy crit is this much higher than the shadow crit, it already includes it; otherwise the model adds it" },
     ["Spell Warding"] = { reason = SURVIVAL },
     ["Divine Fury"] = { { key = "divineFury", val = 1, what = L"shorter Smite and Holy Fire cast time (s)" }, partial = L"Heal and Greater Heal" },
@@ -772,13 +773,13 @@ T.EFFECTS = WA.LR {
     ["Blessed Recovery"] = { reason = SURVIVAL },
     Inspiration = { reason = HEAL },
     ["Holy Reach"] = { reason = UTILITY },
-    ["Improved Healing"] = { reason = HEAL },
+    ["Improved Healing"] = { reason = HEALED },
     ["Searing Light"] = { { key = "searing", val = 1, what = L"holy damage %" }, partial = L"the free Holy Nova (mana)" },
     ["Holy Binding"] = { reason = HEAL },
     ["Litany of Light"] = { reason = MANA },
     ["Spirit of Redemption"] = { reason = SURVIVAL },
     ["Spiritual Guidance"] = { reason = L"spell power from spirit: the model does not read spirit (nor the items'), it uses the character sheet's spell power" },
-    ["Spiritual Healing"] = { reason = HEAL },
+    ["Spiritual Healing"] = { reason = HEALED },
     ["Prayer of Mending"] = { reason = HEAL },
     -- Shadow
     ["Shadow Focus"] = { { key = "shadowHit", val = 1, what = "shadow hit %" } },
@@ -831,15 +832,15 @@ T.EFFECTS = WA.LR {
     Reflection = { reason = MANA },
     ["Natural Shapeshifter"] = { reason = MANA },
     Subtlety = { reason = THREAT },
-    ["Gift of Nature"] = { reason = HEAL },
+    ["Gift of Nature"] = { reason = HEALED },
     Bloom = { reason = HEAL },
-    ["Tranquil Spirit"] = { reason = HEAL },
-    ["Improved Rejuvenation"] = { reason = HEAL },
+    ["Tranquil Spirit"] = { reason = HEALED },
+    ["Improved Rejuvenation"] = { reason = HEALED },
     Swiftmend = { reason = HEAL },
     ["Nature's Swiftness"] = { reason = COOLDOWN("WA-013a") },
     ["Living Spirit"] = { reason = L"spirit: raises mana regeneration; the model does not count mana" },
     ["Improved Tranquility"] = { reason = HEAL },
-    ["Improved Regrowth"] = { reason = HEAL },
+    ["Improved Regrowth"] = { reason = HEALED },
     ["Wild Growth"] = { reason = HEAL },
     -- Balance
     ["Starlight Wrath"] = { reason = L"the model measures how often spells go from your fights; the shorter cast time comes in the rotation ticket (WA-013a)" },
@@ -881,7 +882,7 @@ T.EFFECTS = WA.LR {
     ["Elemental Fury"] = { { key = "fury", val = 1, what = L"spell crit damage bonus %" }, partial = L"Searing and Magma Totem crit (the model measures totem damage from your fights)" },
     ["Lightning Mastery"] = { reason = COOLDOWN("WA-012a") },
     -- Restoration
-    ["Improved Healing Wave"] = { reason = HEAL },
+    ["Improved Healing Wave"] = { reason = HEALED },
     ["Tidal Focus"] = { { key = "tidalHit", val = 2, what = "hit %", stat = { "hit", "spellHit" } }, sheet = L"the game's hit modifiers (GetHitModifier, GetSpellHitModifier) already include it", partial = L"healing mana cost" },
     Mindfulness = { reason = MANA },
     ["Natural Grace"] = { reason = THREAT },
@@ -890,12 +891,12 @@ T.EFFECTS = WA.LR {
     ["Ancestral Healing"] = { reason = HEAL },
     ["Healing Focus"] = { reason = HEAL },
     ["Water Shield"] = { reason = MANA },
-    ["Tidal Mastery"] = { reason = HEAL },
+    ["Tidal Mastery"] = { reason = HEALED },
     ["Restorative Totems"] = { reason = HEAL },
     ["Mana Tide Totem"] = { reason = MANA },
-    ["Healing Way"] = { reason = HEAL },
+    ["Healing Way"] = { reason = HEALED },
     ["Nature's Swiftness"] = { reason = COOLDOWN("WA-012a") },
-    Purification = { reason = HEAL },
+    Purification = { reason = HEALED },
     Riptide = { reason = HEAL },
     -- Enhancement
     ["Earth's Grasp"] = { reason = UTILITY },
