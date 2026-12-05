@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 4. Gyógyítás | M | közepes | adat | nyitott |
+| 4. Gyógyítás | M | közepes | adat | kész |
 
 **Előfeltétel:** nincs  
 **Erre épül:** [WA-017](WA-017-gyogyito-keret.md)
@@ -17,11 +17,11 @@ Gyógyítómodell nélkül a Holy és Discipline priest, a Holy paladin, a Resto
 
 ## Teendők
 
-- [ ] `SPELL_HEAL` és `SPELL_PERIODIC_HEAL`: összeg, túlgyógyítás, crit, célpont; a mezők helyét valódi naplóból ellenőrizni (a D6 mintájára).
-- [ ] Elnyelés (Power Word: Shield): `SPELL_ABSORBED`, ha a Forever naplója tartalmazza.
-- [ ] Harcszegmentálás gyógyítónak: a harc akkor is tart, ha te nem sebzel, csak gyógyítasz.
-- [ ] Feltöltő és `Fights.lua`: új `heals` mező; a régi harcok működnek nélküle.
-- [ ] Döntés a `DECISIONS.md`-be a mezők helyéről.
+- [x] `SPELL_HEAL` és `SPELL_PERIODIC_HEAL`: összeg, túlgyógyítás, crit, célpont; a mezők helyét valódi naplóból ellenőrizni (a D6 mintájára).
+- [x] Elnyelés (Power Word: Shield): `SPELL_ABSORBED`, ha a Forever naplója tartalmazza.
+- [x] Harcszegmentálás gyógyítónak: a harc akkor is tart, ha te nem sebzel, csak gyógyítasz.
+- [x] Feltöltő és `Fights.lua`: új `heals` mező; a régi harcok működnek nélküle.
+- [x] Döntés a `DECISIONS.md`-be a mezők helyéről.
 
 ## Elfogadás
 

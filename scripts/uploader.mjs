@@ -131,6 +131,10 @@ const forGame = (f, level) => ({
   pet: f.pet, overkill: f.overkill, basis: f.basis, evis: f.evis, taps: f.taps, gems: f.gems, rage: f.rage,
   // when each buff and debuff of ours went on and off (WA-005; at most 200 changes a fight)
   auraLog: f.auraLog, auraLogCut: f.auraLogCut,
+  // healing (WA-016); a fight in which we only healed is marked, the damage models skip it
+  heals: f.heals ? Object.entries(f.heals).map(([name, h]) => ({ name, ...h })) : undefined,
+  absorbs: f.absorbs ? Object.entries(f.absorbs).map(([name, v]) => [name, v]) : undefined,
+  healTargets: f.healTargets, mana: f.mana, healOnly: f.healOnly,
 });
 
 function writeGameFights(text, includeOpen) {
@@ -152,7 +156,7 @@ function writeGameFights(text, includeOpen) {
     if (!key.includes("-")) continue;
     const byStart = new Map();
     for (const f of Array.isArray(old[key]) ? old[key] : Object.values(old[key] ?? {})) byStart.set(f.start, f);
-    for (const f of parseCombatLog(text, key, { includeOpen })) {
+    for (const f of parseCombatLog(text, key, { includeOpen, healOnly: true })) {
       if (!byStart.has(f.start)) added++;
       byStart.set(f.start, forGame(f, c.level));
     }

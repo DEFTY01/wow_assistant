@@ -40,7 +40,8 @@
 /**
  * @param {string} text  whole log file
  * @param {string} character  first name of the character, e.g. "Defty"
- * @param {{ includeOpen?: boolean }} [opts]  includeOpen: also return a fight that may still be going on
+ * @param {{ includeOpen?: boolean, healOnly?: boolean }} [opts]  includeOpen: also return a fight that may
+ *   still be going on; healOnly: also return fights in which we only healed (marked healOnly)
  */
 export function parseCombatLog(text, character, opts = {}) {
   const FIGHT_GAP = 8; // seconds without any action of ours ends a fight
@@ -106,7 +107,8 @@ export function parseCombatLog(text, character, opts = {}) {
       dmg += a.dmg;
       if (name.startsWith("Pet: ")) pet += a.dmg;
     }
-    if (dur < 3 || dmg <= 0) return;
+    const healed = Object.values(f.heals).reduce((s, h) => s + h.amount, 0) + Object.values(f.absorbs).reduce((s, v) => s + v, 0);
+    if (dur < 3 || (dmg <= 0 && !(opts.healOnly && f.healStart && healed > 0))) return;
     for (const [name, since] of Object.entries(f.auraOn)) f.auras[name] = (f.auras[name] ?? 0) + Math.max(0, f.last - since);
     for (const name of Object.keys(f.auras)) f.auras[name] = round1(Math.min(f.auras[name], dur));
     const target = Object.entries(f.targets).sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -134,6 +136,12 @@ export function parseCombatLog(text, character, opts = {}) {
       samples: round1(f.samples),
       pet,
       overkill: f.overkill,
+      // our healing: effective amount and overheal per spell, our shields' absorbs, mana our casts cost
+      heals: Object.keys(f.heals).length ? f.heals : undefined,
+      absorbs: Object.keys(f.absorbs).length ? f.absorbs : undefined,
+      healTargets: f.healed.size || undefined, // how many different units, never who
+      mana: f.mana || undefined,
+      healOnly: dmg <= 0 ? true : undefined,
       evis: evis.length ? evis : undefined,
       taps: f.taps.length ? f.taps : undefined,
       gems: f.gems.length ? f.gems : undefined,
@@ -148,7 +156,8 @@ export function parseCombatLog(text, character, opts = {}) {
     if (fight && t - fight.last > FIGHT_GAP) close();
     if (!fight) {
       fight = { t0: t, last: t, ab: {}, casts: [], targets: {}, levels: {}, auras: {}, auraOn: {}, capped: 0, samples: 0, energyAt: null, overkill: 0,
-        evis: [], evisPending: null, taps: [], gems: [], rage: [], auraLog: [], auraLogCut: null, debuffOn: {} };
+        evis: [], evisPending: null, taps: [], gems: [], rage: [], auraLog: [], auraLogCut: null, debuffOn: {},
+        heals: {}, absorbs: {}, healed: new Set(), mana: 0, healStart: false };
       // Buffs that were already running when the fight began.
       for (const name of activeAuras) {
         fight.auraOn[name] = t;
@@ -189,6 +198,7 @@ export function parseCombatLog(text, character, opts = {}) {
   };
 
   const activeAuras = new Set();
+  let lastHurt = -1e9; // when an enemy last hit or missed a player of our group
   const deaths = {}; // unit GUID -> time it died
   const lastHit = {}; // unit GUID -> time of our (or our pet's) last damage on it
   // the power cost of a cast for one power type ("3|4" and "35|3": 35 energy, 3 combo points)
@@ -244,6 +254,39 @@ export function parseCombatLog(text, character, opts = {}) {
     if (ev === "UNIT_DIED") {
       deaths[f[5]] = t;
       if (fight) for (const name of Object.keys(fight.debuffOn)) debuffOff(t, name, f[5]);
+      continue;
+    }
+    // an enemy (reaction hostile, 0x40) acting on a player of our group (mine, party or raid: 0x7)
+    if ((ev === "SWING_DAMAGE" || ev === "SPELL_DAMAGE" || ev === "SWING_MISSED") && (parseInt(f[3], 16) & 0x40) &&
+      f[5]?.startsWith("Player-") && (parseInt(f[7], 16) & 0x7)) lastHurt = t;
+    // SPELL_ABSORBED: the shield's caster is the source. A melee hit's line has 19 fields (caster at 9,
+    // shield name 14, amount 16), a spell's 22 (12, 17, 19).
+    if (ev === "SPELL_ABSORBED") {
+      const o = f.length >= 22 ? 3 : 0;
+      if (f[10 + o]?.startsWith(prefix) && fight && t - fight.last <= FIGHT_GAP) {
+        fight.absorbs[f[14 + o]] = (fight.absorbs[f[14 + o]] ?? 0) + (Number(f[16 + o]) || 0);
+      }
+      continue;
+    }
+    // Our heals: amount at 31 (overheal included), overheal at 33, critical at 35. A heal never
+    // lengthens a fight with damage in it; one in which we only heal needs the group under attack.
+    if (mine && (ev === "SPELL_HEAL" || ev === "SPELL_PERIODIC_HEAL")) {
+      const open = fight && t - fight.last <= FIGHT_GAP;
+      const healing = !open || (fight.healStart && Object.keys(fight.ab).length === 0);
+      if (healing && ev === "SPELL_HEAL" && opts.healOnly && t - lastHurt <= FIGHT_GAP) {
+        const fresh = !open;
+        touch(t);
+        if (fresh) fight.healStart = true;
+      }
+      if (fight && t - fight.last <= FIGHT_GAP) {
+        const h = (fight.heals[f[10]] ??= { n: 0, crit: 0, amount: 0, over: 0 });
+        const over = Math.max(0, Number(f[33]) || 0);
+        h.n++;
+        if (f[35] === "1") h.crit++;
+        h.amount += Math.max(0, (Number(f[31]) || 0) - over);
+        h.over += over;
+        fight.healed.add(f[5]);
+      }
       continue;
     }
     // Our pet (a hunter's beast): source flags say "mine" (0x1) and pet or guardian (0x3000).
@@ -374,6 +417,7 @@ export function parseCombatLog(text, character, opts = {}) {
           fight.casts.push([Math.round((t - fight.t0) * 10), name, Number.isFinite(energy) ? energy : -1, castCp]);
         }
         if (isEnergy && f[12] === f[1]) sampleEnergy(t, energy, Number(f[24]));
+        if (f[22] === MANA && f[12] === f[1]) fight.mana += Number(f[25]) || 0;
         if (PROVABLE.has(name)) {
           // combo points from the cast's own cost, else from what we counted
           const spent = costOf(f[22], f[25], COMBO_POINTS);

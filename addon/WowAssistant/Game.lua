@@ -595,10 +595,20 @@ end
 ---------------------------------------------------------------------------
 -- Combat-log fights written by the uploader (Fights.lua), plus the ones the damage meter saw in
 -- this session that the log does not have yet.
+-- the log's fights with healing in them, newest first as the uploader writes them
+function G.HealFights()
+  local list = {}
+  for _, f in ipairs(WowAssistantFights and WA.key and WowAssistantFights[WA.key] or {}) do
+    if f.heals or f.absorbs then list[#list + 1] = f end
+  end
+  return list
+end
+
 function G.Fights()
   local list = {}
   local fromLog = WowAssistantFights and WA.key and WowAssistantFights[WA.key] or {}
-  for _, f in ipairs(fromLog) do list[#list + 1] = f end
+  -- a fight in which you only healed says nothing about damage (G.HealFights has those)
+  for _, f in ipairs(fromLog) do if not f.healOnly then list[#list + 1] = f end end
   for _, f in ipairs(WA.charDB and WA.charDB.meterFights or {}) do
     local covered = false
     for _, l in ipairs(fromLog) do

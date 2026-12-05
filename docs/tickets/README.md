@@ -81,7 +81,7 @@ Méret: **S** néhány óra, **M** egy-két munkamenet, **L** több munkamenet.
 
 | Ticket | Cím | Méret | Prioritás | Előfeltétel |
 |---|---|---|---|---|
-| [WA-016](WA-016-gyogyitas-naplo.md) | Harcnapló: gyógyítási események | M | közepes | – |
+| [WA-016](WA-016-gyogyitas-naplo.md) | Harcnapló: gyógyítási események (kész) | M | közepes | – |
 | [WA-017](WA-017-gyogyito-keret.md) | Gyógyító keret: HPS, túlgyógyítás, mana | L | közepes | WA-016, WA-032 |
 | [WA-018](WA-018-gyogyitas-priest.md) | Gyógyítómodell: Priest | M | alacsony | WA-017 |
 | [WA-019](WA-019-gyogyitas-paladin.md) | Gyógyítómodell: Paladin | M | alacsony | WA-017 |
