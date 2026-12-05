@@ -543,6 +543,8 @@ end
 -- live price requests ("Árak frissítése")
 ---------------------------------------------------------------------------
 local function AHOpen() return WA.AHLine and WA.AHLine.IsOpen() end
+-- with the scan on opening off, nothing is searched on its own: the line stays free for posting
+local function AutoSearch() return not (WA.AHScan and not WA.AHScan.Auto()) end
 
 function VC.RequestPrices(ids, quiet)
   if not AHOpen() then
@@ -1026,7 +1028,7 @@ local function OnShow()
   frame.qtyBox.setting = false
   dirty = true
   VC.Refresh()
-  if AHOpen() then VC.RefreshTop(true) end
+  if AHOpen() and AutoSearch() then VC.RefreshTop(true) end
 end
 
 function VC.BuildPanel(p)
@@ -1061,7 +1063,7 @@ ev:SetScript("OnEvent", function(_, event, a)
     if Open() then
       VC.Refresh()
       -- after the game's own first searches (and once the line knows the house is open)
-      C_Timer.After(0.5, function() if AHOpen() then VC.RefreshTop(true) end end)
+      C_Timer.After(0.5, function() if AHOpen() and AutoSearch() then VC.RefreshTop(true) end end)
     end
   elseif event == "AUCTION_HOUSE_CLOSED" then
     if Open() then VC.Refresh() end
