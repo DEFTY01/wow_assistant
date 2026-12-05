@@ -11,7 +11,7 @@
 -- The enchant's numbers are converted to the engine's units with its own constants (WoWSims
 -- Forever d5144855 sim/core/base_stats_auto_gen.go: 14 crit rating = 1% crit, 12 dodge rating =
 -- 1% dodge, 5 block rating = 1% block, 10 haste rating = 1% haste, 10 hit rating = 1% hit,
--- 1 defense rating = 1 defense; sim/core/character.go: 10 health per stamina).
+-- 1 defense rating = 1 defense; sim/core/character.go; the hotfix of 1 December 2026: 15 health per stamina).
 -- Procs (Crusader, Fiery Weapon) are listed, not valued: how often they happen is not stated.
 local _, WA = ...
 local L = WA.L
@@ -20,7 +20,7 @@ WA.Enchant = E
 
 E.SIM = "WoWSims Forever d5144855"
 E.RATING = { crit = 14, dodge = 12, block = 5, haste = 10, hit = 10 }
-E.HEALTH_PER_STA = 10
+E.HEALTH_PER_STA = 15 -- hotfix of 1 December 2026: above 20 Stamina (was 10)
 
 -- Weights per spec, as the engine's presets give them (a point of stat or rating; mhDps: one point
 -- of main-hand weapon DPS). Only the stats an enchant can give are kept.

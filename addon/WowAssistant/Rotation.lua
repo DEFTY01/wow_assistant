@@ -77,8 +77,9 @@ R.SINISTER = { { 1, 1752, 3 }, { 6, 1757, 6 }, { 14, 1758, 10 }, { 22, 1759, 15 
 -- Eviscerate, the trainer's ranks: { level, id, min, max, per point }; damage per hit =
 -- min..max + per point × points + 4% of attack power per point (WoWSims sim/rogue/eviscerate.go);
 -- 35 energy. Rank 9 (31016, level 60) is a book (Manual of Eviscerate IX), not the trainer's.
-R.EVISCERATE = { { 1, 2098, 1, 5, 5 }, { 8, 6760, 3, 11, 11 }, { 16, 6761, 6, 20, 19 }, { 24, 6762, 10, 30, 31 },
-  { 32, 8623, 15, 45, 45 }, { 40, 8624, 22, 66, 71 }, { 48, 11299, 34, 102, 110 }, { 56, 11300, 48, 144, 151 } }
+-- Hotfix of December 2026: +11% damage; the numbers are the current Wowhead Forever tooltips.
+R.EVISCERATE = { { 1, 2098, 1, 5, 6 }, { 8, 6760, 3.43, 12.57, 12 }, { 16, 6761, 6.46, 21.54, 21 }, { 24, 6762, 11, 33, 34 },
+  { 32, 8623, 16.5, 49.5, 50 }, { 40, 8624, 24.5, 73.5, 79 }, { 48, 11299, 37.5, 112.5, 122 }, { 56, 11300, 53.5, 160.5, 168 } }
 R.EVIS_AP = 0.04
 -- Slice and Dice: { level, id, melee attack speed % }; 25 energy, 6 + 3 × points seconds
 -- (9 s at 1 point to 21 s at 5), × (1 + Improved Slice and Dice %) (sim/rogue/slice_and_dice.go).
@@ -89,6 +90,7 @@ R.SND_COST, R.SND_BASE, R.SND_POINT = 25, 6, 3
 -- (sim/rogue/shank.go).
 R.SHANK = { { 24, 1329283, 15 }, { 44, 1329549, 25 } }
 R.SHANK_COST, R.SHANK_CD = 5, 10
+R.BOOT_REFUND = 10
 -- Blade Flurry (13877, talent): 25 energy, 2 min cooldown, +20% melee attack speed for 15 s (and a
 -- second target). Adrenaline Rush (13750, talent): 5 min cooldown, energy regeneration +100% for 15 s.
 R.FLURRY = { id = 13877, cost = 25, cd = 120 }
@@ -249,8 +251,8 @@ local function CombatRogue(ctx)
     plan = (L"%s, at 5 points (%d per hit)"):format(PerMin(best.evisRate), Round(evis5)),
     measured = measured and (PerMin(nowR.evis) .. (evisFin and (L", average " .. F1(evisFin.avgCp) .. L" points") or "")) or nil,
     diff = measured and (best.evisRate * evisCast5 - nowR.evis * EvisCast(p.evisDamage)) or nil,
-    from = (L"%s%d (from level %d): %d–%d + %d per point + 4%% AP per point; %s; × %s (Coup de Grace, Aggression). Energy: %d − %s refunded (Relentless Strikes)"):format(
-      WH, er[2], er[1], er[3], er[4], er[5], evisFrom, F1(evisBonus), c.evisCost, F1(5 * perPoint)) }
+    from = (L"%s%d (from level %d): %s–%s + %d per point + 4%% AP per point; %s; × %s (Coup de Grace, Aggression). Energy: %d − %s refunded (Relentless Strikes)"):format(
+      WH, er[2], er[1], F1(er[3]), F1(er[4]), er[5], evisFrom, F1(evisBonus), c.evisCost, F1(5 * perPoint)) }
   rows[#rows + 1] = { name = "Sinister Strike",
     plan = (L"%s, for combo points"):format(PerMin(best.ssRate)),
     measured = measured and PerMin(nowR.ss) or nil,
@@ -354,18 +356,21 @@ R.BACKSTAB_COST, R.BACKSTAB_PCT = 60, 1.5
 -- Mutilate (talent, a dagger in both hands): { level, id, flat per hand }; 60 energy, 2 combo points;
 -- each hand (flat + its normalized weapon damage, the off hand's weapon part × 0.5) × 90%, × 1.2 on a
 -- target with Deadly or Wound Poison (mutilate.go; the off hand's half: sim/core/attack.go).
-R.MUTILATE = { { 40, 399956, 40 }, { 50, 1241582, 57 }, { 60, 1241584, 79 } }
-R.MUTILATE_COST, R.MUTILATE_PCT, R.MUTILATE_POISON = 60, 0.9, 0.2
+-- hotfix of December 2026: 100% weapon damage (was 90%), +50% on a poisoned target (was 20%)
+R.MUTILATE = { { 40, 399956, 44 }, { 50, 1241582, 63 }, { 60, 1241584, 88 } }
+R.MUTILATE_COST, R.MUTILATE_PCT, R.MUTILATE_POISON = 60, 1.0, 0.5
 -- Hemorrhage (talent): 35 energy, 1 combo point, 100% normalized weapon damage (145% with a dagger);
--- the target takes 15% more Rupture and Garrote damage for 15 s (hemorrhage.go).
-R.HEMO = { id = 16511, cost = 35, pct = 1.0, dagger = 1.45, bleed = 0.15 }
+-- the target takes more Rupture and Garrote damage for 15 s (hemorrhage.go).
+-- (hotfix of December 2026: 145% / 210% weapon damage, bleeds +40%)
+R.HEMO = { id = 16511, cost = 35, pct = 1.45, dagger = 2.1, bleed = 0.40 }
 -- Ghostly Strike (talent): 40 energy, 20 s cooldown, 1 combo point, 125% normalized weapon damage
 -- (180% with a dagger in the main hand) (ghostly_strike.go).
 R.GHOSTLY = { id = 14278, cost = 40, cd = 20, pct = 1.25, dagger = 1.8 }
 -- Rupture: { level, id, per tick, per point per tick }; 25 energy; 3 + points ticks of 2 s, each
 -- + 1% of attack power per point, at most 3% (rupture.go).
-R.RUPTURE = { { 20, 1943, 5.00, 1.18 }, { 28, 8639, 7.00, 1.78 }, { 36, 8640, 11.00, 2.37 }, { 44, 11273, 16.00, 2.96 },
-  { 52, 11274, 22.00, 4.14 }, { 60, 11275, 35.00, 4.73 } }
+-- hotfix of December 2026: +18% (the current Wowhead Forever tooltips)
+R.RUPTURE = { { 20, 1943, 6.00, 1.39 }, { 28, 8639, 8.00, 2.10 }, { 36, 8640, 13.00, 2.80 }, { 44, 11273, 19.00, 3.49 },
+  { 52, 11274, 26.00, 4.89 }, { 60, 11275, 41.00, 5.58 } }
 R.RUPTURE_COST = 25
 -- Death Mark (talent; ranks 2–4 from the trainer): { level, id, cap, cap per point }; 25 energy, 10 s
 -- cooldown; it stores 12% per point of your physical damage for 6 s (Rupture and Garrote at twice
@@ -373,6 +378,7 @@ R.RUPTURE_COST = 25
 -- Coup de Grace raises the storage and the cap (death_mark.go).
 R.DEATHMARK = { { 40, 1316709, 63, 102 }, { 48, 1325756, 98, 158 }, { 56, 1325757, 138, 217 }, { 60, 1325758, 156, 245 } }
 R.DM_COST, R.DM_CD, R.DM_STORE, R.DM_AP, R.DM_WINDOW = 25, 10, 0.12, 0.04, 6
+R.DM_CAP = 1.5 -- hotfix of December 2026: the stored damage's cap +50%
 -- Cold Blood (talent): the next Sinister Strike, Backstab, Ambush, Eviscerate or Mutilate crits; 3 min.
 R.COLDBLOOD = { id = 14177, cd = 180 }
 -- the abilities these rotations count themselves (the class model has them among the other sources)
@@ -492,7 +498,9 @@ local function RogueRotation(ctx, tab)
     local boot = Talent(ctx, "Boot Knife")
     local w = sh.oh
     local hit = ((w.min + w.max) / 2 + (sh.ap / 14) * w.speed) * 0.5 * (1 + (tal.dualWield or 0) / 100) * 0.5
-    shank = { id = sr[2], gain = gain, cd = cd, rate = 1 / cd, net = (gain - R.SHANK_COST) / cd, cast = hit * (1 + crit),
+    -- hotfix of December 2026: when Boot Knife triggers, the next finishing move costs 10 less
+    local refund = boot and (boot.vals[1] or 0) / 100 * R.BOOT_REFUND or 0
+    shank = { id = sr[2], gain = gain, cd = cd, rate = 1 / cd, net = (gain + refund - R.SHANK_COST) / cd, cast = hit * (1 + crit),
       cp = boot and (boot.vals[1] or 0) / 100 * (boot.vals[2] or 2) or 0 }
     shank.from = (L"%s%d: costs %d energy, gives %d energy, %s s cooldown%s; 50%% of the off-hand weapon's damage (off hand: × 0.5%s), cannot be avoided, crit only"):format(
       WH, sr[2], R.SHANK_COST, gain, F1(cd), fos and L(" (Flash of Steel rank %s)"):format(fos.rank) or "",
@@ -530,7 +538,7 @@ local function RogueRotation(ctx, tab)
   end
   local cdg = dmTal and Talent(ctx, "Coup de Grace")
   local coupDM = 1 + (cdg and (cdg.vals[2] or 0) or 0) / 100
-  local function DmCap(k) return (dmr[3] + dmr[4] * k + R.DM_AP * k * sh.ap) * (1 + math.min(sh.crit, 100) / 100) * coupDM end
+  local function DmCap(k) return (dmr[3] + dmr[4] * k + R.DM_AP * k * sh.ap) * (1 + math.min(sh.crit, 100) / 100) * coupDM * R.DM_CAP end
   -- a finisher cast at "th or more" points (the WoWSims list): its points and the builds before it
   local function Fin(th, B)
     if th >= 5 then return 5, math.max(0, 5 - ruth) / B.cp end
@@ -672,8 +680,8 @@ local function RogueRotation(ctx, tab)
       plan = evisOk and (L"%s, at %s points (%d per hit)"):format(PerMin(best.e), F1(best.kE), Round(EvisAt(best.kE))) or L"not in the list with Death Mark",
       measured = measured and (PerMin(nowR.evis) .. (evisFin and (L", average " .. F1(evisFin.avgCp) .. L" points") or "")) or nil,
       diff = measured and (best.e * best.evisCast - nowR.evis * EvisCast(p.evisDamage)) or nil,
-      from = (L"%s%d (from level %d): %d–%d + %d per point + 4%% AP per point; × %s (Coup de Grace, Aggression). Energy: %d − %s refunded (Relentless Strikes)"):format(
-        WH, er[2], er[1], er[3], er[4], er[5], F1(evisBonus), c.evisCost, F1(5 * pp)) }
+      from = (L"%s%d (from level %d): %s–%s + %d per point + 4%% AP per point; × %s (Coup de Grace, Aggression). Energy: %d − %s refunded (Relentless Strikes)"):format(
+        WH, er[2], er[1], F1(er[3]), F1(er[4]), er[5], F1(evisBonus), c.evisCost, F1(5 * pp)) }
   end
   for _, x in ipairs(builders) do
     local planRate = (x == B) and best.b or 0
@@ -700,7 +708,7 @@ local function RogueRotation(ctx, tab)
         WH, rr[2], rr[1], F1(rr[3]), F1(rr[4]),
         splat and (L"; Blood Splatter +%d s"):format(splatS) or "",
         serr and (L"; Serrated Blades +%d%%"):format(serr.vals[2] or 0) or "",
-        (hemo and B == hemo) and L"; Hemorrhage +15%" or "", R.RUPTURE_COST) }
+        (hemo and B == hemo) and (L"; Hemorrhage +%d%%"):format(Round(R.HEMO.bleed * 100)) or "", R.RUPTURE_COST) }
   end
   if dmr then
     rows[#rows + 1] = { name = "Death Mark",
@@ -2394,8 +2402,9 @@ end
 -- the base points are flat.
 -- Arcane Shot { level, id, base }: base + 15% of ranged attack power (arcane_shot.go); instant,
 -- 6 s cooldown shared with Summon Hawk (category 1173)
-R.ARCANE_SHOT = { { 6, 3044, 25 }, { 12, 14281, 35 }, { 20, 14282, 50 }, { 28, 14283, 85 }, { 36, 14284, 120 },
-  { 44, 14285, 175 }, { 52, 14286, 220 }, { 60, 14287, 280 } }
+-- hotfix of 4 December 2026: about 30% less (the current tooltips; the attack power part is not published)
+R.ARCANE_SHOT = { { 6, 3044, 18 }, { 12, 14281, 25 }, { 20, 14282, 35 }, { 28, 14283, 60 }, { 36, 14284, 84 },
+  { 44, 14285, 122 }, { 52, 14286, 154 }, { 60, 14287, 196 } }
 R.ARCANE_AP = 0.15
 -- Aimed Shot { level, id, base }: the ranged weapon's normalized damage + base + 9 (aimed_shot.go,
 -- hunter.go normalizedShotBonus); a 2 s cast that ranged haste shortens, 6 s cooldown shared with
@@ -2420,11 +2429,12 @@ R.SNIPER = { { 40, 1310687, 320 }, { 48, 1310785, 450 }, { 58, 1310786, 590 } }
 R.SNIPER_CAST, R.SNIPER_CD = 4, 15
 -- Summon Hawk (talent) { level, id, base }: the dive does base + 5% of ranged attack power, it
 -- cannot miss (OutcomeRangedCritOnly), and leaves 2 hawks for 18 s (summon_hawk.go)
-R.HAWK = { { 25, 1293241, 32 }, { 36, 1293525, 47 }, { 48, 1293526, 85 }, { 60, 1293527, 108 } }
-R.HAWK_AP = 0.05
+-- hotfix of 4 December 2026: about 25% less, 4% of ranged attack power (the current tooltips)
+R.HAWK = { { 25, 1293241, 24 }, { 36, 1293525, 35 }, { 48, 1293526, 64 }, { 60, 1293527, 81 } }
+R.HAWK_AP = 0.04
 R.HAWK_PETS = { n = 2, dur = 18, id = 1293248 }
 -- Hunter's Mark { level, id, ranged attack power against the marked target }: 2 min
-R.MARK = { { 6, 1130, 26 }, { 22, 14323, 59 }, { 40, 14324, 98 }, { 58, 14325, 143 } }
+R.MARK = { { 6, 1130, 15 }, { 22, 14323, 35 }, { 40, 14324, 60 }, { 58, 14325, 90 } } -- hotfix of 4 December 2026
 R.RAPID_FIRE = { id = 3045, level = 26, haste = 40, dur = 15, cd = 300 }
 R.AUTO_SHOT = 75
 local HAPL = SIM .. "ui/specs/hunter/dps/apls/"
@@ -3225,8 +3235,9 @@ R.TOTEM_GCD, R.SHAMAN_GCD = 1, 1.5
 -- Stormstrike (talent): the weapon's normalized damage, 8 s cooldown, then +20% on your next
 -- Lightning Bolt, Chain Lightning or Earth Shock (stormstrike.go)
 R.STORMSTRIKE = { id = 17364, level = 40, cd = 8, pct = 0.2 }
--- Lightning Mastery (talent): 15 s, Lightning Bolt's cast −0.5 s, Chain Lightning no cooldown; 3 min
-R.LMASTERY = { id = 16166, dur = 15, cut = 0.5, cd = 180 }
+-- Lightning Mastery (talent): 15 s, Lightning Bolt's cast −0.5 s, Chain Lightning no cooldown; 2 min
+-- (hotfix of December 2026)
+R.LMASTERY = { id = 16166, dur = 15, cut = 0.5, cd = 120 }
 -- Maelstrom Weapon (talent): each stack takes 20% off Lightning Bolt's cast; 5 stacks make it instant
 R.MAELSTROM = { id = 408505, max = 5 }
 local SHB = SIM .. "ui/specs/shaman/"
@@ -3278,6 +3289,9 @@ local function ShamanRotation(ctx, tab)
   local focus = tFocus and V(tFocus, 1) / 100 or 0
 
   local lbHit = land * (Amt(lb, level) + lb[7] * sp) * CF(bcrit) * (1 + conc) * (1 + 0.5 * over)
+  -- hotfix of December 2026: Maelstrom Weapon, +3/6/9/12/15% Lightning Bolt damage a stack; the
+  -- Enhancement list casts it at 5 stacks only
+  if enh and tMW then lbHit = lbHit * (1 + 0.03 * (tMW.rank or 0) * R.MAELSTROM.max) end
   local clHit = cl and land * (Amt(cl, level) + R.CHAIN_SP * sp) * CF(bcrit) * (1 + conc) * (1 + 0.5 * over / 3) or 0
   local esHit = es and land * (Amt(es, level) + R.EARTH_SP * sp) * CF(scrit) * (1 + conc) or 0
   local fsHit = fs and land * (Amt(fs, level) + R.FLAME_SP * sp) * CF(scrit) * (1 + cof) or 0
@@ -3469,7 +3483,7 @@ local function ShamanRotation(ctx, tab)
     local gain = R.LMASTERY.dur / lbCast * (lbCast / math.max(R.SHAMAN_GCD, lbCast - R.LMASTERY.cut) - 1) * lbHit
     cooldowns[#cooldowns + 1] = { name = "Lightning Mastery", value = gain, plan = L"whenever it is ready, with Flame Shock up" .. (L": +%d damage"):format(Round(gain)),
       measured = Used("Lightning Mastery"),
-      from = (L"%s%d: 15 s of Lightning Bolt casts %s s shorter and Chain Lightning without a cooldown; 3 min cooldown (the shorter bolts counted)"):format(WH, R.LMASTERY.id, F1(R.LMASTERY.cut)) }
+      from = (L"%s%d: 15 s of Lightning Bolt casts %s s shorter and Chain Lightning without a cooldown; 2 min cooldown (the shorter bolts counted)"):format(WH, R.LMASTERY.id, F1(R.LMASTERY.cut)) }
   end
 
   local priority = {}

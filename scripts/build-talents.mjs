@@ -77,6 +77,24 @@ const luaStr = (s) => '"' + String(s).replace(/[\\"]/g, (c) => "\\" + c).replace
 // The numbers of a rank's text, in order ("by 0.1 sec", "by 7%", "3 Energy"): what a rank changes.
 const numbers = (s) => [...String(s).matchAll(/\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
 
+// The talent calculator's data lags behind the hotfixes: the texts changed by Blizzard's hotfixes of
+// 4 and 7 December 2026, checked against the Wowhead Forever spell tooltips on 5 December. Each is
+// [old, new] per rank; a rank whose text no longer has the old part is left as it is.
+const per = (before, after) => (d, r) => d.replace(before(r), after(r));
+const HOTFIX = {
+  "Hunter/Lone Wolf": per(() => "20% increased", () => "15% increased"),
+  "Rogue/Aggression": per((r) => `by ${r * 5}%`, (r) => `by ${r * 10}%`),
+  "Rogue/Mutilate": (d) => d.replace("90% weapon", "100% weapon").replace("additional 40 ", "additional 44 ").replace("by 20% against", "by 50% against"),
+  "Rogue/Hemorrhage": (d) => d.replace("100% weapon", "145% weapon").replace("(145% if", "(210% if").replace("15% increased Rupture", "40% increased Rupture"),
+  "Priest/Shadow Weaving": per(() => "by 2% for", () => "by 3% for"),
+  "Priest/Improved Mind Flay": per((r) => `deals ${r * 10}% more`, (r) => `deals ${[18, 25][r - 1]}% more`),
+  "Shaman/Call of Thunder": (d) => d.includes("Mana cost") ? d : `${d} Also reduces the Mana cost of Lightning Bolt and Chain Lightning by 50%.`,
+  "Shaman/Maelstrom Weapon": (d, r) => d.includes("hit with spells") ? d
+    : `${d} Increases your chance to hit with spells by ${[1, 3, 5, 7, 9][r - 1]}%, and each stack increases Lightning Bolt's damage by ${r * 3}%.`,
+  "Druid/Natural Reaction": per((r) => `dodge chance by ${r}%`, (r) => `dodge chance by ${r * 2}%`),
+  "Paladin/Improved Righteous Fury": per((r) => `by ${r * 3}%`, (r) => `by ${r * 4}%`),
+};
+
 const byClass = {};
 const problems = [];
 for (const [id, tree] of Object.entries(raw.trees)) {
@@ -94,8 +112,10 @@ for (const [id, tree] of Object.entries(raw.trees)) {
     for (let r = 1; r <= ranks; r++) {
       const d = (t.descriptions?.[r] ?? "").replace(/\s+/g, " ").trim();
       if (!d) problems.push(`${cls} ${t.name}: nincs leírás a(z) ${r}. ranghoz`);
-      desc.push(d);
-      vals.push(numbers(d));
+      const fix = HOTFIX[`${cls}/${t.name}`];
+      const now = fix ? fix(d, r) : d;
+      desc.push(now);
+      vals.push(numbers(now));
     }
     const req = t.requires?.[0];
     if (req && !nameOf[req.id]) problems.push(`${cls} ${t.name}: az előfeltétel (${req.id}) nincs a fában`);
