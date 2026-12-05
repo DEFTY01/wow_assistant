@@ -4594,6 +4594,24 @@ R.HEALS = {
 R.HEAL_BOOK = { [25314] = true, [25315] = true, [25316] = true, [25292] = true, [25297] = true, [25299] = true, [25357] = true }
 R.HEAL_GCD = 1.5
 
+-- The talent heals, same shape (a 13th number: the tick's gain per level). Values: WoWSims Forever
+-- spell data and the current Wowhead Forever tooltips, after the hotfixes of December 2026 (Holy Shock
+-- heals 20% more). Penance is its three volleys over 2 s; Riptide is its heal over time only.
+R.HEALS["Holy Shock"] = { { 30, 1311606, 137, 0, 30, 0, 0.429, 160, 0, 0, 0, 0 }, { 40, 20473, 187, 0, 40, 0, 0.429, 225, 0, 0, 0, 0 },
+  { 48, 20929, 276, 0, 48, 0, 0.429, 275, 0, 0, 0, 0 }, { 56, 20930, 384, 0, 56, 0, 0.429, 325, 0, 0, 0, 0 } }
+R.HEALS["Penance"] = { { 30, 402174, 378, 2.61, 39, 2, 0.57, 150, 0, 0, 0, 0 }, { 40, 1240720, 600, 2.94, 49, 2, 0.57, 220, 0, 0, 0, 0 },
+  { 50, 1240721, 804, 3.81, 59, 2, 0.57, 270, 0, 0, 0, 0 }, { 60, 1316995, 1275, 0, 60, 2, 0.57, 385, 0, 0, 0, 0 } }
+R.HEALS["Prayer of Mending"] = { { 40, 401859, 172, 0, 40, 0, 0.429, 210, 0, 0, 0, 0 }, { 50, 1240826, 298, 0, 50, 0, 0.429, 305, 0, 0, 0, 0 },
+  { 60, 1240827, 413, 0, 60, 0, 0.429, 390, 0, 0, 0, 0 } }
+R.HEALS["Wild Growth"] = { { 40, 408120, 0, 0, 48, 3, 0, 550, 40, 0.066, 7, 7, 1 }, { 50, 1238214, 0, 0, 58, 3, 0, 755, 60, 0.066, 7, 7, 1.3 },
+  { 60, 1238215, 0, 0, 68, 3, 0, 1050, 97, 0.066, 7, 7, 1.6 } }
+R.HEALS["Riptide"] = { { 40, 408521, 0, 0, 48, 0, 0, 150, 89, 0.1, 5, 15, 0 }, { 50, 1239242, 0, 0, 58, 0, 0, 180, 115, 0.1, 5, 15, 0 },
+  { 60, 1239243, 0, 0, 68, 0, 0, 230, 161, 0.1, 5, 15, 3.7 } }
+-- talent heals: counted only with the talent; the ones with a cooldown are used when ready
+local HEAL_TALENT = { PRIEST = { "Penance", "Prayer of Mending" }, PALADIN = { "Holy Shock" }, DRUID = { "Wild Growth" },
+  SHAMAN = { "Riptide" } }
+local HEAL_CD = { ["Holy Shock"] = 10, ["Penance"] = 12, ["Prayer of Mending"] = 10, ["Wild Growth"] = 6, ["Riptide"] = 12 }
+
 -- the lines of each class; "ladder": the later spell replaces the earlier one
 local HEAL_LINES = {
   PRIEST = { { "Lesser Heal", "Heal", "Greater Heal" }, { "Flash Heal" }, { "Renew" }, { "Prayer of Healing" } },
@@ -4602,15 +4620,17 @@ local HEAL_LINES = {
   SHAMAN = { { "Healing Wave" }, { "Lesser Healing Wave" }, { "Chain Heal" } },
 }
 local HEAL_GROUP = { ["Prayer of Healing"] = { n = 5, mult = 5, said = "on 5 targets" },
+  ["Wild Growth"] = { n = 5, mult = 5, said = "on 5 targets" },
+  ["Prayer of Mending"] = { n = 5, mult = 5, said = "if all 5 jumps heal" },
   ["Chain Heal"] = { n = 3, mult = 1.75, said = "on 3 targets (each jump heals half)" } }
 local HEAL_EXTRA = {
-  PRIEST = { { "Penance", "your instant volley: use it when it is ready" }, { "Prayer of Mending", "keep it on the one taking hits" },
+  PRIEST = {
     { "Divine Aegis", "your critical heals leave a shield" } },
-  PALADIN = { { "Holy Shock", "your instant heal for emergencies and while moving" }, { "Light's Vigil", "put it on the one taking hits" },
+  PALADIN = { { "Light's Vigil", "put it on the one taking hits" },
     { "Divine Favor", "use it before a big heal that must land hard" } },
-  DRUID = { { "Swiftmend", "instant heal from a Rejuvenation or Regrowth that is running" }, { "Wild Growth", "when the group is hurt at once" },
+  DRUID = { { "Swiftmend", "instant heal from a Rejuvenation or Regrowth that is running" }, 
     { "Bloom", "let Rejuvenation and Regrowth run out: the end heals too" } },
-  SHAMAN = { { "Riptide", "keep it on the one taking hits; Chain Heal on them heals more" },
+  SHAMAN = {
     { "Nature's Swiftness", "an instant Healing Wave in an emergency" }, { "Mana Tide Totem", "when the group runs out of mana" } },
 }
 
@@ -4673,7 +4693,7 @@ local function HealerRotation(ctx)
     local direct = 0
     if r[3] > 0 then direct = (r[3] + r[4] * lv + r[7] * power) * mult * (1 + c * critBonus) end
     local hot = 0
-    if r[9] > 0 then hot = (r[9] + r[10] * power) * ticks * hotMult end
+    if r[9] > 0 then hot = (r[9] + (r[13] or 0) * lv + r[10] * power) * ticks * hotMult end
     local group = HEAL_GROUP[name]
     local total = (direct + hot) * (group and group.mult or 1)
     local spent = cost
@@ -4696,13 +4716,20 @@ local function HealerRotation(ctx)
     for _, name in ipairs(ladder) do got = Add(name) or got end
     if got then spells[#spells + 1] = got end
   end
+  for _, name in ipairs(HEAL_TALENT[class]) do
+    local got = T(name) and Add(name)
+    if got then got.cd = HEAL_CD[name] spells[#spells + 1] = got end
+  end
   if #spells == 0 then return nil, L"you have no healing spell at this level yet" end
 
   local rows, byHps, byHpm, hot, group = {}, nil, nil, nil, nil
   for _, x in ipairs(spells) do
     rows[#rows + 1] = { name = x.name, level = x.rank[1], amount = Round(x.heal), hps = x.hps, hpm = x.hpm, cost = Round(x.cost),
-      note = (x.group and x.group.said) or (x.over and ("over " .. x.dur .. " s")) or "", from = x.from }
-    if x.group then
+      note = ((x.group and x.group.said) or (x.over and ("over " .. x.dur .. " s")) or "")
+        .. (x.cd and ((x.group or x.over) and ", " or "") .. x.cd .. " s cooldown" or ""), from = x.from }
+    if x.cd then
+      -- not what you can cast again and again: neither the fastest nor the cheapest
+    elseif x.group then
       group = x
     else
       if not x.hot and (not byHps or x.quick > byHps.quick) then byHps = x end
@@ -4716,6 +4743,11 @@ local function HealerRotation(ctx)
     if x and not seen[x.name] then
       seen[x.name] = true
       priority[#priority + 1] = { name = x.name, when = when }
+    end
+  end
+  for _, x in ipairs(spells) do
+    if x.cd then
+      P(x, x.group and "when ready and several are hurt" or x.over and "when ready, on the one taking hits" or "when ready, for a quick heal")
     end
   end
   P(hot, "on the one taking steady damage, before they are low")
@@ -4735,7 +4767,7 @@ local function HealerRotation(ctx)
   local notes = {
     "How: each heal alone, the highest rank you can learn at your level (book ranks when your spellbook has them), with your healing power, crit and the talents named in each line.",
     "A calculation, not a fixed rotation: healing follows who is hurt. Your fights are not compared here.",
-    "A heal over time counts all of its ticks against one global cooldown. Not counted: overhealing, mana regeneration, set bonuses, trinkets, the talent spells in the tips.",
+    "A heal over time counts all of its ticks against one global cooldown. Not counted: overhealing, mana regeneration, set bonuses, trinkets, the spells in the tips.",
   }
   local summary = ("In a hurry %s (%d per second), to save mana %s (%.1f per mana)."):format(
     byHps and byHps.name or "-", byHps and Round(byHps.quick) or 0, byHpm and byHpm.name or "-", byHpm and byHpm.hpm or 0)
@@ -4827,6 +4859,8 @@ R.SPELL = {
   ["Holy Strike"] = { 679, "classicon_paladin" },
   ["Consecration"] = { 26573, "spell_holy_innerfire" },
   ["Holy Shock"] = { 20473, "spell_holy_searinglight" },
+  ["Penance"] = { 402174, "spell_holy_penance" }, ["Prayer of Mending"] = { 401859, "spell_holy_prayerofmendingtga" },
+  ["Wild Growth"] = { 408120, "ability_druid_flourish" }, ["Riptide"] = { 408521, "spell_nature_riptide" },
   ["Swift Judgement"] = { 1310994, "ability_paladin_judgementred" },
   ["Shadow Word: Pain"] = { 589, "spell_shadow_shadowwordpain" },
   ["Mind Blast"] = { 8092, "spell_shadow_unholyfrenzy" },

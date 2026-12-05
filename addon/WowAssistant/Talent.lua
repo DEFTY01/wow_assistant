@@ -883,7 +883,7 @@ T.EFFECTS = WA.LR {
     ["Lightning Mastery"] = { reason = COOLDOWN("WA-012a") },
     -- Restoration
     ["Improved Healing Wave"] = { reason = HEALED },
-    ["Tidal Focus"] = { { key = "tidalHit", val = 2, what = "hit %", stat = { "hit", "spellHit" } }, sheet = L"the game's hit modifiers (GetHitModifier, GetSpellHitModifier) already include it", partial = L"healing mana cost" },
+    ["Tidal Focus"] = { { key = "tidalHit", val = 2, what = "hit %", stat = { "hit", "spellHit" } }, sheet = L"the game's hit modifiers (GetHitModifier, GetSpellHitModifier) already include it", partial = L"healing mana cost: counted in your heals on the Combat page (healer specs)" },
     Mindfulness = { reason = MANA },
     ["Natural Grace"] = { reason = THREAT },
     ["Totemic Focus"] = { reason = MANA },
