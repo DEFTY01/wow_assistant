@@ -308,7 +308,6 @@ function Line.Search(itemID, onDone, opts)
 end
 
 -- Background searches waiting (not counting the one out).
-function Line.Waiting() return #queue end
 function Line.Busy() return active ~= nil or reserved ~= nil end
 
 local ev = CreateFrame("Frame")

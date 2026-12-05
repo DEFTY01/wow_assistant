@@ -95,7 +95,6 @@ local function Copy(v, seen)
   for k, x in pairs(v) do t[Copy(k, seen)] = Copy(x, seen) end
   return t
 end
-WA.Copy = Copy
 
 ---------------------------------------------------------------------------
 -- long jobs without freezing the game

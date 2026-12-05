@@ -59,7 +59,6 @@ local PAGES = {
     { L"History", "farm.hist" },
   } },
 }
-UI.PAGE_TABS = PAGES
 UI.sub = {} -- page -> the tab shown
 
 local function Matches(tab, id)

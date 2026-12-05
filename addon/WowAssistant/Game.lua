@@ -9,7 +9,6 @@ WA.Game = G
 local M = WA.Model
 
 local QUALITY = { [0] = "POOR", "COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY" }
-G.QUALITY = QUALITY
 local SCAN_FRESH = 12 * 3600 -- the web app uses in-game scans younger than 12 hours
 
 local function R() return WowAssistantRecipes end
@@ -565,7 +564,6 @@ local function Depth(b)
   local bought = DEPTH - need
   return bought > 0 and M.Round(cost / bought) or nil
 end
-G.Depth = Depth
 
 -- unit(id): vendor price for the reagents vendors sell when cheaper, else the auction depth price
 -- (order books of the full scan, refreshed live), else the cheapest unit price of the last scan.
@@ -641,7 +639,6 @@ local function AmmoDps(link)
   end
   return nil
 end
-G.AmmoDps = AmmoDps
 
 -- An item only other classes may use: the tooltip's "Classes: Warrior" line (the client's
 -- ITEM_CLASSES_ALLOWED) without this character's class. Kept per item once the tooltip is whole;

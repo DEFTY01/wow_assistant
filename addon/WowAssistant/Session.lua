@@ -36,8 +36,6 @@ local LUCK_QUALITY    = 2     -- ettől a minőségtől (zöld) ritka drop, ami 
 local BAG_WARN        = 8     -- ennyi szabad hely alatt látszik a táska a sávon
 local WARN_EVERY      = 900   -- cél-tempó figyelmeztetés gyakorisága (mp)
 local LEVEL_GROWTH    = 1.06  -- becslés a táblán túli szintekre
-local REST_PER_8H     = 0.05  -- fogadóban 8 óra alatt a szint 5%-a gyűlik (kb.)
-local REST_CAP        = 1.5   -- pihent XP felső korlátja: 1,5 szint
 
 -- Szintlépéshez szükséges XP szintenként (a WoW Forever mentéseiből ellenőrizve).
 local XP_TABLE = {
@@ -681,14 +679,6 @@ local function LevelAdvice()
     out[#out + 1] = (L"You have %s rested XP: while it lasts, killing mobs gives double XP."):format(Abbrev(rested))
   end
   return out
-end
-
-local function RestedRate()
-  local r = Rate(session.restedUsed, session.active, MIN_RATE_ACTIVE)
-  if r and r > 0 then return r end
-  local kill = Rate(session.xpSrc.kill, session.active, MIN_RATE_ACTIVE)
-  if kill and kill > 0 then return kill / 2 end
-  return nil
 end
 
 ---------------------------------------------------------------------------

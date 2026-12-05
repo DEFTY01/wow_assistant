@@ -294,7 +294,6 @@ local function PricesAt(reag, buyers)
   end
   return oldest
 end
-VC.STALE = STALE
 
 -- How many of `crafts` your gold pays for, cheapest listings first.
 local function Affordable(reag, crafts, money)
@@ -313,7 +312,6 @@ local function Affordable(reag, crafts, money)
   end
   return crafts
 end
-VC.Affordable = Affordable
 
 -- Your professions and skill (Game.lua: skill lines or the profession API, whichever the client has).
 local function MyProfessions()
@@ -435,7 +433,6 @@ function VC.Compute() Compute() return results, unpriced end
 -- merchant when cheaper). A merchant that pays more than the auction house wins, as on the web.
 -- The materials are priced by the unit: a listing sold only whole (the web app's books mark
 -- those) counts only the units the craft uses, not the whole stack.
-VC.AH_CUT = AH_CUT
 
 local function AHValue(r, prices, qty, isKnown)
   local price = prices[r.product]
@@ -499,7 +496,7 @@ end
 
 -- Recipes you know, read whenever a profession window is open.
 local function ScanKnown()
-  local name, rank
+  local name
   if C_TradeSkillUI and C_TradeSkillUI.GetTradeSkillLine then
     local _, n = C_TradeSkillUI.GetTradeSkillLine()
     name = n
@@ -622,6 +619,7 @@ local function Short(c)
   else t = ("%d|cffeda55fc|r"):format(k) end
   return neg and ("|cffff5050-|r" .. t) or t
 end
+VC.Short = Short
 local function Coins(c) return GetCoinTextureString and GetCoinTextureString(math.floor(c + 0.5)) or Short(c) end
 local function Signed(c)
   if not c then return "|cff888888–|r" end
@@ -719,7 +717,6 @@ local function Build(f)
     dirty = true
     VC.Refresh()
   end
-  f.SetQty = SetQty
   local minus = St.Button(f, "–", 24, function() SetQty((VC.filter.qty or 2) - (IsShiftKeyDown() and 10 or 1)) end)
   minus:SetPoint("LEFT", ql, "RIGHT", 8, 0)
   local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
@@ -1058,7 +1055,6 @@ local ev = CreateFrame("Frame")
 local function RefreshNow() dirty = true VC.Refresh() end
 local function SoonRefresh() WA.AfterWave(RefreshNow, 0.5) end
 local function Wanted(id) return requested[id] or VC.reagents[id] or products[id] or false end
-VC.Wanted = Wanted
 
 ev:SetScript("OnEvent", function(_, event, a)
   if event == "AUCTION_HOUSE_SHOW" then

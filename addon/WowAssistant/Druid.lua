@@ -466,10 +466,7 @@ function D.Summary(r, ctx)
   return s
 end
 
-local function Clock(start, tenths)
-  local s = (start or 0) + (tonumber(tenths) or 0) / 10
-  return date and date(L"%m/%d %H:%M:%S", math.floor(s)) or tostring(math.floor(s))
-end
+local Clock = WA.Model.Clock
 
 -- Advice from all the recorded fights (instead of the rogue's).
 function D.Advise(r, fights)

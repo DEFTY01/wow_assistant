@@ -427,10 +427,7 @@ function PA.Summary(r, ctx, fights)
   return s
 end
 
-local function Clock(start, tenths)
-  local s = (start or 0) + (tonumber(tenths) or 0) / 10
-  return date and date(L"%m/%d %H:%M:%S", math.floor(s)) or tostring(math.floor(s))
-end
+local Clock = WA.Model.Clock
 
 function PA.Advise(r, fights)
   local C = WA.Combat

@@ -495,7 +495,6 @@ function H.Summary(r, ctx)
   s.stingUptime = sting and math.min(100, sting.n * 3 / secs * 100) or 0
   for _, a in ipairs(r.auras or {}) do
     if a.name == "Aspect of the Hawk" then s.hawk = a.uptimePct end
-    if a.name == "Aspect of the Monkey" then s.monkey = a.uptimePct end
   end
   for _, a in ipairs(r.abilities) do
     local landed = (a.hit or 0) + (a.crit or 0) + (a.glance or 0)

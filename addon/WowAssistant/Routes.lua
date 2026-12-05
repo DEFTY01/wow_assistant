@@ -44,7 +44,6 @@ local function SkillUpChance(r, skill)
   if skill < r.yellow then return 1 end
   return (r.grey - skill) / (r.grey - r.yellow)
 end
-Routes.SkillUpChance = SkillUpChance
 
 local function CraftCost(r, book)
   local cost = 0

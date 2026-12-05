@@ -63,7 +63,6 @@ local function DB()
   end
   return d
 end
-F.DB = DB
 
 local function Info(x) return (C_Item and C_Item.GetItemInfo or GetItemInfo)(x) end
 
@@ -73,7 +72,6 @@ local function SellOf(x)
   local sell = Plain(select(11, Info(x)))
   return type(sell) == "number" and sell or nil
 end
-F.SellOf = SellOf
 
 local function ItemName(id)
   local name = (C_Item and C_Item.GetItemNameByID and Plain(C_Item.GetItemNameByID(id))) or Plain(Info(id))
@@ -90,17 +88,7 @@ local function Money()
   return type(m) == "number" and m or nil
 end
 
-local function Short(c)
-  if not c then return "|cff888888–|r" end
-  local neg = c < 0
-  c = math.floor(math.abs(c) + 0.5)
-  local g, s, k = math.floor(c / 10000), math.floor(c % 10000 / 100), c % 100
-  local t
-  if g > 0 then t = ("%d|cffffd700g|r %02d|cffc7c7cfs|r"):format(g, s)
-  elseif s > 0 then t = ("%d|cffc7c7cfs|r %02d|cffeda55fc|r"):format(s, k)
-  else t = ("%d|cffeda55fc|r"):format(k) end
-  return neg and ("|cffff5050-|r" .. t) or t
-end
+local Short = WowAssistantVC.Short
 F.Short = Short
 
 -- Whether the seller is you ("Name" or "Name-Realm"); me: your name, when the caller has it.
@@ -637,7 +625,6 @@ local function BagCounts()
   for _, s in ipairs(Stacks()) do t[s.id] = (t[s.id] or 0) + s.count end
   return t
 end
-F.BagCounts = BagCounts
 
 -- Stacks wholly made of what was bought this way.
 function F.SellableStacks()
@@ -757,7 +744,6 @@ local function Reconcile()
   end
   inbox = nil
 end
-F.ReadInbox, F.Reconcile = ReadInbox, Reconcile
 
 ---------------------------------------------------------------------------
 -- window

@@ -18,7 +18,6 @@ WA.Style = S
 local FONT_DIR = "Interface\\AddOns\\WowAssistant\\Fonts\\"
 S.BODY = FONT_DIR .. "FiraSans-Medium.ttf"
 S.TITLE = FONT_DIR .. "Cinzel-Black.ttf"
-S.GOLD = { 1, 0.82, 0 }
 
 ---------------------------------------------------------------------------
 -- fonts

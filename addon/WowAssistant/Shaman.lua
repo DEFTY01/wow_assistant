@@ -64,7 +64,6 @@ local function IsTotem(name)
   local base = name:gsub(" %(dot%)$", "")
   return base:sub(1, 5) == "Pet: " or S.TOTEM[base] == true
 end
-S.IsTotem = IsTotem
 
 ---------------------------------------------------------------------------
 -- the model

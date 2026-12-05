@@ -64,13 +64,6 @@ function LT.Price(id)
 end
 local Price = LT.Price
 
-local function ItemsValue(items)
-  local v = 0
-  for id, qty in pairs(items or {}) do v = v + Price(id) * qty end
-  return v
-end
-LT.ItemsValue = ItemsValue
-
 local function Learn(unit)
   local guid = UnitGUID and Plain(UnitGUID(unit))
   if type(guid) ~= "string" then return nil end

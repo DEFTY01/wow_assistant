@@ -1404,7 +1404,6 @@ R.AW_CAST, R.AW_CD, R.AW_MANA = 3.5, 6, 5
 -- the talents' buffs and debuffs
 R.FIRE_VULN = { id = 22959, recast = 5 }  -- Improved Scorch's debuff; the list renews it with 5 s left
 R.HEATING = { id = 400625, talent = 400624 }
-R.IGNITE = { id = 412538 }
 R.BARRAGE = { id = 400589, tick = 0.5 }
 -- Combustion: the crit buff (28682) starts at one stack and gains one a landed Fire hit, up to 10;
 -- 3 crits end it, and its 3 min cooldown starts then (sim/mage/combustion.go)

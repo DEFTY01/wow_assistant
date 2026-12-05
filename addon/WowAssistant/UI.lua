@@ -2102,7 +2102,6 @@ function UI.pages.combat()
     if cm then
       local spec = G.Spec and G.Spec() or {}
       local mainTab, pts = spec.tab, spec.tab and (spec.points[spec.tab] or 0) or 0
-      local level = UnitLevel and UnitLevel("player") or 0
       local rows5 = {}
       for i, t in ipairs(cm.tabs) do
         local mine = mainTab == i
@@ -2427,7 +2426,6 @@ local function MoneyShort(c)
   if c >= 100 then return ("%ds"):format(math.floor(c / 100)) end
   return ("%dc"):format(c)
 end
-UI.MoneyShort = MoneyShort
 local function BoostIcon(b, size)
   return ("|TInterface\\Icons\\%s:%d:%d:0:0:64:64:5:59:5:59|t"):format(b.icon or "INV_Misc_QuestionMark", size or 14, size or 14)
 end
@@ -2963,7 +2961,6 @@ local function TalentRedraw(msg)
   UI.cache.talent = nil
   UI.Draw()
 end
-UI.TalentRedraw = TalentRedraw
 
 local function S2(n) return WA.Talent.Signed(n) end
 

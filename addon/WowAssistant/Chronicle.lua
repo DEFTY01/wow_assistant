@@ -28,7 +28,7 @@ local CATEGORIES = WA.LR {
   { id = "survivor", label = L"Survivor" },
 }
 
-local db, me, myKey, charDb
+local db, me, myKey
 local lastXP, lastXPMax
 local lastBroadcast, lastReply = 0, 0
 local ready = false
@@ -518,7 +518,6 @@ WA.onLoad[#WA.onLoad + 1] = function()
   db.guild = db.guild or {}
   MergeSpacedMembers()
   if db.share == nil then db.share = false end
-  charDb = WA.charDB
   if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(PREFIX) end
 end
 

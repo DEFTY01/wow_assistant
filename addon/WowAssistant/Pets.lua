@@ -87,9 +87,6 @@ P.ABILITY = WA.LR {
   Cower = { hu = L"Lowers the pet's threat: if the pet tanks, do not teach it.", prio = 9 },
 }
 
-local DIET_EN = WA.LR { meat = L"meat", fish = L"fish", bread = L"bread", cheese = L"cheese", fruit = L"fruit", fungus = L"fungus" }
-P.DIET_EN = DIET_EN
-
 local function Data() return WowAssistantPets end
 function P.HasData() return Data() ~= nil end
 
@@ -108,7 +105,6 @@ function P.Beasts()
   end
   return beasts
 end
-function P.Reset() beasts = nil end
 
 -- Attack speed in seconds, and how much faster than the normal 2.0.
 function P.Speed(b) return (b.speed or 200) / 100 end

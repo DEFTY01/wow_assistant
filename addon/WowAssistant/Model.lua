@@ -24,6 +24,12 @@ WA = WA or {}
 local M = {}
 WA.Model = M
 
+-- a fight's time of day: its start plus the tenths of a second since
+function M.Clock(start, tenths)
+  local s = (start or 0) + (tonumber(tenths) or 0) / 10
+  return date and date(L"%m/%d %H:%M:%S", math.floor(s)) or tostring(math.floor(s))
+end
+
 local function Stable(list, less)
   for i, v in ipairs(list) do v.__i = i end
   table.sort(list, function(a, b)
@@ -135,7 +141,6 @@ end
 -- Hack and Slash: an axe (0) or a sword (7) gives its hand's landed attacks an extra attack.
 local AXE_SWORD = { [0] = true, [7] = true }
 local function ExtraAttack(w, p) return (w and AXE_SWORD[w.sub] and (p.hackSlash or 0) / 100) or 0 end
-M.RogueExtraAttack = ExtraAttack
 
 -- Simplified sustained single-target DPS for a Sinister Strike / Eviscerate rogue.
 function M.Dps(sh, p)
@@ -282,8 +287,6 @@ M.CLASSES = {
   },
 }
 -- Kept for code that still asks about the rogue's list.
-M.ARMOR_SUBS = M.CLASSES.ROGUE.armor
-M.WEAPON_SUBS = M.CLASSES.ROGUE.weapon
 
 -- Can this class (at this level) use an item of this item class and subclass?
 function M.UsableSub(class, itemClass, sub, level)
@@ -500,7 +503,6 @@ function M.Usable(class, item, level)
   if item.itemClass == 2 then return item.stats.weapon ~= nil end
   return item.itemClass == 4
 end
-function M.RogueUsable(item) return M.Usable("ROGUE", item) end
 
 -- An item only some classes may use: Wowhead Forever's "Classes:" line, in GameData.lua's loot
 -- rows as field 26 ("WARRIOR" or "PRIEST,MAGE,WARLOCK"; "" any class). Not a string: not known,
@@ -562,7 +564,6 @@ local function DescribeEffect(e)
   if e.statPct then bits[#bits + 1] = (L"+%d%% stats"):format(Round(e.statPct * 100)) end
   return table.concat(bits, ", ")
 end
-M.DescribeEffect = DescribeEffect
 
 function M.ResolveBuffs(level, selected, D)
   local out = {}
