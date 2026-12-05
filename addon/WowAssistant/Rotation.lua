@@ -4603,7 +4603,7 @@ local function HealerRotation(ctx)
   local class = ctx.class
   local level = ctx.level or input.level or 0
   local power = input.healing or 0
-  local crit = math.max(0, math.min(input.spellCrit or 0, 100)) / 100
+  local crit = math.max(0, math.min(input.healCrit or input.spellCrit or 0, 100)) / 100
   local specName = ctx.spec and ctx.spec.name or input.spec and input.spec.name or "Healer"
   local function T(name) return Talent(ctx, name) end
   local function V(name) local t = T(name) return t and t.vals[1] or 0 end
@@ -4662,7 +4662,7 @@ local function HealerRotation(ctx)
     local total = (direct + hot) * (group and group.mult or 1)
     local spent = cost
     if V("Illumination") > 0 and direct > 0 then
-      spent = cost - r[8] * crit * 0.5
+      spent = cost - r[8] * crit * 0.5 * math.min(100, V("Illumination")) / 100
       Use("Illumination")
     end
     local x = { name = name, rank = r, heal = total, cost = cost, cast = cast, dur = dur, hot = r[9] > 0 and direct == 0,

@@ -1166,6 +1166,8 @@ local function Folded(id, who)
   return false
 end
 
+local function Open(frame) return frame and frame.IsShown and frame:IsShown() == true end
+
 local function OnLootChat(msg)
   msg = Plain(msg)
   if type(msg) ~= "string" then return end
@@ -1175,6 +1177,8 @@ local function OnLootChat(msg)
   if not link then return end
   -- your own loot always; the others' only in a group
   if not self and not (IsInGroup and IsInGroup()) then return end
+  -- the game says "You receive item" for what you buy, take from the mail or get in a trade too
+  if self and (Open(MerchantFrame) or Open(MailFrame) or Open(TradeFrame)) then return end
   LT.Remember(self and Me() or Short(name), link, count, self)
   if not FeedOn() or Folded(ItemId(link), self and Me() or Short(name)) then return end
   if self and db.self == false then return end

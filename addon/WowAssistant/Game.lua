@@ -927,7 +927,8 @@ function G.ModelInput()
   local healSchool = ({ PRIEST = 2, PALADIN = 2, DRUID = 4, SHAMAN = 4 })[input.class]
   if healSchool then
     input.healing = Read("healing", GetSpellBonusHealing) or 0
-    input.spellCrit = input.spellCrit or Read("hcrit", GetSpellCritChance, healSchool) or 0
+    input.healCrit = Read("hcrit", GetSpellCritChance, healSchool) or 0
+    input.spellCrit = input.spellCrit or input.healCrit
     input.knownIds = input.knownIds or KnownSpellIds()
   end
   -- Feral: the spellbook (Omen of Clarity), mana and what a Shifting Power costs now
