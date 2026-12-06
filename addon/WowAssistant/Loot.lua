@@ -950,8 +950,25 @@ end
 -- the rolls still going, the newest first: { link, id, t, picks }
 function LT.Live()
   local list, now = {}, time()
-  for _, d in pairs(open) do
-    if d.link and now - d.t <= LIVE_FOR then list[#list + 1] = d end
+  -- The chat keys a roll by its history id ("h..") and the Loot History by the item ("i.."): one
+  -- drop then sits in two entries. The item's entry is shown, with the chat's picks it lacks.
+  local byItem = {}
+  for k, d in pairs(open) do
+    if type(k) == "string" and k:sub(1, 1) == "i" and d.link and now - d.t <= LIVE_FOR then byItem[d.id or k] = d end
+  end
+  for k, d in pairs(open) do
+    if d.link and now - d.t <= LIVE_FOR then
+      local twin = type(k) == "string" and k:sub(1, 1) == "h" and byItem[d.id or false] or nil
+      if twin then
+        for who, p in pairs(d.picks or {}) do
+          local have = false
+          for other in pairs(twin.picks) do if SameName(other, who) then have = true break end end
+          if not have then twin.picks[who] = p end
+        end
+      else
+        list[#list + 1] = d
+      end
+    end
   end
   table.sort(list, function(a, b) return a.t > b.t end)
   return list
