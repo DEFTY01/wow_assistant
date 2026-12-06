@@ -9,7 +9,7 @@ WA.Writs = WL
 local L, Print = WA.L, WA.Print
 local data = WowAssistantWrits or {}
 
-local ROWS, MIN_ROWS, ROW_H, HEAD, BOTTOM = 15, 5, 20, 40, 100
+local ROWS, MIN_ROWS, ROW_H, HEAD, BOTTOM = 15, 5, 20, 40, 130
 local LIVE_TOP = 10 -- the live price button asks for this many writs
 local TIER = WA.LR { L"Journeyman", L"Expert", L"Artisan" }
 
@@ -47,6 +47,45 @@ function WL.Cost(id, n)
   return unit * n
 end
 
+-- What this character measured (WA.char.writs): the reputation a hand-in really gave, per tier
+-- (the guides' 75/125/200 are only the starting point), and what the coin pouches held.
+local function Meas()
+  if not WA.char then return {} end
+  WA.char.writs = WA.char.writs or {}
+  local m = WA.char.writs
+  m.rep, m.pouch, m.pouchIds = m.rep or {}, m.pouch or {}, m.pouchIds or {}
+  return m
+end
+
+local function Median(t)
+  if #t == 0 then return nil end
+  local c = {}
+  for i, v in ipairs(t) do c[i] = v end
+  table.sort(c)
+  local n = #c
+  return n % 2 == 1 and c[(n + 1) / 2] or (c[n / 2] + c[n / 2 + 1]) / 2
+end
+
+-- Reputation of a tier: measured when this character handed one in, else the guides' figure.
+function WL.RepOf(tier, guide)
+  local v = Meas().rep[tier]
+  if type(v) == "number" and v > 0 then return v, true end
+  return guide, false
+end
+
+-- Copper a tier's coin pouch held (median of what was measured), nil without a measurement.
+function WL.Pouch(tier)
+  local list = Meas().pouch[tier]
+  return list and Median(list) or nil, list and #list or 0
+end
+
+local function PouchOn() return WowAssistantDB and WowAssistantDB.writsPouch == true end
+function WL.PouchOn() return PouchOn() end
+function WL.SetPouch(on)
+  WowAssistantDB.writsPouch = on and true or false
+  WL.Refresh()
+end
+
 local function Flag(fn, quest)
   if not fn then return false end
   local ok, yes = pcall(fn, quest)
@@ -61,14 +100,19 @@ function WL.List(tier)
   for _, w in ipairs(data) do
     local id, quest, t, rep, need, count, name = w[1], w[2], w[3], w[4], w[5], w[6], w[7]
     if not tier or tier == 0 or tier == t then
-      local r = { id = id, quest = quest, tier = t, rep = rep, need = need, count = count, name = name }
+      local measured
+      rep, measured = WL.RepOf(t, rep)
+      local r = { id = id, quest = quest, tier = t, rep = rep, measured = measured, need = need, count = count, name = name }
       r.writ, r.item = WL.Cost(id, 1), WL.Cost(need, count)
       r.hasWrit = Count(id) > 0 or Flag(Q.IsOnQuest, quest)
       r.hasItem = Count(need) >= count
       r.done = Flag(Q.IsQuestFlaggedCompleted, quest)
       if r.writ and r.item then
         r.total = r.writ + r.item
-        r.perRep = r.total / rep
+        -- the coin pouch you get back, only from a measurement and only when switched on
+        local pouch = PouchOn() and WL.Pouch(t) or nil
+        r.pouch = pouch
+        r.perRep = math.max(0, r.total - (pouch or 0)) / rep
       end
       r.group = r.done and 3 or r.total and 1 or 2
       out[#out + 1] = r
@@ -96,11 +140,11 @@ end
 local COLS = WA.LR {
   { L"Hand in", 220, "LEFT", L"What the writ asks for. + before it: you have the writ and the items.", true },
   { L"Tier", 80, "LEFT", L"The writ's tier.", true },
-  { L"Rep", 44, "RIGHT", L"Reputation with your trading company for handing it in (once a day per writ)." },
+  { L"Rep", 44, "RIGHT", L"Reputation with your trading company for handing it in (once a day per writ). *: measured on your own hand-in; otherwise the figure of the community guides." },
   { L"Writ", 74, "RIGHT", L"The cheapest writ on the auction house. +: you have it, or its quest." },
   { L"Items", 80, "RIGHT", L"The items it asks for, from the cheapest listings up. +: you have enough." },
   { L"Total", 80, "RIGHT", L"Writ plus items." },
-  { L"Per rep", 70, "RIGHT", L"Total divided by the reputation. The coin pouch you get back is not subtracted." },
+  { L"Per rep", 70, "RIGHT", L"Total divided by the reputation. The coin pouch you get back is subtracted only when you switched that on (/wa writs pouch) and a pouch was measured." },
 }
 
 local function Texts(r)
@@ -108,7 +152,7 @@ local function Texts(r)
   local label = r.name .. (r.count > 1 and (" ×" .. r.count) or "")
   if r.done then label = "|cff66ccff" .. L"done today" .. "|r |cff888888" .. label .. "|r"
   elseif r.hasWrit and r.hasItem then label = plus .. " " .. label end
-  return { label, TIER[r.tier] or "", r.rep, (r.hasWrit and plus or "") .. Money(r.writ),
+  return { label, TIER[r.tier] or "", r.rep .. (r.measured and "*" or ""), (r.hasWrit and plus or "") .. Money(r.writ),
     (r.hasItem and plus or "") .. Money(r.item), Money(r.total), Money(r.perRep) }
 end
 
@@ -121,6 +165,7 @@ function WL.Refresh()
     local row, r = frame.rows[i], rows[offset + i]
     if not row then break end
     row.data = r
+    row.sel:SetShown(r ~= nil and r.id == selected)
     if r then
       for k, text in ipairs(Texts(r)) do row.cells[k]:SetText(text) end
       row:Show()
@@ -129,6 +174,11 @@ function WL.Refresh()
     end
   end
   frame.bar:Set(offset, #rows, frame.visible)
+  for _, b in ipairs({ { frame.buyWrit, "writ" }, { frame.buyItem, "need" } }) do
+    local text, can = WL.BuyState(b[2])
+    b[1]:SetText(text)
+    b[1]:SetEnabled(can and true or false)
+  end
   local ah = WA.char and WA.char.ah
   if #data == 0 then
     frame.status:SetText(L"Writ data is missing (Writs.lua): node scripts/build-writs.mjs --install")
@@ -174,8 +224,265 @@ local function Tooltip(row)
 end
 
 function WL.Click(r, button)
+  WL.Select(r.id)
   local name = button == "RightButton" and ((GetItemInfo(r.need)) or r.name) or WritName(r)
   if not WA.SearchAH(name) then Print(L"Open the auction house to search it.") end
+end
+
+---------------------------------------------------------------------------
+-- buying: the writ and the items it asks for, one step a click (WA-039)
+---------------------------------------------------------------------------
+-- The same care as Buy & resell: the auctions are searched again first and the button shows what
+-- they cost now; gear is one auction a click (PlaceBid at its buyout); stackable items are quoted
+-- by the game first, and the second click confirms only the total the button showed, and only
+-- while it is not more than RISE times what the search saw. Your own auctions are left out.
+local BUY_WAIT = 10     -- seconds for a purchase's answer
+local LATE = 60         -- seconds a purchase that lost its answer may still land
+local SETTLE = 1.5      -- seconds the confirm button waits after the game's total moved
+local RISE = 1.10       -- the quote may be this much above the live search before it is refused
+local selected          -- the row's writ id
+local buy = {}          -- phase: nil | "search" | "ready" | "failed" | "buying" | "quote" | "confirm"
+WL.buy = buy
+local lost = {}
+
+local function Plain(v)
+  if issecretvalue and issecretvalue(v) then return nil end
+  return v
+end
+local function Line() return WA.AHLine end
+local function AHOpen() return Line() ~= nil and Line().IsOpen() end
+local function GoldNow()
+  local m = GetMoney and Plain(GetMoney())
+  return type(m) == "number" and m or nil
+end
+local function Busy() return buy.phase == "buying" or buy.phase == "quote" or buy.phase == "confirm" end
+local function ItemLabel(id) return (GetItemInfo(id)) or ("Item #" .. id) end
+
+local function RowOf(id)
+  if not id then return nil end
+  for _, w in ipairs(data) do
+    if w[1] == id then
+      for _, r in ipairs(WL.List(0)) do if r.id == id then return r end end
+    end
+  end
+end
+
+-- What there is to buy for a row: which = "writ" (one) or "need" (what you still lack).
+local function Target(r, which)
+  if not r then return nil end
+  if which == "writ" then
+    if r.hasWrit or r.done then return nil end
+    return { id = r.id, units = 1, expected = r.writ, which = which }
+  end
+  local units = r.count - Count(r.need)
+  if units <= 0 or r.done then return nil end
+  return { id = r.need, units = units, expected = WL.Cost(r.need, units), which = which }
+end
+
+local function Refresh() if WL.Refresh then WL.Refresh() end end
+
+local function Lose(p)
+  lost[#lost + 1] = { kind = p.kind, id = p.id, auctionID = p.auctionID, units = p.units, cost = p.cost, at = GetTime() }
+end
+local function Found(kind, auctionID)
+  local now = GetTime()
+  for i = #lost, 1, -1 do
+    local l = lost[i]
+    if now - l.at > LATE then
+      table.remove(lost, i)
+    elseif l.kind == kind and (kind ~= "item" or l.auctionID == auctionID) then
+      table.remove(lost, i)
+      return l
+    end
+  end
+end
+
+local function Bought(id, units, cost)
+  Print((L"Bought %d × %s for %s."):format(units, ItemLabel(id), WA.VC and WA.VC.Short and WA.VC.Short(cost) or tostring(cost)))
+end
+
+local Check
+
+-- The purchase ended: ok true (bought), false (not), nil (no answer: may land later). The item is
+-- searched again, unless quiet.
+local function Done(ok, why, quiet)
+  local p = buy.pending
+  if not p then return end
+  buy.pending = nil
+  if p.release then p.release() end
+  if ok then
+    Bought(p.id, p.units, p.cost)
+  elseif ok == nil then
+    Lose(p)
+    Print(L"No answer to the purchase yet; if it goes through within a minute it is counted.")
+  elseif why then
+    Print(why)
+  end
+  if p.kind == "commodity" and not ok and not p.confirmed and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then
+    pcall(C_AuctionHouse.CancelCommoditiesPurchase)
+  end
+  buy.phase = nil
+  if AHOpen() and not quiet then Check(p.which, p.rowId) else Refresh() end
+end
+
+local function Expect(p, seconds, fn)
+  C_Timer.After(seconds, function() if buy.pending == p then fn() end end)
+end
+
+-- The live answer: what the units cost now, cheapest listings first, yours left out.
+local function OnLive(token, res, reason)
+  if buy.token ~= token or buy.phase ~= "search" then return end
+  if not res then
+    buy.phase, buy.reason = "failed", reason
+    return Refresh()
+  end
+  local t, plan = buy.target, nil
+  if res.commodity then
+    local left, cost = t.units, 0
+    for _, r in ipairs(res.rows) do
+      local avail = (r.qty or 0) - (r.own or 0)
+      if avail > 0 and left > 0 then
+        local take = math.min(avail, left)
+        cost, left = cost + r.unit * take, left - take
+      end
+    end
+    plan = { commodity = true, units = t.units - left, cost = cost, short = left }
+  else
+    for _, r in ipairs(res.rows) do
+      if r.buyout and not r.own and (r.qty or 1) > 0 then
+        plan = { units = 1, cost = r.buyout, auctionID = r.auctionID, short = 0 }
+        break
+      end
+    end
+    plan = plan or { units = 0, cost = 0, short = t.units }
+  end
+  buy.plan, buy.phase = plan, "ready"
+  Refresh()
+end
+
+-- Search the target again (the live price); which: "writ" | "need".
+function Check(which, rowId)
+  if not AHOpen() then Print(L"Open the auction house for live prices.") return end
+  if Busy() then return end
+  local r = RowOf(rowId or selected)
+  local t = Target(r, which)
+  if not t then Refresh() return end
+  local token = {}
+  buy.token, buy.target, buy.plan, buy.reason, buy.pending = token, t, nil, nil, nil
+  buy.which, buy.rowId, buy.phase = which, r.id, "search"
+  Line().Search(t.id, function(res, reason) OnLive(token, res, reason) end, { priority = true })
+  Refresh()
+end
+
+-- One click: the live check, then (gear) the purchase, or (stackable) the game's quote, then its
+-- confirmation.
+function WL.Buy(which)
+  local AH = C_AuctionHouse
+  if not AHOpen() then Print(L"Open the auction house to buy.") return end
+  local p = buy.pending
+  if buy.phase == "confirm" and p and buy.which == which then
+    if p.total ~= p.shown or (p.moved and GetTime() - p.moved < SETTLE) then return Refresh() end
+    if p.limit and p.total > p.limit then return Done(false, L"The price rose above the live search: nothing was bought.") end
+    local money = GoldNow()
+    if money and p.total > money then Print(L"Not enough gold") return end
+    if AH.GetQuoteDurationRemaining then
+      local left = Plain(AH.GetQuoteDurationRemaining())
+      if type(left) == "number" and left <= 0 then return Done(false, L"The game's price ran out; checking the item again.") end
+    end
+    if not Line().CanAct() then Print(L"The auction house is busy, click again in a moment.") return end
+    p.release = Line().Reserve()
+    p.confirmed, p.cost = true, p.total
+    buy.phase = "buying"
+    if not pcall(AH.ConfirmCommoditiesPurchase, p.id, p.units) then return Done(false, L"The purchase did not go through.") end
+    Expect(p, BUY_WAIT, function() Done(nil) end)
+    return Refresh()
+  end
+  if Busy() then return end
+  if buy.phase ~= "ready" or buy.which ~= which or not buy.plan or buy.rowId ~= selected then
+    return Check(which) -- the first click: what it costs now
+  end
+  local plan, t = buy.plan, buy.target
+  if plan.units == 0 or plan.short > 0 then return end
+  local money = GoldNow()
+  if money and plan.cost > money then Print(L"Not enough gold") return end
+  if not Line().CanAct() then Print(L"The auction house is busy, click again in a moment.") return end
+  if not plan.commodity then
+    if not AH.PlaceBid then Print(L"This client cannot buy from an addon.") return end
+    p = { kind = "item", id = t.id, auctionID = plan.auctionID, units = 1, cost = plan.cost, which = which, rowId = buy.rowId }
+    p.release = Line().Reserve()
+    buy.pending, buy.phase = p, "buying"
+    if not pcall(AH.PlaceBid, plan.auctionID, plan.cost) then return Done(false, L"The purchase did not go through.") end
+    Expect(p, BUY_WAIT, function() Done(nil) end)
+  else
+    if not (AH.StartCommoditiesPurchase and AH.ConfirmCommoditiesPurchase) then Print(L"This client cannot buy from an addon.") return end
+    p = { kind = "commodity", id = t.id, units = plan.units, cost = plan.cost, which = which, rowId = buy.rowId,
+      limit = math.floor(plan.cost * RISE) }
+    p.release = Line().Reserve()
+    buy.pending, buy.phase = p, "quote"
+    -- the unit price the game's own buy frame passes: the average, rounded up
+    if not pcall(AH.StartCommoditiesPurchase, p.id, p.units, math.ceil(plan.cost / plan.units)) then
+      return Done(false, L"The purchase did not go through.")
+    end
+    Expect(p, BUY_WAIT, function() if buy.phase == "quote" then Done(false, L"No answer from the auction house; checking the item again.") end end)
+  end
+  Refresh()
+end
+
+-- The game's total for the units (again when it moves while you look).
+local function OnPrice(_, total)
+  local p = buy.pending
+  total = Plain(total)
+  if not p or p.kind ~= "commodity" or p.confirmed or type(total) ~= "number" then return end
+  if p.release then p.release() p.release = nil end -- the quote waits for the player; the line is free
+  local money = GoldNow()
+  if money and total > money then return Done(false, L"Not enough gold") end
+  if p.limit and total > p.limit then return Done(false, L"The price rose above the live search: nothing was bought.") end
+  if p.total and p.total ~= total then
+    p.moved = GetTime()
+    C_Timer.After(SETTLE + 0.05, function() if buy.pending == p then Refresh() end end)
+  end
+  p.total = total
+  buy.phase = "confirm"
+  Refresh()
+end
+
+-- Leaving the row while its quote is held lets the quote go.
+function WL.Select(id)
+  if selected == id then return end
+  selected = id
+  if buy.pending and buy.pending.kind == "commodity" and not buy.pending.confirmed then Done(false, nil, true) end
+  buy.phase, buy.plan, buy.target, buy.token = nil, nil, nil, nil
+end
+
+-- The button's text and whether it can be clicked, for which = "writ" | "need".
+function WL.BuyState(which)
+  local Short = WA.VC and WA.VC.Short or tostring
+  local r = RowOf(selected)
+  local title = which == "writ" and L"Buy the writ" or L"Buy the items"
+  if not r then return title, false end
+  local t = Target(r, which)
+  if not t then return title .. " – " .. (r.done and L"done today" or L"you have it"), false end
+  if not AHOpen() then return title, false end
+  local can = Line().CanAct() and true or false
+  local p = buy.pending
+  if buy.which == which and buy.rowId == selected then
+    if buy.phase == "confirm" and p then
+      p.shown = p.total
+      return (L"Confirm: %d for %s"):format(p.units, Short(p.total)), can
+    elseif buy.phase == "search" then return L"Checking the price...", false
+    elseif Busy() then return L"Buying...", false
+    elseif buy.phase == "failed" then return title .. " – " .. L"try again", true
+    elseif buy.phase == "ready" and buy.plan then
+      local plan = buy.plan
+      if plan.units == 0 then return title .. " – " .. L"not on the auction house", false end
+      if plan.short > 0 then return (L"Only %d of %d on the auction house"):format(plan.units, t.units), false end
+      local money = GoldNow()
+      local text = (L"Buy %d for %s"):format(plan.units, Short(plan.cost))
+      if t.expected and plan.cost > t.expected * RISE then text = text .. " (" .. L"scan: " .. Short(t.expected) .. ")" end
+      return text, can and not (money and plan.cost > money)
+    end
+  end
+  return title .. " (" .. L"check the price" .. ")", not Busy()
 end
 
 local function Build(f)
@@ -189,6 +496,8 @@ local function Build(f)
   f.tier:SetPoint("TOPLEFT", inset, y0)
   f.live = St.Button(f, L"Live prices of the best 10", 200, function() WL.RequestLive() end)
   f.live:SetPoint("LEFT", f.tier, "RIGHT", 8, 0)
+  f.buyWrit = St.Button(f, L"Buy the writ", 250, function() WL.Buy("writ") end)
+  f.buyItem = St.Button(f, L"Buy the items", 250, function() WL.Buy("need") end)
   local headY = y0 - HEAD + 4
   f.heads = {}
   for i, c in ipairs(COLS) do
@@ -215,6 +524,10 @@ local function Build(f)
     local zebra = row:CreateTexture(nil, "BACKGROUND", nil, -1)
     zebra:SetAllPoints()
     St.Tint(zebra, "hover", i % 2 == 0 and 0.035 or 0)
+    row.sel = row:CreateTexture(nil, "BACKGROUND")
+    row.sel:SetAllPoints()
+    St.Tint(row.sel, "accent", 0.18)
+    row.sel:Hide()
     local hl = row:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     St.Tint(hl, "hover", 0.08)
@@ -248,7 +561,7 @@ local function Build(f)
   f.note:SetPoint("BOTTOMLEFT", inset, St.Wow() and 16 or 8)
   f.note:SetPoint("RIGHT", -(inset + 12), 0)
   f.note:SetJustifyH("LEFT")
-  f.note:SetText(L"A writ is a daily quest: open it, craft or buy what it asks for, and hand both to the customer. Buy on the auction house yourself: a click on a row searches it. Prices come from the last scan and live searches; your skill and the travel are not counted.")
+  f.note:SetText(L"A writ is a daily quest: open it, craft or buy what it asks for, and hand both to the customer. A click on a row selects it and searches it; the two buttons buy the writ and the items, a step a click (the price is checked live first). Prices come from the last scan and live searches; your skill and the travel are not counted.")
   f.onShow = function()
     WL.Refresh()
   end
@@ -276,7 +589,9 @@ local function Build(f)
     for i = f.visible + 1, #f.rows do f.rows[i]:Hide() end
     f.bar:SetPoint("TOPRIGHT", -inset, -rowsTop)
     f.bar:SetHeight(f.visible * ROW_H)
-    f.status:SetPoint("TOPLEFT", inset, -(rowsTop + f.visible * ROW_H + 10))
+    f.buyWrit:SetPoint("TOPLEFT", inset, -(rowsTop + f.visible * ROW_H + 8))
+    f.buyItem:SetPoint("LEFT", f.buyWrit, "RIGHT", 8, 0)
+    f.status:SetPoint("TOPLEFT", inset, -(rowsTop + f.visible * ROW_H + 36))
     if f.visible ~= before then WL.Refresh() end
   end
   f.minHeight = HEAD + 18 + MIN_ROWS * ROW_H + 10 + BOTTOM
@@ -290,9 +605,103 @@ end
 
 function WL.Toggle() WA.Vendor.Toggle("writs") end
 
+---------------------------------------------------------------------------
+-- measuring: the reputation of a hand-in and what a coin pouch held (WA-040)
+---------------------------------------------------------------------------
+local WINDOW = 4        -- seconds between the hand-in and its reputation message / its pouch
+local OPEN_WINDOW = 10  -- seconds after a pouch left the bags in which the money is its content
+local SAMPLES = 20      -- pouch measurements kept per tier
+local turn, lastRep, bagCounts, opened, moneyBefore = nil, nil, nil, nil, nil
+
+local TierOf = {}
+for _, w in ipairs(data) do TierOf[w[2]] = w[3] end
+
+-- The reputation message is "... increased by 75"; the game's own text gives its shape.
+local repPattern
+local function RepAmount(msg)
+  if type(msg) ~= "string" then return nil end
+  if not repPattern and FACTION_STANDING_INCREASED then
+    local esc = FACTION_STANDING_INCREASED:gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0")
+    repPattern = esc:gsub("%%s", ".+"):gsub("%%d", "(%%d+)")
+  end
+  local n = repPattern and msg:match("^" .. repPattern .. "$")
+  return tonumber(n) or tonumber(msg:match("by (%d+)"))
+end
+
+local function SaveRep(tier, amount)
+  if not (tier and amount and amount > 0) then return end
+  local m = Meas()
+  m.rep[tier] = amount
+  m.repAt = time()
+end
+
+local function Bags()
+  local t = {}
+  local C = C_Container
+  if not (C and C.GetContainerNumSlots) then return t end
+  local last = NUM_BAG_SLOTS or 4
+  local reagent = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+  if type(reagent) == "number" and reagent > last then last = reagent end
+  for bag = 0, last do
+    for slot = 1, Plain(C.GetContainerNumSlots(bag)) or 0 do
+      local info = C.GetContainerItemInfo(bag, slot)
+      local id = type(info) == "table" and Plain(info.itemID)
+      local n = type(info) == "table" and Plain(info.stackCount)
+      if type(id) == "number" and type(n) == "number" then t[id] = (t[id] or 0) + n end
+    end
+  end
+  return t
+end
+
+-- A coin pouch is learned from what arrives in the bags with a hand-in; one that leaves the bags
+-- opens, and the money that comes in right after is its content (the median of the last SAMPLES).
+local function OnBags()
+  local now = Bags()
+  local m = Meas()
+  if bagCounts then
+    for id, n in pairs(now) do
+      if turn and GetTime() - turn.at <= WINDOW and n > (bagCounts[id] or 0) and not m.pouchIds[id] then
+        local name = GetItemInfo(id)
+        if type(name) == "string" and name:lower():find("coin pouch", 1, true) then m.pouchIds[id] = turn.tier end
+      end
+    end
+    for id, before in pairs(bagCounts) do
+      local tier = m.pouchIds[id]
+      if tier and (now[id] or 0) < before then
+        opened = { tier = tier, at = GetTime() }
+        moneyBefore = moneyBefore or GoldNow()
+      end
+    end
+  end
+  bagCounts = now
+end
+
+local function OnMoney()
+  local money = GoldNow()
+  local before = moneyBefore
+  moneyBefore = money
+  if not (opened and money and before) then return end
+  if GetTime() - opened.at > OPEN_WINDOW then opened = nil return end
+  local gain = money - before
+  if gain <= 0 then return end
+  local m = Meas()
+  local list = m.pouch[opened.tier] or {}
+  list[#list + 1] = gain
+  while #list > SAMPLES do table.remove(list, 1) end
+  m.pouch[opened.tier] = list
+  opened = nil
+end
+
+---------------------------------------------------------------------------
+-- events
+---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
 local pending = false
-ev:SetScript("OnEvent", function(_, event, a)
+ev:SetScript("OnEvent", function(_, event, a, b, c)
+  local function Safe(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok and geterrorhandler then geterrorhandler()(err) end
+  end
   if event == "QUEST_TURNED_IN" then
     -- where this writ was handed in, for its tooltip
     for _, w in ipairs(data) do
@@ -301,6 +710,65 @@ ev:SetScript("OnEvent", function(_, event, a)
         if zone and zone ~= "" then Zones()[a] = zone end
       end
     end
+    if TierOf[a] then
+      turn = { quest = a, tier = TierOf[a], at = GetTime() }
+      if lastRep and GetTime() - lastRep.at <= WINDOW then SaveRep(turn.tier, lastRep.amount) lastRep = nil end
+    end
+  elseif event == "CHAT_MSG_COMBAT_FACTION_CHANGE" then
+    local amount = RepAmount(a)
+    if amount then
+      if turn and GetTime() - turn.at <= WINDOW then
+        SaveRep(turn.tier, amount)
+      else
+        lastRep = { amount = amount, at = GetTime() }
+      end
+    end
+  elseif event == "BAG_UPDATE_DELAYED" then
+    Safe(OnBags)
+  elseif event == "PLAYER_MONEY" then
+    Safe(OnMoney)
+  elseif event == "COMMODITY_PRICE_UPDATED" then
+    Safe(OnPrice, a, b)
+  elseif event == "COMMODITY_PRICE_UNAVAILABLE" then
+    local p = buy.pending
+    if p and p.kind == "commodity" and not p.confirmed then Done(false, L"The game cannot hold that price now; checking the item again.") end
+  elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
+    local p = buy.pending
+    if p and p.kind == "commodity" and p.confirmed then
+      Done(true)
+    else
+      local l = Found("commodity")
+      if l then Bought(l.id, l.units, l.cost) Refresh() end
+    end
+  elseif event == "COMMODITY_PURCHASE_FAILED" then
+    local p = buy.pending
+    if p and p.kind == "commodity" and p.confirmed then
+      Done(false, L"The purchase did not go through: the auctions were gone.")
+    else
+      Found("commodity")
+    end
+  elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
+    local auctionID = Plain(a)
+    local p = buy.pending
+    if p and p.kind == "item" and auctionID == p.auctionID then
+      Done(true)
+    else
+      local l = Found("item", auctionID)
+      if l then Bought(l.id, l.units, l.cost) Refresh() end
+    end
+  elseif event == "AUCTION_HOUSE_SHOW_ERROR" then
+    local p = buy.pending
+    if p and (p.kind == "item" or p.confirmed or buy.phase == "quote") then
+      Done(false, L"The purchase did not go through: the auctions were gone.")
+    end
+  elseif event == "AUCTION_HOUSE_CLOSED" then
+    -- a held quote goes with the window; a confirmed purchase may still land (LATE)
+    local p = buy.pending
+    if p then
+      buy.pending = nil
+      if p.kind == "item" or p.confirmed then Lose(p) end
+    end
+    buy.phase, buy.plan, buy.token = nil, nil, nil
   end
   -- live prices, bags or quests changed: drawn again once, a moment later
   if not pending and Open() then
@@ -309,8 +777,22 @@ ev:SetScript("OnEvent", function(_, event, a)
   end
 end)
 for _, e in ipairs({ "QUEST_TURNED_IN", "BAG_UPDATE_DELAYED", "QUEST_ACCEPTED", "COMMODITY_SEARCH_RESULTS_UPDATED",
-  "ITEM_SEARCH_RESULTS_UPDATED" }) do
+  "ITEM_SEARCH_RESULTS_UPDATED", "CHAT_MSG_COMBAT_FACTION_CHANGE", "PLAYER_MONEY", "COMMODITY_PRICE_UPDATED",
+  "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED",
+  "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_HOUSE_CLOSED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 
-WA.Command("writs", function() WL.Toggle() end, L"/wa writs – AH » vendor, Writs: what a point of reputation costs through each Craftsman's Writ")
+WA.Command("writs", function(rest)
+  local arg = (rest or ""):lower():match("^pouch%s*(%a*)")
+  if arg then
+    if arg == "on" or arg == "off" then WL.SetPouch(arg == "on") end
+    Print((L"Coin pouch subtracted from the prices: %s."):format(PouchOn() and L"on" or L"off"))
+    for t = 1, 3 do
+      local v, n = WL.Pouch(t)
+      Print(("  %s: %s"):format(TIER[t], v and ((L"%s (median of %d)"):format(WA.VC and WA.VC.Short and WA.VC.Short(v) or tostring(v), n)) or L"not measured yet"))
+    end
+    return
+  end
+  WL.Toggle()
+end, L"/wa writs [pouch on | off] – AH » vendor, Writs: what a point of reputation costs through each Craftsman's Writ; pouch: subtract the measured coin pouch")

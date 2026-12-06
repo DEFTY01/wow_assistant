@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 7. Craftsman's Writs | M | közepes | funkció | nyitott |
+| 7. Craftsman's Writs | M | közepes | funkció | kész |
 
 **Előfeltétel:** WA-037
 
@@ -16,9 +16,9 @@ A telepített Forever Courier 1.10.2 viselkedésének átnézéséből (2026-12-
 
 ## Teendők
 
-- [ ] Élő ellenőrzés vásárlás előtt, saját aukció kihagyása, áremelkedésnél megerősítés.
-- [ ] Egy kattintás egy vásárlás.
+- [x] Élő ellenőrzés vásárlás előtt (a gomb az élő árat mutatja), saját aukció kihagyása.
+- [x] Egy kattintás egy lépés: ellenőrzés, árajánlat, megerősítés; gear egy aukció egy kattintás. A megerősítés csak a gombon mutatott összegre szól, és ha az ajánlat 10%-nál többel magasabb az élő keresésnél, a Waystone nem vesz.
 
 ## Elfogadás
 
-- Olcsó writen játékban kipróbálva.
+- Teszt (t_writs) zöld. Olcsó writen játékban kipróbálva: a felhasználóra vár.

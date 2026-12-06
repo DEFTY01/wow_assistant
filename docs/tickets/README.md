@@ -114,8 +114,9 @@ Méret: **S** néhány óra, **M** egy-két munkamenet, **L** több munkamenet.
 | [WA-036](WA-036-writ-arszamitas.md) | Writ ár reputációpontonként (kész) | S | magas | WA-035 |
 | [WA-037](WA-037-writ-ful.md) | Writs fül (kész) | M | magas | WA-036 |
 | [WA-038](WA-038-writ-jelolesek.md) | Writ jelölések és zóna (kész) | S | közepes | WA-037 |
-| [WA-039](WA-039-writ-vasarlas.md) | Megvétel egy kattintással | M | közepes | WA-037 |
-| [WA-040](WA-040-writ-erszeny.md) | Coin Pouch mérése | S | alacsony | WA-038 |
+| [WA-039](WA-039-writ-vasarlas.md) | Megvétel egy kattintással (kész) | M | közepes | WA-037 |
+| [WA-040](WA-040-writ-erszeny.md) | Coin Pouch mérése (kész) | S | alacsony | WA-038 |
+| [WA-041](WA-041-writ-reputacio.md) | Reputáció mérése a leadáskor (kész) | S | közepes | WA-038 |
 
 ## Függőségek röviden
 

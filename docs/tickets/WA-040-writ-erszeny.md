@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 7. Craftsman's Writs | S | alacsony | adat | nyitott |
+| 7. Craftsman's Writs | S | alacsony | adat | kész |
 
 **Előfeltétel:** WA-038
 
@@ -16,9 +16,9 @@ Az értéke nincs a játék adataiban; csak mérni lehet.
 
 ## Teendők
 
-- [ ] Erszény nyitásakor a kapott arany mentése fokozatonként.
-- [ ] Levonás csak mért adatból, kapcsolóval.
+- [x] Az erszényt a leadás jutalmából tanulja (táskába érkező "Coin Pouch"), nyitáskor a kapott aranyat menti fokozatonként (utolsó 20 mérés mediánja).
+- [x] Levonás csak mért adatból, kapcsolóval (`/wa writs pouch on|off`, Options).
 
 ## Elfogadás
 
-- Mért átlag jelenik meg, mérés nélkül semmi.
+- Mért medián jelenik meg (`/wa writs pouch`), mérés nélkül semmi.

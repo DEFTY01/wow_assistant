@@ -416,6 +416,11 @@ local function AuctionHouse(c)
     function(on) Run("ah tooltip " .. (on and "on" or "off")) end,
     L"The cheapest price of the last full scan on an item's tooltip, and what a crafted item brings after the 5% auction house cut.",
     "/wa ah tooltip on | off")
+  CheckRow(c, L"Writs: subtract the coin pouch",
+    function() return WA.Writs and WA.Writs.PouchOn() end,
+    function(on) Run("writs pouch " .. (on and "on" or "off")) end,
+    L"AH » vendor, Writs: takes what the coin pouch of a hand-in held (the median of the pouches you opened, per tier) off the cost of a point of reputation. Nothing is subtracted for a tier you have not measured yet.",
+    "/wa writs pouch on | off")
 end
 
 local function Tools(c)
