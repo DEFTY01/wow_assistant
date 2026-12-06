@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 6. Referencia, szabályok, webapp | M | alacsony | döntés | felmérve, a döntésre vár (2026-12-06) |
+| 6. Referencia, szabályok, webapp | M | alacsony | döntés | kész (2026-12-06) |
 
 **Előfeltétel:** nincs  
 **Erre épül:** nincs
@@ -46,3 +46,7 @@ A web-app-convert-wowhead munkamenet a webappon dolgozik; egyeztetni kell vele.
 ## Javaslat
 
 A 3. lehetőség **most**, mert hibát javít és a legkisebb; a 2. csak akkor, ha a webappon is kell kasztonkénti tanács. Az 1. ne. A D10 szövege pontosításra szorul: „rogue-ra igaz". A webapp forráskódját a web-app-convert-wowhead munkamenet kezeli, ezért a `src/` módosítását nem kezdtem el; a döntés után azzal egyeztetve.
+
+## Döntés (2026-12-06)
+
+A tulajdonos: a webappon elég a rogue coach, mert csak ő használja a webappot; a kasztonkénti coach a játékban marad. Rögzítve: `DECISIONS.md` D19. A `src/` nem változott. A kasztra nem szűrő tanácsok (pl. a "Nincs méreg") ismert hiányosságként maradnak, külön kérésre javítható.
