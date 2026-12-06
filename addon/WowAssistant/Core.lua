@@ -106,11 +106,23 @@ end
 WA.SLICE_MS = 10        -- milliseconds of a frame (a 60 fps frame is 16.7)
 local SLICE_FIRST = 16  -- units always worked, so a coarse clock still moves the job on
 local SLICE_COUNT = 200 -- units a frame when the client has no millisecond clock
+-- With the auction house open the game works for the window too (its own lists, tooltips and the
+-- searches it sends): a slice of 4 ms leaves the frame to it, and item data is asked for at 200 a
+-- second instead of 1000.
+WA.SLICE_MS_AH = 4
 local clock = debugprofilestop
-function WA.SliceStart() return clock and clock() or 0 end
+local sliceMs = WA.SLICE_MS
+function WA.AHOpen()
+  local f = AuctionHouseFrame
+  return f and f.IsShown and f:IsShown() and true or false
+end
+function WA.SliceStart()
+  sliceMs = WA.AHOpen() and WA.SLICE_MS_AH or WA.SLICE_MS
+  return clock and clock() or 0
+end
 function WA.SliceOver(t0, done)
   if done < SLICE_FIRST then return false end
-  if clock then return clock() - t0 >= WA.SLICE_MS end
+  if clock then return clock() - t0 >= sliceMs end
   return done >= SLICE_COUNT
 end
 
@@ -118,8 +130,9 @@ end
 -- GET_ITEM_INFO_RECEIVED event that each addon's handlers run for: a full scan meets thousands of
 -- items, and asking for all at once stalls the game for seconds. GetItemInfo asks too, so a
 -- caller that only wants to know whether an item is there checks WA.ItemCached first.
-local LOAD_PER_TICK = 50 -- requests a tick
-local LOAD_TICK = 0.05   -- seconds between ticks: at most 1000 items a second
+local LOAD_PER_TICK = 50    -- requests a tick
+local LOAD_PER_TICK_AH = 10 -- with the auction house open: 200 items a second
+local LOAD_TICK = 0.05      -- seconds between ticks: at most 1000 items a second
 local LOAD_SETTLE = 2    -- seconds the answers may still arrive after the last request
 local loadQueue, inQueue, loadHead, loadTail = {}, {}, 1, 0
 local loadTicking, loadUntil, loadNext = false, 0, 0
@@ -137,7 +150,8 @@ end
 local function LoadTick()
   local req = C_Item and C_Item.RequestLoadItemDataByID
   local n = 0
-  while loadHead <= loadTail and n < LOAD_PER_TICK do
+  local per = WA.AHOpen() and LOAD_PER_TICK_AH or LOAD_PER_TICK
+  while loadHead <= loadTail and n < per do
     local id = loadQueue[loadHead]
     loadQueue[loadHead] = nil
     loadHead = loadHead + 1
