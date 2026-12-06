@@ -3839,6 +3839,10 @@ end
 -- WoWSims Forever's spell rows and its priest code (sim/priest/*.go). Every shadow DoT's tick can
 -- crit (the rows' Periodic Can Crit).
 -- Shadow Word: Pain { level, id, a tick }: a tick every 3 s for 18 s, 20% of spell power a tick
+-- Smite and Holy Fire { level, id } (WA-004, the rank you have now): the ranks and ids of the spell data
+-- (WoWSims Forever d5144855 spells_auto_gen.go), the levels the same as the priest model's tables
+R.SMITE = { { 1, 585 }, { 6, 591 }, { 14, 598 }, { 22, 984 }, { 30, 1004 }, { 38, 6060 }, { 46, 10933 }, { 54, 10934 } }
+R.HOLY_FIRE = { { 20, 14914 }, { 24, 15262 }, { 30, 15263 }, { 36, 15264 }, { 42, 15265 }, { 48, 15266 }, { 54, 15267 }, { 60, 15261 } }
 R.SWPAIN = { { 4, 589, 5 }, { 10, 594, 10 }, { 18, 970, 18 }, { 26, 992, 30 }, { 34, 2767, 48 }, { 42, 10892, 71 }, { 50, 10893, 97 }, { 58, 10894, 127 } }
 R.SWP_SP, R.SWP_TICK, R.SWP_DUR = 0.2, 3, 18
 -- Mind Blast { level, id, base, gain a level, last level }: 1.5 s cast, 8 s cooldown, 42.9%

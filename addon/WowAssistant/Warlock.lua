@@ -155,7 +155,15 @@ function W.Context(input)
       local k = Kind(a.name)
       local b = Base(a.name)
       if k == "nuke" then
-        nukes, nukeDmg, nukeLanded, nukeCrit = nukes + a.n, nukeDmg + a.dmg, nukeLanded + landed(a), nukeCrit + (a.crit or 0)
+        -- WA-004: Shadow Bolt's damage per cast from the rank you cast now only (the log's spell ids)
+        local src = a
+        if b == "Shadow Bolt" then
+          local rot = WA.Rotation
+          local id = rot and M.RankId(rot.SHADOW_BOLT, level, rot.SHADOW_BOLT_BOOK, input.knownIds)
+          src = M.RankHits(a, id) or a
+          M.RankNote(notes, "Shadow Bolt", src, id)
+        end
+        nukes, nukeDmg, nukeLanded, nukeCrit = nukes + a.n, nukeDmg + src.dmg, nukeLanded + landed(src), nukeCrit + (src.crit or 0)
         nukeMiss = nukeMiss + (a.miss or 0) + (a.other or 0)
         if W.SHADOW[b] then by.nShadow = by.nShadow + a.dmg end
         if W.DESTRUCTION[b] then by.nDestr = by.nDestr + a.dmg end

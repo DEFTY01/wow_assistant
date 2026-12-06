@@ -212,7 +212,16 @@ function D.Context(input)
         build, buildDmg, buildLanded, buildCrit = build + a.n, buildDmg + a.dmg, buildLanded + landed(a), buildCrit + (a.crit or 0)
       elseif k == "cat" or k == "bleed" then finish = finish + a.dmg
       elseif k == "spell" and not IsDot(a.name) then
-        casts, castDmg, castLanded, castCrit = casts + a.n, castDmg + a.dmg, castLanded + landed(a), castCrit + (a.crit or 0)
+        -- WA-004: Wrath's and Starfire's damage per cast from the rank you cast now only (the log's spell ids)
+        local src = a
+        local rot = WA.Rotation
+        local list = rot and (a.name == "Wrath" and rot.WRATH or a.name == "Starfire" and rot.STARFIRE)
+        if list then
+          local id = M.RankId(list, level, a.name == "Starfire" and rot.STARFIRE_BOOK or nil, input.knownIds)
+          src = M.RankHits(a, id) or a
+          M.RankNote(notes, a.name, src, id)
+        end
+        casts, castDmg, castLanded, castCrit = casts + a.n, castDmg + src.dmg, castLanded + landed(src), castCrit + (src.crit or 0)
       else other = other + a.dmg end
     end
     if cat then

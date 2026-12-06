@@ -237,7 +237,7 @@ function PR.Context(input)
         -- WA-004: the rank you have now (its spell id), for the spells whose ids Rotation.lua lists
         local rot = WA.Rotation
         local list = rot and (a.name == "Mind Blast" and rot.MIND_BLAST or a.name == "Mind Flay (dot)" and rot.MIND_FLAY
-          or a.name == "Shadow Word: Pain (dot)" and rot.SWPAIN)
+          or a.name == "Shadow Word: Pain (dot)" and rot.SWPAIN or a.name == "Smite" and rot.SMITE or a.name == "Holy Fire" and rot.HOLY_FIRE)
         local rid = list and M.RankId(list, level)
         local src = rid and M.RankHits(a, rid) or a
         M.RankNote(notes, Base(a.name), src, rid)

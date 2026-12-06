@@ -186,7 +186,18 @@ function WR.Context(input)
       if k == "melee" then melee = a
       elseif k == "hs" then hs = a
       elseif k == "special" then
-        specials, specialDmg, specialLanded, specialCrit = specials + a.n, specialDmg + a.dmg, specialLanded + landed(a), specialCrit + (a.crit or 0)
+        -- WA-004: the damage per special from the rank you have now (the log's spell ids), for the specials
+        -- Rotation.lua lists by rank; the rate counts every cast
+        local rot = WA.Rotation
+        local list = rot and (a.name == "Mortal Strike" and rot.MORTAL or a.name == "Bloodthirst" and rot.BLOODTHIRST
+          or a.name == "Slam" and rot.SLAM or a.name == "Overpower" and rot.OVERPOWER or a.name == "Execute" and rot.EXECUTE)
+        local src = a
+        if list then
+          local id = M.RankId(list, level)
+          src = M.RankHits(a, id) or a
+          M.RankNote(notes, a.name, src, id)
+        end
+        specials, specialDmg, specialLanded, specialCrit = specials + a.n, specialDmg + src.dmg, specialLanded + landed(src), specialCrit + (src.crit or 0)
       else other = other + a.dmg end
     end
     if mh then
