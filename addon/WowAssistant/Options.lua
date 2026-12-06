@@ -448,21 +448,24 @@ local function Build()
   frame = f
   local inset, top = f.inset, f.top
   -- the settings scroll when the window is low; the scroll bar sits in the right margin
-  local scroll, child = S.Scroll(f, inset, top + 6, inset - 6, inset + 30, W - 2 * inset - 10)
+  -- one tab per group of settings; a tab shows its own box
+  local TABS = { { "general", L"General" }, { "chronicle", L"Chronicle" }, { "ah", L"Auction house" },
+    { "sbar", L"Session bar" }, { "tools", L"Windows and tools" } }
+  local tabs
+  local boxes = {}
+  local shown = WA.db.optionsTab or "general"
+  local function ShowTab() end -- set below
+  tabs = S.Tabs(f, TABS, function(id) ShowTab(id) end)
+  local scroll, child = S.Scroll(f, inset, top + 6 + tabs.height, inset - 6, inset + 30, W - 2 * inset - 10)
   f.scroll, f.child = scroll, child
 
-  local left = Column(child)
-  General(left)
-  left.y = left.y - 8
-  Chronicle(left)
-  left.y = left.y - 8
-  local right = Column(child)
-  AuctionHouse(right)
-  right.y = right.y - 8
-  SessionBar(right)
-  local tools = Column(child)
-  Tools(tools)
-  for _, c in ipairs({ left, right, tools }) do c.f.base = -c.y end
+  for _, t in ipairs({ { "general", General }, { "chronicle", Chronicle }, { "ah", AuctionHouse },
+    { "sbar", SessionBar }, { "tools", Tools } }) do
+    local c = Column(child)
+    t[2](c)
+    c.f.base = -c.y
+    boxes[t[1]] = c.f
+  end
 
   local note = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontDisableSmall")
   note:SetPoint("BOTTOMLEFT", inset, inset)
@@ -474,42 +477,36 @@ local function Build()
   help:SetPoint("BOTTOMRIGHT", -inset, inset - 4)
   Tip(help, L"Lists every /wa command in chat.", "/wa help")
 
-  -- wide: General and Chronicle on the left, the session bar on the right, the tools under
-  -- them; narrow: one column
-  local function Place(box, x, y)
-    box:ClearAllPoints()
-    box:SetPoint("TOPLEFT", child, "TOPLEFT", x, y)
-  end
+  -- the shown tab's box fills the window's width
+  local width = W
   local function Layout(w)
+    width = w
     local cw = math.floor(w - 2 * inset - 10)
     child:SetWidth(cw)
-    local y
-    if cw >= 2 * MIN_COL + GAP then
-      local colW = math.floor((cw - GAP) / 2)
-      Place(left.f, 0, 0)
-      Place(right.f, colW + GAP, 0)
-      y = math.max(LayoutBox(left.f, colW), LayoutBox(right.f, colW)) + 6
-    else
-      y = 0
-      for _, c in ipairs({ left, right }) do
-        Place(c.f, 0, -y)
-        y = y + LayoutBox(c.f, cw) + 8
-      end
-    end
-    Place(tools.f, 0, -y)
-    y = y + LayoutBox(tools.f, cw)
-    child.h = y + 4
+    local box = boxes[shown] or boxes.general
+    for id, b in pairs(boxes) do b:SetShown(b == box) end
+    box:ClearAllPoints()
+    box:SetPoint("TOPLEFT", child, "TOPLEFT", 0, 0)
+    child.h = LayoutBox(box, cw) + 4
     child:SetHeight(child.h)
     note:SetShown(w >= 600)
     scroll.Update()
   end
+  function ShowTab(id)
+    shown = boxes[id] and id or "general"
+    WA.db.optionsTab = shown
+    tabs.Select(shown)
+    Layout(width)
+  end
+  O.ShowTab = function(id) if frame then ShowTab(id) end end
   S.Resizable(f, "options", {
     w = W, h = H,
-    minW = MIN_COL + 2 * inset + 10, minH = top + 6 + 150 + inset + 30,
+    minW = MIN_COL + 2 * inset + 10, minH = top + 6 + tabs.height + 150 + inset + 30,
     onSize = Layout,
   })
 
   f:SetScript("OnShow", O.Refresh)
+  ShowTab(shown)
   f:Hide()
   return f
 end
