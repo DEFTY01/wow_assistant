@@ -51,7 +51,9 @@ export function parseCombatLog(text, character, opts = {}) {
   const FIGHT_GAP = 8; // seconds without any action of ours ends a fight
   const MAX_CASTS = 150;
   const MAX_AURA_EVENTS = 200;
-  const FINISHERS = new Set(["Eviscerate", "Slice and Dice", "Rupture", "Kidney Shot", "Expose Armor", "Rip", "Ferocious Bite"]);
+  // DoTs whose full duration is verified for Forever (the addon's RULES: Serpent Sting 15 s, Wowhead Forever spell=1978)
+const DOT_SECS = { "Serpent Sting": 15 };
+const FINISHERS = new Set(["Eviscerate", "Slice and Dice", "Rupture", "Kidney Shot", "Expose Armor", "Rip", "Ferocious Bite"]);
   // direct-damage finishers whose decision is kept in fight.evis
   const PROVABLE = new Set(["Eviscerate", "Ferocious Bite"]);
   const COMBO_POINTS = "4";
@@ -151,6 +153,7 @@ export function parseCombatLog(text, character, opts = {}) {
       gems: f.gems.length ? f.gems : undefined,
       rage: f.rage.length ? f.rage : undefined,
       auraLog: f.auraLog.length ? f.auraLog : undefined,
+      dotRefresh: f.dotRefresh.length ? f.dotRefresh : undefined,
       auraLogCut: f.auraLogCut ?? undefined,
       basis: { dmg: "effective", dur: "own-events", pet: "owner-flags" },
     });
@@ -160,7 +163,7 @@ export function parseCombatLog(text, character, opts = {}) {
     if (fight && t - fight.last > FIGHT_GAP) close();
     if (!fight) {
       fight = { t0: t, last: t, ab: {}, casts: [], targets: {}, levels: {}, auras: {}, auraOn: {}, capped: 0, samples: 0, energyAt: null, overkill: 0,
-        evis: [], evisPending: null, taps: [], gems: [], rage: [], auraLog: [], auraLogCut: null, debuffOn: {},
+        evis: [], evisPending: null, taps: [], gems: [], rage: [], auraLog: [], auraLogCut: null, debuffOn: {}, debuffAt: {}, dotRefresh: [],
         heals: {}, absorbs: {}, healed: new Set(), mana: 0, healStart: false };
       // Buffs that were already running when the fight began.
       for (const name of activeAuras) {
@@ -243,9 +246,25 @@ export function parseCombatLog(text, character, opts = {}) {
       continue;
     }
     // our debuff on an enemy (DoTs, Sunder Armor, Faerie Fire...): on the timeline (WA-005)
-    if ((ev === "SPELL_AURA_APPLIED" || ev === "SPELL_AURA_REMOVED") && mine && !toMe && f[12] === "DEBUFF") {
+    if ((ev === "SPELL_AURA_APPLIED" || ev === "SPELL_AURA_REMOVED" || ev === "SPELL_AURA_REFRESH") && mine && !toMe && f[12] === "DEBUFF") {
       const name = f[10];
       const guid = f[5];
+      // WA-028: a DoT put up again while it still ran. Only when its start is on record in this fight
+      // (applied or refreshed here, not removed since), so an unknown start never counts.
+      const key = name + "|" + guid;
+      if (ev === "SPELL_AURA_REFRESH") {
+        if (fight && DOT_SECS[name] && fight.debuffAt[key] != null && t - fight.last <= FIGHT_GAP) {
+          if (fight.dotRefresh.length < 100) {
+            fight.dotRefresh.push([Math.max(0, Math.round((t - fight.t0) * 10)), name, Math.round((t - fight.debuffAt[key]) * 10) / 10]);
+          }
+          fight.debuffAt[key] = t;
+        }
+        continue;
+      }
+      if (fight && DOT_SECS[name]) {
+        if (ev === "SPELL_AURA_APPLIED" && t - fight.last <= FIGHT_GAP) fight.debuffAt[key] = t;
+        else if (ev === "SPELL_AURA_REMOVED") delete fight.debuffAt[key];
+      }
       if (ev === "SPELL_AURA_APPLIED") {
         if (fight && t - fight.last <= FIGHT_GAP) {
           const on = (fight.debuffOn[name] ??= new Set());

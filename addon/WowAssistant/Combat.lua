@@ -65,6 +65,7 @@ function C.Report(fights, limit, advise)
   local cp, cpOrder, auraSecs, auraOrder, byLevel, lvOrder = {}, {}, {}, {}, {}, {}
   local seconds, damage, capped, samples, offhandMiss = 0, 0, 0, 0, 0
   local ev = {}
+  local dotRef = {}
   -- every cast by name (WA-006: how often a cooldown or Shank was used), weighted like the rest
   local castCount = {}
   for name in pairs(PROVABLE) do ev[name] = { seen = 0, proven = {}, justified = 0, unchecked = 0 } end
@@ -96,6 +97,17 @@ function C.Report(fights, limit, advise)
         if not e then e = { casts = 0, cp = 0 } cp[name] = e cpOrder[#cpOrder + 1] = name end
         e.casts = e.casts + w
         e.cp = e.cp + (tonumber(c[4]) or 0) * w
+      end
+    end
+    -- WA-028: DoTs put up again while they ran (fight.dotRefresh = { { tenths, name, seconds since the last (re)apply } })
+    for _, d in ipairs(type(f.dotRefresh) == "table" and f.dotRefresh or {}) do
+      local full = C.DOT_SECS[d[2]]
+      if full then
+        local x = dotRef[d[2]]
+        if not x then x = { name = d[2], full = full, n = 0, early = {} } dotRef[d[2]] = x end
+        x.n = x.n + 1
+        local left = full - (tonumber(d[3]) or full)
+        if left >= C.DOT_EARLY then x.early[#x.early + 1] = { start = f.start, t = (tonumber(d[1]) or 0) / 10, left = left } end
       end
     end
     -- fight.evis holds every Eviscerate and (from 2.11.0) Ferocious Bite; no e.spell = Eviscerate
@@ -153,7 +165,7 @@ function C.Report(fights, limit, advise)
     energyCappedPct = samples > 0 and Pct(capped, samples) or nil,
     offhandMissSharePct = (white.n - Landed(white)) > 0 and Pct(offhandMiss, white.n - Landed(white)) or nil,
     finishers = {}, auras = {}, byLevel = {}, recent = {}, casts = castCount,
-    evis = ev.Eviscerate, finisherEvidence = ev,
+    evis = ev.Eviscerate, finisherEvidence = ev, dotRefresh = dotRef,
     cooldowns = C.CooldownUsage(list),
   }
   for _, name in ipairs(cpOrder) do
@@ -381,6 +393,14 @@ function C.REF.WarlockDemon(spellDamage, shadow, fire)
   return 0.17 * s, 0.10 * s, s
 end
 
+-- WA-028: a DoT put up again restarts its whole duration (WoWSims Forever d5144855 sim/core/dot.go Dot.Apply:
+-- deactivate, snapshot, recompute the duration, activate), and Serpent Sting's ticks read the attack power at
+-- each tick (sim/hunter/serpent_sting.go), so an early recast adds nothing but the seconds that were not left.
+-- The log's SPELL_AURA_REFRESH gives the moment and, from the debuff's own apply/refresh, the time it had run.
+-- Proven waste: at least DOT_EARLY seconds were still left (a third of Serpent Sting's 15 s).
+C.DOT_SECS = { ["Serpent Sting"] = 15 }
+C.DOT_EARLY = 5
+
 -- Findings: what the advice may say about you.
 --
 -- A finding states a measured fact. It may call something a mistake of yours ("hiba", red) only
@@ -412,6 +432,8 @@ C.RULES = WA.LR {
     source = WH .. "1515; " .. SIM .. "sim/hunter/pets.go" },
   hunterRange = { text = L"the hunter's shots cannot be used within 8 yards (8–35 yd)", verified = true,
     source = WH .. "3044" },
+  dotEarly = { text = L"a DoT put up again restarts its whole duration, and Serpent Sting's ticks use the attack power at each tick: the time still left is thrown away and the cast costs a global cooldown and mana", verified = true,
+    source = SIM .. "sim/core/dot.go Dot.Apply; sim/hunter/serpent_sting.go; " .. WH .. "1978" },
   serpentSting = { text = L"Serpent Sting deals its damage over 15 s (from level 4)", verified = true,
     source = WH .. "1978; " .. SIM .. "sim/hunter/serpent_sting.go" },
   arcaneShot = { text = L"Arcane Shot is an instant shot with a 6 s cooldown (from level 6)", verified = true,

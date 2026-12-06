@@ -553,6 +553,20 @@ function H.Advise(r, fights)
       advice = L"In a longer fight the Sting as an opener is a lot of free damage.",
       missing = L"your mana at the start of the fight, and whether the mob was immune to it" })
   end
+  local NL = string.char(10)
+  local dr = r.dotRefresh and r.dotRefresh["Serpent Sting"]
+  if dr and #dr.early >= 3 then
+    local lines, total = {}, 0
+    for i, c in ipairs(dr.early) do
+      total = total + c.left
+      if i <= 3 then lines[#lines + 1] = (L"%s: %s s were still left"):format(WA.Model.Clock(c.start, c.t * 10), F1(c.left)) end
+    end
+    Push({ title = L"Serpent Sting put up again too early", fault = true, rule = "dotEarly",
+      fact = (L"%d of your %d Serpent Sting refreshes came with at least %d s of its %d s still left (%s s thrown away in all; combat log):" .. NL .. "- %s%s")
+        :format(#dr.early, dr.n, WA.Combat.DOT_EARLY, dr.full, F1(total), table.concat(lines, NL .. "- "),
+          #dr.early > 3 and (NL .. "- … plus " .. (#dr.early - 3)) or ""),
+      advice = L"Let it run down to its last tick before you cast it again: the damage per second is the same, and the global cooldown and the mana go to another shot." })
+  end
   local special = 0
   for _, name in ipairs(SPECIALS) do local a = Find(r.abilities, name) special = special + (a and a.n or 0) end
   if level >= 6 and r.seconds >= 120 and special / r.seconds * 60 < 1 then
