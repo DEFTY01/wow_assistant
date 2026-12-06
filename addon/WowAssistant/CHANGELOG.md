@@ -1,3 +1,7 @@
+## 3.0.1
+
+- **Fixed:** the Group rolls window showed every going roll twice (once from the chat, once from the Loot History); now one row per item.
+
 ## 3.0.0
 
 The biggest update so far: the Combat page now knows healers and tanks, the models learn from your fights by spell rank, the new Writs tab buys and ranks Craftsman's Writs, and Options and the auction house got a lot of work.
