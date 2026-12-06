@@ -1915,15 +1915,33 @@ local function RotationSection(rot, report)
   return Section("combat.rot", L"Suggested rotation · " .. rot.spec, blocks, true, #rot.rows)
 end
 
+local function RoleButtons()
+  local cur = WA.charDB and WA.charDB.role or nil
+  local function Pick(role)
+    return function()
+      WA.charDB.role = role
+      UI.cache = {}
+      UI.Draw()
+    end
+  end
+  return { buttons = {
+    { label = L"Role: automatic", width = 150, active = cur == nil, onClick = Pick(nil) },
+    { label = "DPS", width = 70, active = cur == "dps", onClick = Pick("dps") },
+    { label = "Tank", width = 70, active = cur == "tank", onClick = Pick("tank") },
+    { label = L"Healer", width = 90, active = cur == "healer", onClick = Pick("healer") },
+  } }
+end
+
 -- WA-017: a healer's own part of the Combat page, measured from the combat log's heal events
 local function HealerSection()
   local C = WA.Combat
   local maxMana = UnitPowerMax and UnitPowerMax("player", 0) or nil
   local r = C.HealReport(G.HealFights(), maxMana)
   if not r then
-    return Section("combat.healer", L"Healing", { { p = L"No healing in the recorded fights yet: heal in a group, then run the uploader on your combat log.", muted = true } }, true)
+    return Section("combat.healer", L"Healing", { RoleButtons(), { p = L"No healing in the recorded fights yet: heal in a group, then run the uploader on your combat log.", muted = true } }, true)
   end
   local blocks = {
+    RoleButtons(),
     { p = (L"%d fights, %d s of combat. Measured from the combat log's heal events: effective healing (overheal left out), overheal, absorbs and the mana your casts cost. " ..
       L"There is no reference to grade healing against, so this page gives numbers and plain notes, not a score."):format(r.fights, math.floor(r.dur + 0.5)), muted = true },
     { cards = {
@@ -1983,7 +2001,8 @@ function UI.pages.combat()
     return WA.Combat.Score(x, WA.Combat.Comparable(x, ctx) and baseline or nil)
   end
   local out = {}
-  if healer then out[#out + 1] = HealerSection() end
+  if healer then out[#out + 1] = HealerSection()
+  elseif WA.charDB and WA.charDB.role then out[#out + 1] = RoleButtons() end  -- a role chosen by hand can be undone here
 
   local f = all[1]
   for _, x in ipairs(all) do if x.start == UI.selFight then f = x end end
@@ -2392,23 +2411,6 @@ end
 
 -- Enchants for what you wear, for your role (Enchant.lua); every class, with or without a damage model.
 -- the role buttons the enchants and the boosts share (WA.charDB.role)
-local function RoleButtons()
-  local cur = WA.charDB and WA.charDB.role or nil
-  local function Pick(role)
-    return function()
-      WA.charDB.role = role
-      UI.cache = {}
-      UI.Draw()
-    end
-  end
-  return { buttons = {
-    { label = L"Role: automatic", width = 150, active = cur == nil, onClick = Pick(nil) },
-    { label = "DPS", width = 70, active = cur == "dps", onClick = Pick("dps") },
-    { label = "Tank", width = 70, active = cur == "tank", onClick = Pick("tank") },
-    { label = L"Healer", width = 90, active = cur == "healer", onClick = Pick("healer") },
-  } }
-end
-
 local function EnchantBlocks(ctx)
   local r = G.EnchantReport(ctx)
   local out = {}
