@@ -604,6 +604,13 @@ function G.HealFights()
   return list
 end
 
+-- "dps" / "tank" / "healer": the same decision the enchants and boosts use (talents, or the role
+-- chosen on the page)
+function G.Role()
+  local role = WA.Enchant.Role(G.Class(), (G.MainTalentTab()), nil, WA.charDB and WA.charDB.role or nil)
+  return role
+end
+
 function G.Fights()
   local list = {}
   local fromLog = WowAssistantFights and WA.key and WowAssistantFights[WA.key] or {}

@@ -802,3 +802,92 @@ function C.Provenance(f, ctx)
     (f.sessionID and (", session #" .. f.sessionID) or ""))
   return rows
 end
+
+---------------------------------------------------------------------------
+-- WA-017: the healer's Combat page. Everything here is measured from the combat log's heal
+-- events (WA-016): effective healing, overheal, absorbs and the mana our casts cost. There is no
+-- reference to score against (the engine only plans gear for healers), so no grade is given and
+-- nothing is called a mistake.
+---------------------------------------------------------------------------
+local function Pairs(t)
+  -- the uploader writes a list ({name=...} / {name, value}); a live table is keyed by name
+  local out = {}
+  for k, v in pairs(t or {}) do
+    if type(k) == "number" then
+      if type(v) == "table" and v.name then out[#out + 1] = { v.name, v }
+      elseif type(v) == "table" then out[#out + 1] = { v[1], v[2] } end
+    else out[#out + 1] = { k, v } end
+  end
+  return out
+end
+
+-- One fight's healing: hps (effective), overheal %, per-spell rows, absorbs, mana per second.
+function C.HealFight(f)
+  local dur = tonumber(f.dur) or 0
+  local rows, eff, over, casts, crits = {}, 0, 0, 0, 0
+  for _, p in ipairs(Pairs(f.heals)) do
+    local h = p[2]
+    local a, o, n, c = tonumber(h.amount) or 0, tonumber(h.over) or 0, tonumber(h.n) or 0, tonumber(h.crit) or 0
+    eff, over, casts, crits = eff + a, over + o, casts + n, crits + c
+    rows[#rows + 1] = { name = p[1], n = n, crit = c, amount = a, over = o,
+      overPct = (a + o) > 0 and o / (a + o) * 100 or 0 }
+  end
+  local absorbed, abRows = 0, {}
+  for _, p in ipairs(Pairs(f.absorbs)) do
+    local v = type(p[2]) == "table" and (p[2].amount or p[2][1]) or p[2]
+    v = tonumber(v) or 0
+    absorbed = absorbed + v
+    abRows[#abRows + 1] = { name = p[1], amount = v }
+  end
+  table.sort(rows, function(a, b) return a.amount > b.amount end)
+  table.sort(abRows, function(a, b) return a.amount > b.amount end)
+  for _, r in ipairs(rows) do r.share = eff > 0 and r.amount / eff * 100 or 0 end
+  local mana = tonumber(f.mana) or 0
+  return { dur = dur, effective = eff, over = over, absorbed = absorbed, rows = rows, absorbRows = abRows, casts = casts, crits = crits,
+    hps = dur > 0 and eff / dur or nil, hpsAbsorb = dur > 0 and (eff + absorbed) / dur or nil,
+    overPct = (eff + over) > 0 and over / (eff + over) * 100 or nil,
+    mana = mana, mps = dur > 0 and mana / dur or nil, targets = tonumber(f.healTargets) or 0,
+    hpm = mana > 0 and eff / mana or nil }
+end
+
+-- All fights together (time-weighted sums) plus the advice that can be stated from the numbers.
+-- maxMana: the pool now, for "how long it lasts at this pace" (an estimate, regeneration left out).
+function C.HealReport(fights, maxMana)
+  local list = {}
+  for _, f in ipairs(fights or {}) do if (tonumber(f.dur) or 0) > 0 then list[#list + 1] = f end end
+  if #list == 0 then return nil end
+  local sum = { dur = 0, effective = 0, over = 0, absorbed = 0, mana = 0, casts = 0 }
+  local bySpell, order = {}, {}
+  for _, f in ipairs(list) do
+    local x = C.HealFight(f)
+    for _, k in ipairs({ "dur", "effective", "over", "absorbed", "mana", "casts" }) do sum[k] = sum[k] + x[k] end
+    for _, r in ipairs(x.rows) do
+      local s = bySpell[r.name]
+      if not s then s = { name = r.name, n = 0, crit = 0, amount = 0, over = 0 } bySpell[r.name] = s order[#order + 1] = s end
+      s.n, s.crit, s.amount, s.over = s.n + r.n, s.crit + r.crit, s.amount + r.amount, s.over + r.over
+    end
+  end
+  table.sort(order, function(a, b) return a.amount > b.amount end)
+  for _, s in ipairs(order) do
+    s.overPct = (s.amount + s.over) > 0 and s.over / (s.amount + s.over) * 100 or 0
+    s.share = sum.effective > 0 and s.amount / sum.effective * 100 or 0
+  end
+  local r = { fights = #list, dur = sum.dur, effective = sum.effective, over = sum.over, absorbed = sum.absorbed, mana = sum.mana,
+    rows = order, hps = sum.effective / sum.dur, overPct = (sum.effective + sum.over) > 0 and sum.over / (sum.effective + sum.over) * 100 or nil,
+    mps = sum.mana / sum.dur, hpm = sum.mana > 0 and sum.effective / sum.mana or nil }
+  if maxMana and maxMana > 0 and r.mps > 0 then r.lastsSeconds = maxMana / r.mps end
+  local tips = {}
+  if r.overPct and r.overPct >= 40 and sum.effective + sum.over >= 2000 then
+    tips[#tips + 1] = { level = "info", text = (L"%d%% of your healing was overheal. Some is normal (the group is not damaged all the time); a high value means heals landed on full health."):format(math.floor(r.overPct + 0.5)) }
+  end
+  for _, s in ipairs(order) do
+    if s.n >= 10 and s.overPct >= 60 then
+      tips[#tips + 1] = { level = "info", text = (L"%s: %d%% overheal over %d casts. A cheaper or smaller heal would waste less mana on the same targets."):format(s.name, math.floor(s.overPct + 0.5), s.n) }
+    end
+  end
+  if r.lastsSeconds and r.lastsSeconds < 120 and sum.dur >= 60 then
+    tips[#tips + 1] = { level = "info", text = (L"At this pace your mana pool lasts about %d s without regeneration or potions."):format(math.floor(r.lastsSeconds + 0.5)) }
+  end
+  r.tips = tips
+  return r
+end

@@ -1915,7 +1915,42 @@ local function RotationSection(rot, report)
   return Section("combat.rot", L"Suggested rotation · " .. rot.spec, blocks, true, #rot.rows)
 end
 
+-- WA-017: a healer's own part of the Combat page, measured from the combat log's heal events
+local function HealerSection()
+  local C = WA.Combat
+  local maxMana = UnitPowerMax and UnitPowerMax("player", 0) or nil
+  local r = C.HealReport(G.HealFights(), maxMana)
+  if not r then
+    return Section("combat.healer", L"Healing", { { p = L"No healing in the recorded fights yet: heal in a group, then run the uploader on your combat log.", muted = true } }, true)
+  end
+  local blocks = {
+    { p = (L"%d fights, %d s of combat. Measured from the combat log's heal events: effective healing (overheal left out), overheal, absorbs and the mana your casts cost. " ..
+      L"There is no reference to grade healing against, so this page gives numbers and plain notes, not a score."):format(r.fights, math.floor(r.dur + 0.5)), muted = true },
+    { cards = {
+      { label = "HPS", value = F1(r.hps), sub = L"effective healing per second of combat" },
+      { label = L"Overheal", value = r.overPct and Pct(r.overPct) or "–", sub = Pct(r.overPct and 100 - r.overPct) .. L" of the healing was needed" },
+      { label = L"Mana per second", value = F1(r.mps), sub = r.hpm and ((L"%s healing per mana"):format(F1(r.hpm))) or "–" },
+      { label = L"Mana lasts", value = r.lastsSeconds and ((L"%d s"):format(math.floor(r.lastsSeconds + 0.5))) or "–",
+        sub = L"estimate: your pool at this pace, no regeneration" },
+    } },
+  }
+  local rows = {}
+  for _, s in ipairs(r.rows) do
+    rows[#rows + 1] = { cells = { s.name, Cell(s.n, s.n), Cell(Pct(s.n > 0 and s.crit / s.n * 100 or 0), s.crit), Cell(s.amount, s.amount),
+      Cell(Pct(s.share), s.share), Cell(Pct(s.overPct), s.overPct) } }
+  end
+  blocks[#blocks + 1] = { h = L"Heals by ability" }
+  blocks[#blocks + 1] = { table = { id = "combat.healab", cols = { { L"Ability", 0, flex = true }, { "Heals", 60, "RIGHT" }, { "Crit", 60, "RIGHT" },
+    { L"Healing", 80, "RIGHT" }, { L"Share", 60, "RIGHT" }, { L"Overheal", 76, "RIGHT" } }, rows = rows } }
+  if r.absorbed > 0 then
+    blocks[#blocks + 1] = { p = (L"Absorbs: %d damage prevented by your shields (counted apart from healing)."):format(r.absorbed), muted = true }
+  end
+  if #r.tips > 0 then blocks[#blocks + 1] = { tips = r.tips } end
+  return Section("combat.healer", L"Healing · all fights", blocks, true, #r.rows)
+end
+
 function UI.pages.combat()
+  local healer = G.Role and G.Role() == "healer"
   local all = G.Fights()
   table.sort(all, function(a, b) return a.start > b.start end)
   local counts = { log = 0, live = 0, meter = 0 }
@@ -1923,6 +1958,7 @@ function UI.pages.combat()
   UI.status = (L"%d fights: %d recorded in game, %d from the combat log"):format(#all, counts.live + counts.meter, counts.log)
   UI.head.combat = { L"Combat", L"Every fight is recorded on its own; pick one from the list for its details" }
   if #all == 0 then
+    if healer then return { HealerSection() } end
     return { { empty = { L"No recorded fights yet", L"The addon records every fight on its own: hit a mob, and once the fight is over it will be here." } } }
   end
   local hunter = G.Class() == "HUNTER"
@@ -1947,6 +1983,7 @@ function UI.pages.combat()
     return WA.Combat.Score(x, WA.Combat.Comparable(x, ctx) and baseline or nil)
   end
   local out = {}
+  if healer then out[#out + 1] = HealerSection() end
 
   local f = all[1]
   for _, x in ipairs(all) do if x.start == UI.selFight then f = x end end
