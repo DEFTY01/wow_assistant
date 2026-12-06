@@ -24,3 +24,7 @@ A képességek és a fenyegetés-szorzók forrása a Wowhead Forever és a WoWSi
 ## Elfogadás
 
 - A tank Harc oldalán a kaszt saját összesítője megjelenik.
+
+## Állapot (2026-12-06)
+
+Nem kezdtem el: a fenyegetés-szorzókhoz és a képességekhez ellenőrzött Forever-adat kell (spell id, fenyegetés), és tank karakter naplója sincs a verifikációhoz. A keret (WA-022/023) kész, a kaszt saját összesítője erre épül.

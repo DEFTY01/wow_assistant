@@ -51,7 +51,8 @@ export function parseCombatLog(text, character, opts = {}) {
   const FIGHT_GAP = 8; // seconds without any action of ours ends a fight
   const MAX_CASTS = 150;
   const MAX_AURA_EVENTS = 200;
-  // DoTs whose full duration is verified for Forever (the addon's RULES: Serpent Sting 15 s, Wowhead Forever spell=1978)
+  const newTaken = () => ({ hits: 0, dmg: 0, blocked: 0, absorbed: 0, resisted: 0, crit: 0, crush: 0, swings: 0, overkill: 0, avoided: 0, miss: {} });
+// DoTs whose full duration is verified for Forever (the addon's RULES: Serpent Sting 15 s, Wowhead Forever spell=1978)
 const DOT_SECS = { "Serpent Sting": 15 };
 const FINISHERS = new Set(["Eviscerate", "Slice and Dice", "Rupture", "Kidney Shot", "Expose Armor", "Rip", "Ferocious Bite"]);
   // direct-damage finishers whose decision is kept in fight.evis
@@ -128,6 +129,21 @@ const FINISHERS = new Set(["Eviscerate", "Slice and Dice", "Rupture", "Kidney Sh
         lived: round1(end - e.at), livedKnown: died != null && died >= e.at };
       return out;
     });
+    const taken = newTaken();
+    for (const r of f.takenRaw) {
+      if (r.at > Math.round(dur * 10)) continue;
+      if (r.swing) taken.swings++;
+      if (r.miss) {
+        taken.avoided++;
+        taken.miss[r.miss] = (taken.miss[r.miss] ?? 0) + 1;
+        taken.absorbed += r.absorbed;
+        continue;
+      }
+      taken.hits++;
+      taken.dmg += r.dmg; taken.resisted += r.resisted; taken.blocked += r.blocked; taken.absorbed += r.absorbed; taken.overkill += r.over;
+      if (r.crit) taken.crit++;
+      if (r.crush) taken.crush++;
+    }
     fights.push({
       start: Math.round(f.t0),
       dur: round1(dur),
@@ -148,6 +164,9 @@ const FINISHERS = new Set(["Eviscerate", "Slice and Dice", "Rupture", "Kidney Sh
       healTargets: f.healed.size || undefined, // how many different units, never who
       mana: f.mana || undefined,
       healOnly: dmg <= 0 ? true : undefined,
+      // WA-022: what enemies did to us in this fight (never who), and our own death
+      taken: taken.hits + taken.avoided > 0 ? taken : undefined,
+      died: f.died ?? undefined,
       evis: evis.length ? evis : undefined,
       taps: f.taps.length ? f.taps : undefined,
       gems: f.gems.length ? f.gems : undefined,
@@ -163,7 +182,7 @@ const FINISHERS = new Set(["Eviscerate", "Slice and Dice", "Rupture", "Kidney Sh
     if (fight && t - fight.last > FIGHT_GAP) close();
     if (!fight) {
       fight = { t0: t, last: t, ab: {}, casts: [], targets: {}, levels: {}, auras: {}, auraOn: {}, capped: 0, samples: 0, energyAt: null, overkill: 0,
-        evis: [], evisPending: null, taps: [], gems: [], rage: [], auraLog: [], auraLogCut: null, debuffOn: {}, debuffAt: {}, dotRefresh: [],
+        evis: [], evisPending: null, taps: [], gems: [], rage: [], auraLog: [], auraLogCut: null, debuffOn: {}, debuffAt: {}, dotRefresh: [], takenRaw: [],
         heals: {}, absorbs: {}, healed: new Set(), mana: 0, healStart: false };
       // Buffs that were already running when the fight began.
       for (const name of activeAuras) {
@@ -276,8 +295,32 @@ const FINISHERS = new Set(["Eviscerate", "Slice and Dice", "Rupture", "Kidney Sh
     }
     if (ev === "UNIT_DIED") {
       deaths[f[5]] = t;
+      if (fight && f[6]?.startsWith(prefix) && f[5]?.startsWith("Player-") && fight.died == null) fight.died = Math.round((t - fight.t0) * 10);
       if (fight) for (const name of Object.keys(fight.debuffOn)) debuffOff(t, name, f[5]);
       continue;
+    }
+    // WA-022: an enemy's hit on us or an attack of its we avoided. Swing: amount at 28, blocked 33, absorbed 34,
+    // critical 35, crushing 37; a spell/range event has three more fields before it (31, 36, 37, 38, 40). A miss
+    // is the outcome at 9 (swing) or 12 (spell); an ABSORB or BLOCK miss carries the amount after the flags.
+    if (toMe && !mine && fight && t - fight.last <= FIGHT_GAP && !(parseInt(f[3], 16) & 0x17)) {
+      // source not of our group (0x7) and not friendly (0x10): hostile or neutral mobs. Kept as records with their
+      // time and folded at the fight's close, so what came after our last action (a DoT still ticking) is left out.
+      const at = Math.max(0, Math.round((t - fight.t0) * 10));
+      const raw = fight.takenRaw;
+      const swing = ev === "SWING_DAMAGE";
+      if (swing || ev === "SPELL_DAMAGE" || ev === "RANGE_DAMAGE" || ev === "SPELL_PERIODIC_DAMAGE") {
+        const o = swing ? 0 : 3, n = (i) => Math.max(0, Number(f[i + o]) || 0);
+        if (raw.length < 3000) raw.push({ at, dmg: n(28), resisted: n(32), blocked: n(33), absorbed: n(34), over: n(30),
+          crit: f[35 + o] === "1", crush: f[37 + o] === "1", swing });
+        continue;
+      }
+      if (ev === "SWING_MISSED" || ev === "SPELL_MISSED" || ev === "RANGE_MISSED") {
+        const kind = ev === "SWING_MISSED" ? f[9] : f[12];
+        // a fully absorbed attack carries the amount after the offhand flag
+        const amt = kind === "ABSORB" ? Math.max(0, Number(f[(ev === "SWING_MISSED" ? 11 : 14) + 1]) || 0) : 0;
+        if (raw.length < 3000) raw.push({ at, miss: kind, absorbed: amt, swing: ev === "SWING_MISSED" });
+        continue;
+      }
     }
     // an enemy (reaction hostile, 0x40) acting on a player of our group (mine, party or raid: 0x7)
     if ((ev === "SWING_DAMAGE" || ev === "SPELL_DAMAGE" || ev === "SWING_MISSED") && (parseInt(f[3], 16) & 0x40) &&

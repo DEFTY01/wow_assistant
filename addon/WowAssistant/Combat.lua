@@ -913,3 +913,46 @@ function C.HealReport(fights, maxMana)
   r.tips = tips
   return r
 end
+
+---------------------------------------------------------------------------
+-- WA-022 / WA-023: the tank's Combat page, measured from the combat log's events on you (fight.taken):
+-- hostile or neutral mobs' hits (amount, what blocking, absorbs and resists took off, crits, crushing blows),
+-- the attacks you avoided (miss, dodge, parry, block, absorb) and your own deaths. Only what the log shows:
+-- no threat figure, since the threat multipliers are not verified for Forever, and no score.
+---------------------------------------------------------------------------
+function C.TankReport(fights)
+  local k = { fights = 0, dur = 0, hits = 0, dmg = 0, blocked = 0, absorbed = 0, resisted = 0, crit = 0, crush = 0, avoided = 0,
+    overkill = 0, miss = {}, deaths = 0 }
+  for _, f in ipairs(fights or {}) do
+    local t = type(f.taken) == "table" and f.taken or nil
+    if t and (tonumber(f.dur) or 0) > 0 then
+      k.fights = k.fights + 1
+      k.dur = k.dur + f.dur
+      for _, key in ipairs({ "hits", "dmg", "blocked", "absorbed", "resisted", "crit", "crush", "avoided", "overkill" }) do
+        k[key] = k[key] + (tonumber(t[key]) or 0)
+      end
+      for kind, n in pairs(type(t.miss) == "table" and t.miss or {}) do k.miss[kind] = (k.miss[kind] or 0) + (tonumber(n) or 0) end
+      if f.died then k.deaths = k.deaths + 1 end
+    end
+  end
+  if k.fights == 0 then return nil end
+  local attacks = k.hits + k.avoided
+  local potential = k.dmg + k.blocked + k.absorbed + k.resisted
+  k.attacks = attacks
+  k.dps = k.dmg / k.dur
+  k.avoidPct = attacks > 0 and k.avoided / attacks * 100 or 0
+  k.mitigatedPct = potential > 0 and (k.blocked + k.absorbed + k.resisted) / potential * 100 or 0
+  k.critPct = k.hits > 0 and k.crit / k.hits * 100 or 0
+  k.crushPct = k.hits > 0 and k.crush / k.hits * 100 or 0
+  k.kinds = {}
+  for kind, n in pairs(k.miss) do k.kinds[#k.kinds + 1] = { kind = kind, n = n, pct = attacks > 0 and n / attacks * 100 or 0 } end
+  table.sort(k.kinds, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.kind < b.kind end)
+  k.tips = {}
+  if k.crush > 0 then
+    k.tips[#k.tips + 1] = { level = "info", text = (L"%d of the hits that landed on you were crushing blows (%d%%)."):format(k.crush, math.floor(k.crushPct + 0.5)) }
+  end
+  if k.deaths > 0 then
+    k.tips[#k.tips + 1] = { level = "info", text = (L"You died in %d of these fights."):format(k.deaths) }
+  end
+  return k
+end

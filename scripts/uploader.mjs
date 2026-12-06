@@ -130,7 +130,7 @@ const forGame = (f, level) => ({
   // where the numbers come from, and every Eviscerate with the target's health (2.8.0+)
   pet: f.pet, overkill: f.overkill, basis: f.basis, evis: f.evis, taps: f.taps, gems: f.gems, rage: f.rage,
   // when each buff and debuff of ours went on and off (WA-005; at most 200 changes a fight)
-  auraLog: f.auraLog, auraLogCut: f.auraLogCut, dotRefresh: f.dotRefresh,
+  auraLog: f.auraLog, auraLogCut: f.auraLogCut, dotRefresh: f.dotRefresh, taken: f.taken, died: f.died,
   // healing (WA-016); a fight in which we only healed is marked, the damage models skip it
   heals: f.heals ? Object.entries(f.heals).map(([name, h]) => ({ name, ...h })) : undefined,
   absorbs: f.absorbs ? Object.entries(f.absorbs).map(([name, v]) => [name, v]) : undefined,

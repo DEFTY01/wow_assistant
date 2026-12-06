@@ -1967,8 +1967,37 @@ local function HealerSection()
   return Section("combat.healer", L"Healing · all fights", blocks, true, #r.rows)
 end
 
+-- WA-022 / WA-023: a tank's own part of the Combat page, measured from the combat log's events on you
+local function TankSection(all)
+  local r = WA.Combat.TankReport(all)
+  if not r then
+    return Section("combat.tank", L"Tanking", { RoleButtons(), { p = L"No damage taken is recorded in these fights yet: run the uploader on your combat log (it records what enemies did to you).", muted = true } }, true)
+  end
+  local blocks = {
+    RoleButtons(),
+    { p = (L"%d fights, %d s of combat. Measured from the combat log's events on you: hits from hostile and neutral mobs, the attacks you avoided, and your deaths. " ..
+      L"Threat is not shown: its multipliers are not verified for Forever. No score: there is nothing to grade tanking against."):format(r.fights, math.floor(r.dur + 0.5)), muted = true },
+    { cards = {
+      { label = L"Damage taken per second", value = F1(r.dps), sub = (L"%d hits, %d damage"):format(r.hits, r.dmg) },
+      { label = L"Avoided", value = Pct(r.avoidPct), sub = (L"%d of %d attacks (miss, dodge, parry, block, absorb)"):format(r.avoided, r.attacks) },
+      { label = L"Taken off by mitigation", value = Pct(r.mitigatedPct), sub = L"blocked, absorbed and resisted, of the damage coming in" },
+      { label = L"Critical and crushing", value = Pct(r.critPct), sub = (L"crushing blows: %s of the hits"):format(Pct(r.crushPct)) },
+    } },
+  }
+  local rows = {}
+  for _, x in ipairs(r.kinds) do rows[#rows + 1] = { cells = { x.kind, Cell(x.n, x.n), Cell(Pct(x.pct), x.pct) } } end
+  if #rows > 0 then
+    blocks[#blocks + 1] = { h = L"Attacks you avoided" }
+    blocks[#blocks + 1] = { table = { id = "combat.avoid", cols = { { L"Kind", 0, flex = true }, { "Count", 70, "RIGHT" }, { L"Of all attacks", 100, "RIGHT" } }, rows = rows } }
+  end
+  if #r.tips > 0 then blocks[#blocks + 1] = { tips = r.tips } end
+  return Section("combat.tank", L"Tanking · all fights", blocks, true, r.hits + r.avoided)
+end
+
 function UI.pages.combat()
-  local healer = G.Role and G.Role() == "healer"
+  local role = G.Role and G.Role() or "dps"
+  local healer = role == "healer"
+  local tank = role == "tank"
   local all = G.Fights()
   table.sort(all, function(a, b) return a.start > b.start end)
   local counts = { log = 0, live = 0, meter = 0 }
@@ -1977,6 +2006,7 @@ function UI.pages.combat()
   UI.head.combat = { L"Combat", L"Every fight is recorded on its own; pick one from the list for its details" }
   if #all == 0 then
     if healer then return { HealerSection() } end
+    if tank then return { TankSection(all) } end
     return { { empty = { L"No recorded fights yet", L"The addon records every fight on its own: hit a mob, and once the fight is over it will be here." } } }
   end
   local hunter = G.Class() == "HUNTER"
@@ -2002,6 +2032,7 @@ function UI.pages.combat()
   end
   local out = {}
   if healer then out[#out + 1] = HealerSection()
+  elseif tank then out[#out + 1] = TankSection(all)
   elseif WA.charDB and WA.charDB.role then out[#out + 1] = RoleButtons() end  -- a role chosen by hand can be undone here
 
   local f = all[1]

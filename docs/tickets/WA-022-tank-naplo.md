@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 5. Tankolás | M | alacsony | adat | nyitott |
+| 5. Tankolás | M | alacsony | adat | részben kész |
 
 **Előfeltétel:** nincs  
 **Erre épül:** [WA-023](WA-023-tank-keret.md)
@@ -24,3 +24,8 @@ A tankmodellhez ez az adat kell. Ma a feldolgozó csak a saját (és a pet) sebz
 ## Elfogadás
 
 - Valódi naplóból a téged ért sebzés összege egyezik egy kézzel ellenőrzött mintával.
+
+## Állapot (2026-12-06)
+
+**Kész:** a feldolgozó rögzíti a téged ért sebzést és a kivédéseket harconként (`fight.taken`: találatok, sebzés, blokkolt, elnyelt és ellenállt rész, crit, crushing, kivédés fajtánként; `fight.died`: a saját halálod). Forrás: csak hostile vagy semleges mobok (a saját csoportod és a barátságos források nem), a harc időtartamán belül (a harc vége után tickelő DoT nem számít). Valódi naplón ellenőrizve (a saját rogue-on, 215 harc): egy harc minden eseménye kézzel összevetve a naplósorokkal; a kivédések száma és fajtája pontosan egyezik, a találatok összege a harc határán a kezdőidő kerekítése miatt legfeljebb egy tickkel tér el.
+**Hátra:** a fenyegetés-becslés (a szorzók nincsenek Forever-forrással ellenőrizve, ezért nincs), egy tank karakter naplója a végső ellenőrzéshez (a saját naplókban csak rogue és vadász van). A Fights.lua-ban az új mező az uploader újrafuttatása után jelenik meg.
