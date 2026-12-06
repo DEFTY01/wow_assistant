@@ -99,18 +99,19 @@ end
 -- What each column sorts by (nothing priced sorts last, in either direction)
 local SORT = {
   function(r) return r.name:lower() end, function(r) return r.tier end, function(r) return r.rep end,
-  function(r) return r.writ end, function(r) return r.item end, function(r) return r.total end, function(r) return r.perRep end,
+  function(r) return r.writ end, function(r) return r.item end, function(r) return r.total end, function(r) return r.zone and r.zone:lower() end,
+  function(r) return r.perRep end,
 }
 
 function WL.List(tier, col, desc)
   local out = {}
   local Q = C_QuestLog or {}
   for _, w in ipairs(data) do
-    local id, quest, t, rep, need, count, name = w[1], w[2], w[3], w[4], w[5], w[6], w[7]
+    local id, quest, t, rep, need, count, name, zone = w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8]
     if not tier or tier == 0 or tier == t then
       local measured
       rep, measured = WL.RepOf(t, rep)
-      local r = { id = id, quest = quest, tier = t, rep = rep, measured = measured, need = need, count = count, name = name }
+      local r = { id = id, quest = quest, tier = t, rep = rep, measured = measured, need = need, count = count, name = name, zone = (zone and zone ~= "") and zone or nil }
       r.writ, r.item = WL.Cost(id, 1), WL.Cost(need, count)
       r.hasWrit = Count(id) > 0 or Flag(Q.IsOnQuest, quest)
       r.hasItem = Count(need) >= count
@@ -166,6 +167,7 @@ local COLS = WA.LR {
   { L"Writ", 74, "RIGHT", L"The cheapest writ on the auction house. +: you have it, or its quest." },
   { L"Items", 80, "RIGHT", L"The items it asks for, from the cheapest listings up. +: you have enough." },
   { L"Total", 80, "RIGHT", L"Writ plus items." },
+  { L"Zone", 130, "LEFT", L"The zone where this writ's quest is handed in (its customer). Empty: not known.", true },
   { L"Per rep", 70, "RIGHT", L"Total divided by the reputation. The coin pouch you get back is subtracted only when you switched that on (/wa writs pouch) and a pouch was measured." },
 }
 
@@ -175,7 +177,7 @@ local function Texts(r)
   if r.done then label = "|cff66ccff" .. L"done today" .. "|r |cff888888" .. label .. "|r"
   elseif r.hasWrit and r.hasItem then label = plus .. " " .. label end
   return { label, TIER[r.tier] or "", r.rep .. (r.measured and "*" or ""), (r.hasWrit and plus or "") .. Money(r.writ),
-    (r.hasItem and plus or "") .. Money(r.item), Money(r.total), Money(r.perRep) }
+    (r.hasItem and plus or "") .. Money(r.item), Money(r.total), r.zone or "|cff888888–|r", Money(r.perRep) }
 end
 
 function WL.Refresh()
@@ -249,6 +251,9 @@ function WL.HandIn(quest)
       if okInfo and type(info) == "table" and info.name then return info.name, "map" end
     end
   end
+  for _, w in ipairs(data) do
+    if w[2] == quest and type(w[8]) == "string" and w[8] ~= "" then return w[8], "data" end
+  end
   local zone = Zones()[quest]
   if zone then return zone, "before" end
   return nil
@@ -259,7 +264,9 @@ function WL.HandInText(r)
   if not r then return "" end
   local zone, how = WL.HandIn(r.quest)
   if zone then
-    return (how == "map" and L"Hand it in at: %s (the quest's marker on your map)" or L"Hand it in at: %s (where you handed it in last time)"):format(zone)
+    return (how == "map" and L"Hand it in at: %s (the quest's marker on your map)"
+      or how == "data" and L"Hand it in at: %s"
+      or L"Hand it in at: %s (where you handed it in last time)"):format(zone)
   end
   return L"Hand it in: the map marks the place once you took the quest."
 end
@@ -270,8 +277,7 @@ local function Tooltip(row)
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
   GameTooltip:AddLine(WritName(r), 0, 0.44, 0.87)
   GameTooltip:AddLine(WA.Fix(r.name .. " ×" .. r.count .. " (" .. L"you have " .. Count(r.need) .. ")"), 1, 1, 1)
-  local zone = Zones()[r.quest]
-  GameTooltip:AddLine(WA.Fix(zone and (L"You handed it in at: " .. zone) or L"Where to hand it in: the map shows it once you took the quest."), 0.8, 0.8, 0.8, true)
+  GameTooltip:AddLine(WA.Fix(WL.HandInText(r)), 0.8, 0.8, 0.8, true)
   GameTooltip:AddLine(WA.Fix(L"Click: search the writ on the auction house. Right click: search the item."), 0.6, 0.8, 1, true)
   GameTooltip:Show()
 end
