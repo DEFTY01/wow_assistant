@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 4. Gyógyítás | M | alacsony | modell | nyitott |
+| 4. Gyógyítás | M | alacsony | modell | részben kész (2.43.0) |
 
 **Előfeltétel:** [WA-017](WA-017-gyogyito-keret.md)  
 **Erre épül:** nincs
@@ -17,9 +17,14 @@ A Wowhead Forever értékei eltérhetnek a Classicétól, ezért minden rangot �
 
 ## Teendők
 
-- [ ] Rangok, értékek, együtthatók, cast-idő, mana: Healing Touch, Rejuvenation, Regrowth, Swiftmend; Restoration spec.
-- [ ] Javasolt gyógyítás-választás (melyik rang mikor manánként a legjobb).
+- [x] Rangok, értékek (2.43.0, Rotation fül), együtthatók, cast-idő, mana: Healing Touch, Rejuvenation, Regrowth, Swiftmend; Restoration spec.
+- [x] Javasolt gyógyítás-választás (melyik rang mikor manánként a legjobb).
 - [ ] Teszt szintetikus és, ha van, valódi naplóval.
+
+## Állapot (átnézve 2026-12-06)
+
+A kaszt gyógyítómodellje a Rotation fülön kész (2.43.0). A Harc oldali összesítő és a tanácsok a WA-017 Harc-oldali részére várnak.
+Nyitott: a Swiftmend nincs a modellben.
 
 ## Elfogadás
 

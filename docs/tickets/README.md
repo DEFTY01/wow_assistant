@@ -82,11 +82,11 @@ Méret: **S** néhány óra, **M** egy-két munkamenet, **L** több munkamenet.
 | Ticket | Cím | Méret | Prioritás | Előfeltétel |
 |---|---|---|---|---|
 | [WA-016](WA-016-gyogyitas-naplo.md) | Harcnapló: gyógyítási események (kész) | M | közepes | – |
-| [WA-017](WA-017-gyogyito-keret.md) | Gyógyító keret: HPS, túlgyógyítás, mana | L | közepes | WA-016, WA-032 |
-| [WA-018](WA-018-gyogyitas-priest.md) | Gyógyítómodell: Priest | M | alacsony | WA-017 |
-| [WA-019](WA-019-gyogyitas-paladin.md) | Gyógyítómodell: Paladin | M | alacsony | WA-017 |
-| [WA-020](WA-020-gyogyitas-druid.md) | Gyógyítómodell: Druid | M | alacsony | WA-017 |
-| [WA-021](WA-021-gyogyitas-shaman.md) | Gyógyítómodell: Shaman | M | alacsony | WA-017 |
+| [WA-017](WA-017-gyogyito-keret.md) | Gyógyító keret: HPS, túlgyógyítás, mana (gyógyítások kész, Harc oldal nyitott) | L | közepes | WA-016, WA-032 |
+| [WA-018](WA-018-gyogyitas-priest.md) | Gyógyítómodell: Priest (kész, 2.43.0; Harc oldal a WA-017-tel) | M | alacsony | WA-017 |
+| [WA-019](WA-019-gyogyitas-paladin.md) | Gyógyítómodell: Paladin (kész, 2.43.0; Harc oldal a WA-017-tel) | M | alacsony | WA-017 |
+| [WA-020](WA-020-gyogyitas-druid.md) | Gyógyítómodell: Druid (kész, 2.43.0; Harc oldal a WA-017-tel) | M | alacsony | WA-017 |
+| [WA-021](WA-021-gyogyitas-shaman.md) | Gyógyítómodell: Shaman (kész, 2.43.0; Harc oldal a WA-017-tel) | M | alacsony | WA-017 |
 
 ### 5. Tankolás
 
