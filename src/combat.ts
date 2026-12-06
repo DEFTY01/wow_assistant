@@ -412,7 +412,12 @@ function advise(r: CombatReport, fights: Fight[]): Advice[] {
 
   const hasPoison = r.abilities.some((a) => /poison/i.test(a.name));
   const level = fights[0]?.level ?? 0;
-  if (!hasPoison && level >= 20 && r.seconds >= 120) {
+  // Poison is a rogue-only tip: show it only when the log has rogue abilities
+  // (the web app has no class field, so the abilities are the evidence).
+  const isRogue = r.abilities.some((a) =>
+    /^(Sinister Strike|Backstab|Eviscerate|Gouge|Sprint|Evasion|Slice and Dice|Ambush|Hemorrhage|Mutilate|Riposte|Kick)$/.test(a.name),
+  );
+  if (isRogue && !hasPoison && level >= 20 && r.seconds >= 120) {
     out.push({
       level: "tip",
       title: "Nincs méreg a fegyvereiden",
