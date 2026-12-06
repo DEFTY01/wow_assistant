@@ -1,3 +1,35 @@
+## 3.0.0
+
+The biggest update so far: the Combat page now knows healers and tanks, the models learn from your fights by spell rank, the new Writs tab buys and ranks Craftsman's Writs, and Options and the auction house got a lot of work.
+
+### Combat
+- **Healer Combat page**: healing per second, overheal, mana per second and healing per mana from your own fights, each heal in a row with the one-line advice. Power Word: Shield shows as an absorb row (all 10 ranks); Lay on Hands, Swiftmend and Healing Stream Totem have their own tips.
+- **Tank Combat page**: damage taken per second, avoidance and mitigation, crit and crushing blows taken, the kinds of damage that hit you, and your deaths, all from the log.
+- **Role buttons** on the Combat page (Damage, Healer, Tank): the role follows your spec, and you can set it by hand.
+- **Calibration by rank**: the log keeps hits per spell id, and the models use the rank you have now. Covers Smite, Holy Fire, Shadow Bolt, Wrath, Starfire, Mortal Strike, Bloodthirst, Slam, Overpower and Execute, besides the earlier ones.
+- **Serpent Sting put up again too early** is now a proven mistake: it is shown only when the log has the refresh events that prove it.
+- **Healer talents** count in the numbers (Holy Shock, Penance, Prayer of Mending, Wild Growth, Riptide, Illumination ranks), and the priest healing crit is fixed.
+- The hotfixes of 1, 4 and 7 December 2026 are in (hunter, rogue, shaman and priest talents, health per stamina).
+- The reference-simulation row says what it is: not wired into the addon.
+
+### Craftsman's Writs
+- **New Writs tab**: every writ ranked by cost per reputation. Buy buttons under the first row buy the writ and its items in one step a click, with the live price of the clicked row; the addon measures the reputation and the coin pouch of the first hand-ins.
+- Sorting by every column, and a **Zone column**: where the quest is handed in (129 of 150, named by the game).
+
+### Auction house
+- Your own searches and posts come first; there are no automatic price searches. "AH scan on opening" off stops the automatic live price searches too.
+- With the auction house open, long jobs run in a short 4 ms slice and item data loads at 200 a second, so the game stays smooth.
+
+### Options and loot
+- **Options in tabs**: General, Chronicle, Auction house, Session bar, Windows and tools.
+- Bought and mailed items are no longer listed as loot.
+- Heroic Strike 9 and Flame Shock 6 count only when you have learned them.
+
+### Behind the scenes
+- The old SessionBar and AzerothChronicle folders are gone; Waystone is the only addon.
+- Unused code and strings removed.
+- New fight data appears after you run the uploader once (spell ids, damage taken, refreshes, deaths).
+
 ## 2.43.0
 
 - **Pages in tabs**: Plan, Combat, Gear, Pet, Professions, Talents and Farming are split into tabs; the key numbers stay on top.

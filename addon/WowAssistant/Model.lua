@@ -644,7 +644,7 @@ end
 -- WA-004: calibration by level. Every class pulls its defaults towards the recorded fights with
 -- WA-004, calibration by rank: the logged hits of one ability, only those of the spell ids given
 -- (every rank has its own id; a number, or a list of ids). Returns nil when the fights hold no ids
--- for the ability (logs from before 2.43.1): the caller then keeps using all its hits. Otherwise a
+-- for the ability (logs from before 3.0.0): the caller then keeps using all its hits. Otherwise a
 -- copy with the rank's hits only, { name, hit, crit, glance, dmg, n = landed, ranked = true }; 0
 -- hits when the rank was not cast, and the calibration then leaves the textbook value alone.
 function M.RankHits(a, ids)
