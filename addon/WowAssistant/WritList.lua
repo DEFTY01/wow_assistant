@@ -96,6 +96,21 @@ end
 
 -- The list: writs you can still do and can price first, cheapest point first; then the ones with a
 -- price missing; the ones handed in today last. tier: 1..3, or 0 for all.
+-- The name of a zone's map, from the game (in the game's language); nil for 0 / unknown.
+local zoneNames = {}
+function WL.ZoneName(map)
+  if type(map) ~= "number" or map <= 0 then return nil end
+  local name = zoneNames[map]
+  if name == nil then
+    if C_Map and C_Map.GetMapInfo then
+      local ok, info = pcall(C_Map.GetMapInfo, map)
+      if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then name = info.name end
+    end
+    zoneNames[map] = name -- only a name is kept: the map data may not be ready yet
+  end
+  return name or nil
+end
+
 -- What each column sorts by (nothing priced sorts last, in either direction)
 local SORT = {
   function(r) return r.name:lower() end, function(r) return r.tier end, function(r) return r.rep end,
@@ -107,11 +122,11 @@ function WL.List(tier, col, desc)
   local out = {}
   local Q = C_QuestLog or {}
   for _, w in ipairs(data) do
-    local id, quest, t, rep, need, count, name, zone = w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8]
+    local id, quest, t, rep, need, count, name, map = w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8]
     if not tier or tier == 0 or tier == t then
       local measured
       rep, measured = WL.RepOf(t, rep)
-      local r = { id = id, quest = quest, tier = t, rep = rep, measured = measured, need = need, count = count, name = name, zone = (zone and zone ~= "") and zone or nil }
+      local r = { id = id, quest = quest, tier = t, rep = rep, measured = measured, need = need, count = count, name = name, zone = WL.ZoneName(map) }
       r.writ, r.item = WL.Cost(id, 1), WL.Cost(need, count)
       r.hasWrit = Count(id) > 0 or Flag(Q.IsOnQuest, quest)
       r.hasItem = Count(need) >= count
@@ -251,11 +266,14 @@ function WL.HandIn(quest)
       if okInfo and type(info) == "table" and info.name then return info.name, "map" end
     end
   end
-  for _, w in ipairs(data) do
-    if w[2] == quest and type(w[8]) == "string" and w[8] ~= "" then return w[8], "data" end
-  end
   local zone = Zones()[quest]
   if zone then return zone, "before" end
+  for _, w in ipairs(data) do
+    if w[2] == quest then
+      local name = WL.ZoneName(w[8])
+      if name then return name, "data" end
+    end
+  end
   return nil
 end
 

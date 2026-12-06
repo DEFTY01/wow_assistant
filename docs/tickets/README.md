@@ -117,6 +117,7 @@ Méret: **S** néhány óra, **M** egy-két munkamenet, **L** több munkamenet.
 | [WA-039](WA-039-writ-vasarlas.md) | Megvétel egy kattintással (kész) | M | közepes | WA-037 |
 | [WA-040](WA-040-writ-erszeny.md) | Coin Pouch mérése (kész) | S | alacsony | WA-038 |
 | [WA-041](WA-041-writ-reputacio.md) | Reputáció mérése a leadáskor (kész) | S | közepes | WA-038 |
+| [WA-042](WA-042-writ-zonak.md) | Writ leadási zónák (kész) | S | közepes | WA-038 |
 
 ## Függőségek röviden
 
