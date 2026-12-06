@@ -68,7 +68,7 @@ function MG.Rank(spell, level, known)
   if level >= book[1] and known and known[book[2]] then r = book end
   if not r then return nil end
   local dmg = r[3] + r[4] * math.max(0, math.min(level, r[5]) - r[1])
-  return { r[1], dmg, dmg, r[6], r[7] }
+  return { r[1], dmg, dmg, r[6], r[7], r[2] } -- level, damage, damage, cast s, spell power share, spell id
 end
 
 -- spell power coefficient of a rank (its own, from the spell data)
@@ -176,10 +176,13 @@ function MG.Context(input)
     end
     if main then
       params.nukePerSec = mix(params.nukePerSec, main.n / secs, secs, 120)
-      local l = landed(main)
+      -- WA-004: only the hits of the rank you cast now (the log's spell ids), when the fights have them
+      local src = M.RankHits(main, rank[6]) or main
+      local l = landed(src)
+      M.RankNote(notes, nuke, src, rank[6])
       if l > 0 then
         -- the logged damage has Ice Shards' crit bonus and Arcane Instability in it
-        local per = main.dmg / (l + (params.critMult - 1) * (main.crit or 0)) / params.dmgMult
+        local per = src.dmg / (l + (params.critMult - 1) * (src.crit or 0)) / params.dmgMult
         params.nukeDamage = mix(params.nukeDamage, math.max(0, per - coef * sheet.sp), l, 10)
       end
       if main.n > 0 then params.spellMiss = mix(params.spellMiss, ((main.miss or 0) + (main.other or 0)) / main.n * 100, main.n, 30) end

@@ -234,10 +234,17 @@ function PR.Context(input)
       if x then
         seen[a.name] = true
         x.rate = mix(x.rate, a.n / secs, secs, 120)
-        local l = landed(a)
+        -- WA-004: the rank you have now (its spell id), for the spells whose ids Rotation.lua lists
+        local rot = WA.Rotation
+        local list = rot and (a.name == "Mind Blast" and rot.MIND_BLAST or a.name == "Mind Flay (dot)" and rot.MIND_FLAY
+          or a.name == "Shadow Word: Pain (dot)" and rot.SWPAIN)
+        local rid = list and M.RankId(list, level)
+        local src = rid and M.RankHits(a, rid) or a
+        M.RankNote(notes, Base(a.name), src, rid)
+        local l = landed(src)
         if l > 0 then
           -- one hit without the talents (the crit bonus and the multiplier of its part)
-          local per = a.dmg / (l + (x.crits and ((x.critMult or 1.5) - 1) * (a.crit or 0) or 0)) / (x.mult or 1)
+          local per = src.dmg / (l + (x.crits and ((x.critMult or 1.5) - 1) * (src.crit or 0) or 0)) / (x.mult or 1)
           local sp = x.school == "shadow" and sheet.spShadow or sheet.spHoly
           x.base = mix(x.base, math.max(0, per - x.coef * sp), l, 10)
         end

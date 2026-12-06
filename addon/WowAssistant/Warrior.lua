@@ -199,9 +199,13 @@ function WR.Context(input)
       params.hsPerSec = mix(params.hsPerSec, (hs and hs.n or 0) / secs, secs, 120)
       local mult = (mh.twoHand and 1 + params.twoHandSpec / 100 or 1) * (shield and 1 + params.bastion / 100 or 1)
       local critBonus = 1 + params.impale / 100
-      if hs and landed(hs) > 0 then
-        local per = hs.dmg / (landed(hs) + (hs.crit or 0) * critBonus) / mult
-        params.hsBonus = mix(params.hsBonus, math.max(0, per - Avg(mh, sheet.ap)), landed(hs), 10)
+      -- WA-004: Heroic Strike's hits of the rank you have now (its spell id), when the fights have them
+      local hsId = WA.Rotation and WA.Rotation.HEROIC and hsRank and WA.Rotation.HEROIC[hsRank[1]]
+      local hsR = hs and (M.RankHits(hs, hsId) or hs)
+      M.RankNote(notes, "Heroic Strike", hsR, hsId)
+      if hsR and landed(hsR) > 0 then
+        local per = hsR.dmg / (landed(hsR) + (hsR.crit or 0) * critBonus) / mult
+        params.hsBonus = mix(params.hsBonus, math.max(0, per - Avg(mh, sheet.ap)), landed(hsR), 10)
       end
       if specialLanded > 0 then
         local per = specialDmg / (specialLanded + specialCrit * critBonus) / mult

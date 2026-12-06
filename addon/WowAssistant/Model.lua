@@ -642,6 +642,40 @@ end
 
 ---------------------------------------------------------------------------
 -- WA-004: calibration by level. Every class pulls its defaults towards the recorded fights with
+-- WA-004, calibration by rank: the logged hits of one ability, only those of the spell ids given
+-- (every rank has its own id; a number, or a list of ids). Returns nil when the fights hold no ids
+-- for the ability (logs from before 2.43.1): the caller then keeps using all its hits. Otherwise a
+-- copy with the rank's hits only, { name, hit, crit, glance, dmg, n = landed, ranked = true }; 0
+-- hits when the rank was not cast, and the calibration then leaves the textbook value alone.
+function M.RankHits(a, ids)
+  if not a or type(a.ids) ~= "table" then return nil end
+  local want = {}
+  if type(ids) == "table" then for _, id in ipairs(ids) do want[id] = true end elseif ids then want[ids] = true end
+  local out = { name = a.name, hit = 0, crit = 0, glance = 0, dmg = 0, ranked = true }
+  for id, v in pairs(a.ids) do
+    if want[id] then
+      out.hit, out.crit, out.glance, out.dmg = out.hit + v[2], out.crit + v[3], out.glance + v[4], out.dmg + v[5]
+    end
+  end
+  out.n = out.hit + out.crit + out.glance
+  return out
+end
+
+-- The spell id of the rank you cast at this level: the last entry of a rank list (Rotation.lua's
+-- { level, id, ... }) learnable by then; a book rank (level, id) once the spellbook has it.
+function M.RankId(list, level, book, known)
+  local id
+  for _, r in ipairs(list or {}) do if r[1] <= (level or 1) then id = r[2] end end
+  if book and (level or 1) >= book[1] and known and known[book[2]] then id = book[2] end
+  return id
+end
+
+-- One line for the model's notes when a spell's damage was calibrated from one rank's hits.
+function M.RankNote(notes, spell, src, id)
+  if not (src and src.ranked) then return end
+  notes[#notes + 1] = (WA.L"Damage per cast of %s comes from %d hits of the rank you have now (spell id %d); hits of older ranks are left out."):format(spell, src.n or 0, id or 0)
+end
+
 -- mix(prior, measured, n, half), n a count (swings, casts) or seconds. A fight far from your level
 -- shows another rotation and other spell ranks, so it counts less: its weight halves every
 -- M.LEVEL_HALF levels. The counts and seconds are weighted (Combat.lua, fight.weight), the rates
@@ -861,14 +895,20 @@ function M.RogueContext(input)
     end
     params.ssPerSec = mix(params.ssPerSec, (ss and ss.n or 0) / secs, secs, 120)
     params.evisPerSec = mix(params.evisPerSec, (evis and evis.n or 0) / secs, secs, 120)
-    if ss and sheet.mh and ss.hit + ss.crit > 0 then
+    -- WA-004: the rank's own hits (spell ids), when the fights have them
+    local rot = WA.Rotation
+    local ssId, evisId = M.RankId(rot and rot.SINISTER, level), M.RankId(rot and rot.EVISCERATE, level)
+    local ssR, evisR = M.RankHits(ss, ssId) or ss, M.RankHits(evis, evisId) or evis
+    M.RankNote(notes, "Sinister Strike", ssR, ssId)
+    M.RankNote(notes, "Eviscerate", evisR, evisId)
+    if ssR and sheet.mh and ssR.hit + ssR.crit > 0 then
       -- the logged damage already has Aggression and Lethality in it
-      local normal = ss.dmg / (ss.hit + (2 + params.lethality / 100) * ss.crit) / params.ssMult
+      local normal = ssR.dmg / (ssR.hit + (2 + params.lethality / 100) * ssR.crit) / params.ssMult
       local weapon = M.InstantWeaponDamage(sheet.mh, sheet.ap)
-      params.ssBonus = mix(params.ssBonus, math.max(0, normal - weapon), ss.hit + ss.crit, 20)
+      params.ssBonus = mix(params.ssBonus, math.max(0, normal - weapon), ssR.hit + ssR.crit, 20)
     end
-    if evis and evis.hit + evis.crit > 0 then
-      params.evisDamage = mix(params.evisDamage, evis.dmg / (evis.hit + 2 * evis.crit), evis.hit + evis.crit, 3)
+    if evisR and evisR.hit + evisR.crit > 0 then
+      params.evisDamage = mix(params.evisDamage, evisR.dmg / (evisR.hit + 2 * evisR.crit), evisR.hit + evisR.crit, 3)
     end
     local other = 0
     for _, a in ipairs(combat.abilities) do

@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 1. Alapok (adat és kalibráció) | M | magas | modell | kész (2.32.0) |
+| 1. Alapok (adat és kalibráció) | M | magas | modell | kész (2.32.0; rangonkénti rész: 2.43.1) |
 
 **Előfeltétel:** nincs  
 **Erre épül:** [WA-006](WA-006-rotacio-keret.md)
@@ -18,7 +18,7 @@ Most minden kaszt a harcaidból kalibrál (arányok, alapsebzés, egyéb DPS), �
 ## Teendők
 
 - [x] A harcokat a szinttávolság szerint súlyozni (pl. a súly felére esik 5 szintenként).
-- [ ] A rangfüggő értékeket (alapsebzés) rangonként kalibrálni, ne szintenként: a harcnapló a képességet névvel tárolja, ranggal nem, ezért ez az uploader bővítésére vár (lásd lent).
+- [x] A rangfüggő értékeket (alapsebzés) rangonként kalibrálni, ne szintenként (2.43.1): az uploader spell ID-nként is menti a találatokat, a modell csak a mostani rang találataiból kalibrál.
 - [x] A becslés mellé kiírni, hány harc és milyen szintekről kalibrált ("Honnan a számok").
 - [x] Közös segédfüggvény a `Model.lua`-ban, és mind a kilenc kaszt használja.
 - [x] Tesztek: harcok csak 30-on → a 30-as becslés változatlan, a 45-ös visszaesik a Wowhead-alapértékekre.
@@ -47,4 +47,14 @@ Most minden kaszt a harcaidból kalibrál (arányok, alapsebzés, egyéb DPS), �
 
   Sok harcnál a 1/8 súly is érdemi marad (225 mp a keverés 120 mp-es felezőpontjához képest kb. 65% bizalom), ezért a 45-ös nem esik vissza teljesen. Távolabb egyre jobban visszaesik.
 - A meglévő tesztek számai nem változtak (mind a 23 teszt átment): a tesztek harcai a modell szintjén vannak, vagy nem a pontos számot ellenőrzik.
-- Nyitott: rangonkénti alapsebzés. A harcnapló (`Fights.lua`) a képességet névvel tárolja, a varázslat azonosítója és rangja nélkül. Ehhez az uploadernek a spell ID-t is ki kell írnia; addig a szint szerinti súly helyettesíti, mert a közeli szintek harcai a közeli rangokat mutatják.
+- A rangonkénti alapsebzés a 2.43.1-ben készült el (lásd lent).
+
+## Rangonkénti kalibráció (2.43.1)
+
+- `scripts/combat-log.mjs`: minden sebző képesség `ids` mezőt kap: `{ [spellId]: [n, hit, crit, glance, sebzés] }`. Egy valódi napló 449 képességén az ID-nkénti összegek pontosan egyeznek a képesség összegeivel.
+- `Combat.lua`: az összesítés súllyal adja össze az ID-kat; az ID nélküli (régi) harcok `unranked` találatként számolódnak.
+- `Model.lua`: `M.RankHits(képesség, id|lista)` (csak az adott rang találatai; nil, ha a naplóban nincs ID: akkor a régi viselkedés marad), `M.RankId(lista, szint)` (a mostani rang ID-ja a Rotation.lua listájából), `M.RankNote` (egy sor a megjegyzésekbe).
+- Bekötve: Rogue (Sinister Strike, Eviscerate), Warrior (Heroic Strike), Mage (Frostbolt/Fireball), Paladin (Holy Strike, Seal of Righteousness), Hunter (Arcane Shot, Aimed Shot), Priest (Mind Blast, Mind Flay, Shadow Word: Pain), Shaman (Lightning Bolt). Ha a mostani rangot nem lőtted, a számolás a tankönyvi értéken marad, nem egy régebbi rang sebzéséhez igazodik.
+- Nincs bekötve (nincs rá ID-lista vagy több képesség keveredik): Warrior fegyverspecialok, Priest Smite és Holy Fire, Hunter Multi-Shot, Warlock, Druid. Ezeknél a szint szerinti súly marad.
+- A könyvrangok (60. szint felett, spellbook-rang) ID-ja nincs a listában: a 60. szinten a trainer-rang találatai számítanak, a könyvrangé nem.
+- Teszt: `t_rank` (a mostani rang találatai mozgatják az értéket, a régi rangéi nem; ID nélküli napló a régi módon).

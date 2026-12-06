@@ -231,10 +231,14 @@ function S.Context(input)
     local lb = ab["Lightning Bolt"]
     local ov = params.overload
     params.boltPerSec = mix(params.boltPerSec, (lb and lb.n or 0) / (1 + ov) / secs, secs, 120)
-    if lb and landed(lb) > 0 then
-      local per = lb.dmg / (landed(lb) + (params.spellCritMult - 1) * (lb.crit or 0))
+    -- WA-004: the rank of Lightning Bolt you have now (its spell id), its hits only
+    local lbId = M.RankId(WA.Rotation and WA.Rotation.LIGHTNING, level)
+    local lbR = lb and (M.RankHits(lb, lbId) or lb)
+    M.RankNote(notes, "Lightning Bolt", lbR, lbId)
+    if lbR and landed(lbR) > 0 then
+      local per = lbR.dmg / (landed(lbR) + (params.spellCritMult - 1) * (lbR.crit or 0))
       per = per * (1 + ov) / (1 + 0.5 * ov) / (1 + params.concussion / 100)
-      params.boltDamage = mix(params.boltDamage, math.max(0, per - params.boltCoef * sheet.sp), landed(lb), 10)
+      params.boltDamage = mix(params.boltDamage, math.max(0, per - params.boltCoef * sheet.sp), landed(lbR), 10)
     end
     local ss = ab.Stormstrike
     if params.stormPerSec > 0 or ss then params.stormPerSec = mix(params.stormPerSec, (ss and ss.n or 0) / secs, secs, 120) end

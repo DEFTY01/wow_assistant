@@ -32,6 +32,20 @@ local function Add(into, a, w)
     if k == "max" then into.max = math.max(into.max, tonumber(a.max) or 0)
     else into[k] = into[k] + (tonumber(a[k]) or 0) * w end
   end
+  -- WA-004: the hits of each spell id (rank); a fight without them is counted as unranked
+  if type(a.ids) == "table" then
+    into.ids = into.ids or {}
+    for id, v in pairs(a.ids) do
+      id = tonumber(id)
+      if id and type(v) == "table" then
+        local x = into.ids[id]
+        if not x then x = { 0, 0, 0, 0, 0 } into.ids[id] = x end
+        for i = 1, 5 do x[i] = x[i] + (tonumber(v[i]) or 0) * w end
+      end
+    end
+  else
+    into.unranked = (into.unranked or 0) + ((tonumber(a.hit) or 0) + (tonumber(a.crit) or 0) + (tonumber(a.glance) or 0)) * w
+  end
 end
 local function Pct(part, whole) return whole > 0 and part / whole * 100 or 0 end
 local function F1(n) return ("%.1f"):format(n) end
@@ -124,6 +138,7 @@ function C.Report(fights, limit, advise)
     local a = abilities[name]
     local row = { name = name, share = Pct(a.dmg, damage), avg = (a.hit + a.crit + a.glance) > 0 and a.dmg / (a.hit + a.crit + a.glance) or 0 }
     for _, k in ipairs(FIELDS) do row[k] = a[k] end
+    row.ids, row.unranked = a.ids, a.unranked
     rows[#rows + 1] = row
   end
   WA.Model.Stable(rows, function(a, b) return a.dmg > b.dmg end)

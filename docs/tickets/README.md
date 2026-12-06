@@ -20,14 +20,14 @@ Méret: **S** néhány óra, **M** egy-két munkamenet, **L** több munkamenet.
 | Ticket | Cím | Méret | Prioritás | Előfeltétel |
 |---|---|---|---|---|
 | [WA-001](WA-001-paladin-seal-aura.md) | Paladin: a seal ideje a harcnapló aura-adataiból (kész, 2.17.1) | S | magas | – |
-| [WA-002](WA-002-jatekon-beluli-ellenorzes.md) | Játékon belüli ellenőrzés: mage, warrior, priest, paladin | S | magas | – |
+| [WA-002](WA-002-jatekon-beluli-ellenorzes.md) | Játékon belüli ellenőrzés: mage, warrior, priest, paladin (lezárva, nem ellenőrizve) | S | magas | – |
 | [WA-003](WA-003-regi-mappak.md) | Döntés: a régi SessionBar és AzerothChronicle mappák | S | közepes | kész |
 
 ### 1. Alapok (adat és kalibráció)
 
 | Ticket | Cím | Méret | Prioritás | Előfeltétel |
 |---|---|---|---|---|
-| [WA-004](WA-004-szintfuggo-kalibracio.md) | Szintfüggő kalibráció (kész, 2.32.0; a rangonkénti rész nyitott) | M | magas | – |
+| [WA-004](WA-004-szintfuggo-kalibracio.md) | Szintfüggő kalibráció (kész, 2.32.0; rangonként 2.43.1) | M | magas | – |
 | [WA-005](WA-005-aura-idovonal.md) | Aura-idővonal a harcnaplóból (kész, 2.33.0) | M | magas | – |
 
 ### 2. Talentek és spec

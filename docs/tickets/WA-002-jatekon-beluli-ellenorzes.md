@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 0. Stabilizálás | S | magas | ellenőrzés | nyitott |
+| 0. Stabilizálás | S | magas | ellenőrzés | kész (felhasználói döntés 2026-12-06: játékban nem ellenőrizve, a felhasználó szerint jó) |
 
 **Előfeltétel:** nincs  
 **Erre épül:** nincs

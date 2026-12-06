@@ -189,16 +189,25 @@ function PA.Context(input)
         params.socK = mix(params.socK, socDmg / whiteLanded / avg / (params.sealMult * th), whiteLanded, 20)
         local sorHits = sorA and landed(sorA) or 0
         params.sorRate = mix(params.sorRate, math.min(1, sorHits / whiteLanded), whiteLanded, 20)
-        if sorHits > 0 then
-          local per = sorA.dmg / (sorHits + 0.5 * (sorA.crit or 0)) / (params.sealMult * th)
-          params.sorPerHit = mix(params.sorPerHit, math.max(0, per - params.sorCoef * sheet.sp), sorHits, 10)
+        -- WA-004: the rank of Seal of Righteousness you have now, its hits only
+        local sorId = M.RankId(WA.Rotation and WA.Rotation.SEAL_RIGHT, level)
+        local sorR = sorA and (M.RankHits(sorA, sorId) or sorA)
+        M.RankNote(notes, "Seal of Righteousness", sorR, sorId)
+        local sorLanded = sorR and landed(sorR) or 0
+        if sorLanded > 0 then
+          local per = sorR.dmg / (sorLanded + 0.5 * (sorR.crit or 0)) / (params.sealMult * th)
+          params.sorPerHit = mix(params.sorPerHit, math.max(0, per - params.sorCoef * sheet.sp), sorLanded, 10)
         end
       end
       if hs then
         params.hsPerSec = mix(params.hsPerSec, (hsA and hsA.n or 0) / secs, secs, 120)
-        if hsA and landed(hsA) > 0 then
-          local per = hsA.dmg / (landed(hsA) + (hsA.crit or 0)) / (params.hsMult * th)
-          params.hsFlat = mix(params.hsFlat, math.max(0, per - hs[2] * NormAvg(mh, sheet.ap, mh.norm) - PA.HS_COEF * sheet.sp), landed(hsA), 10)
+        -- WA-004: Holy Strike's hits of the rank you have now (its spell id), when the fights have them
+        local hsId = M.RankId(WA.Rotation and WA.Rotation.HOLY_STRIKE, level)
+        local hsR = hsA and (M.RankHits(hsA, hsId) or hsA)
+        M.RankNote(notes, "Holy Strike", hsR, hsId)
+        if hsR and landed(hsR) > 0 then
+          local per = hsR.dmg / (landed(hsR) + (hsR.crit or 0)) / (params.hsMult * th)
+          params.hsFlat = mix(params.hsFlat, math.max(0, per - hs[2] * NormAvg(mh, sheet.ap, mh.norm) - PA.HS_COEF * sheet.sp), landed(hsR), 10)
         end
       end
     end

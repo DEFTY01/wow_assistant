@@ -15,6 +15,10 @@
 // a pet counts only when the log's own flags say it is ours (affiliation "mine", pet/guardian).
 // Each fight says so in its `basis`, which the addon shows next to the numbers.
 //
+// Each damaging ability also keeps its hits per spell id (ab[name].ids = { [spellId]: [n, hit, crit,
+// glance, damage] }, WA-004): every rank of a spell has its own id, so the model can calibrate a
+// rank's damage from that rank's hits only.
+//
 // Every Eviscerate and Ferocious Bite is kept with the state of the decision (fight.evis; a
 // Ferocious Bite carries spell: "Ferocious Bite", an Eviscerate no spell field): the combo points it
 // spent (the cast's power cost "energy|combo points"), the target's health before the hit (the
@@ -354,6 +358,11 @@ export function parseCombatLog(text, character, opts = {}) {
       else if (f[39] === "1") a.glance++;
       else a.hit++;
       a.max = Math.max(a.max, amount);
+      // WA-004: the hits of each spell id (every rank has its own), [n, hit, crit, glance, damage]
+      const byId = ((a.ids ??= {})[f[9]] ??= [0, 0, 0, 0, 0]);
+      byId[0]++;
+      byId[f[38] === "1" ? 2 : f[39] === "1" ? 3 : 1]++;
+      byId[4] += amount;
       fight.targets[f[6]] = (fight.targets[f[6]] ?? 0) + amount;
       lastHit[f[5]] = t;
       if (f[12] === f[5]) fight.levels[f[6]] = Number(f[30]) || fight.levels[f[6]];

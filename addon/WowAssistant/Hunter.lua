@@ -207,9 +207,14 @@ function H.Context(input)
     end
     local arc = rate("Arcane Shot", "arcanePerSec")
     -- the logged damage has the damage talents in it
-    if arc and landed(arc) > 0 then
-      params.arcaneDamage = mix(params.arcaneDamage, math.max(0, arc.dmg / (arc.hit + params.critMult * arc.crit) / params.allMult
-        - ARCANE_AP * (sheet.rap or 0)), landed(arc), 10)
+    -- WA-004: the rank's own hits (its spell id), when the fights have them
+    local rot = WA.Rotation
+    local arcId = M.RankId(rot and rot.ARCANE_SHOT, level)
+    local arcR = arc and (M.RankHits(arc, arcId) or arc)
+    M.RankNote(notes, "Arcane Shot", arcR, arcId)
+    if arcR and landed(arcR) > 0 then
+      params.arcaneDamage = mix(params.arcaneDamage, math.max(0, arcR.dmg / (arcR.hit + params.critMult * arcR.crit) / params.allMult
+        - ARCANE_AP * (sheet.rap or 0)), landed(arcR), 10)
     end
     local shot = H.Normalized(sheet, ranged)
     local shotMult = params.allMult * params.rangedMult * params.barrageMult
@@ -218,8 +223,11 @@ function H.Context(input)
       params.multiBonus = mix(params.multiBonus, math.max(0, multi.dmg / (multi.hit + params.critMult * multi.crit) / shotMult - shot), landed(multi), 10)
     end
     local aimed = rate("Aimed Shot", "aimedPerSec")
-    if aimed and ranged and landed(aimed) > 0 then
-      params.aimedBonus = mix(params.aimedBonus, math.max(0, aimed.dmg / (aimed.hit + params.critMult * aimed.crit) / shotMult - shot), landed(aimed), 10)
+    local aimedId = M.RankId(rot and rot.AIMED, level)
+    local aimedR = aimed and (M.RankHits(aimed, aimedId) or aimed)
+    M.RankNote(notes, "Aimed Shot", aimedR, aimedId)
+    if aimedR and ranged and landed(aimedR) > 0 then
+      params.aimedBonus = mix(params.aimedBonus, math.max(0, aimedR.dmg / (aimedR.hit + params.critMult * aimedR.crit) / shotMult - shot), landed(aimedR), 10)
     end
     rate("Raptor Strike", "raptorPerSec")
     local sting, pet, other = 0, 0, 0
