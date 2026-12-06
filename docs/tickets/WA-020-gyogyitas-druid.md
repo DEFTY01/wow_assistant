@@ -24,7 +24,7 @@ A Wowhead Forever értékei eltérhetnek a Classicétól, ezért minden rangot �
 ## Állapot (átnézve 2026-12-06)
 
 A kaszt gyógyítómodellje a Rotation fülön kész (2.43.0). A Harc oldali összesítő és a tanácsok a WA-017 Harc-oldali részére várnak.
-Nyitott: a Swiftmend nincs a modellben.
+Kész (2026-12-06): a Swiftmend tipp most számot is ad: annyit gyógyít, mint a teljes Rejuvenation a mostani rangodon, 15 s hűtés. Forrás: Wowhead Forever spell=18562 (a teljes periodikus hatás összege). A manaköltsége (az alapmana 20%-a) nincs számolva: az alapmana nincs forrásból.
 
 ## Elfogadás
 

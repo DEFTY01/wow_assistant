@@ -24,7 +24,7 @@ A Wowhead Forever értékei eltérhetnek a Classicétól, ezért minden rangot �
 ## Állapot (átnézve 2026-12-06)
 
 A kaszt gyógyítómodellje a Rotation fülön kész (2.43.0). A Harc oldali összesítő és a tanácsok a WA-017 Harc-oldali részére várnak.
-Nyitott: a Healing Stream Totem nincs a modellben.
+Kész (2026-12-06): a Healing Stream Totem tippként szerepel rang szerint (tickenként 5/6/7/9/11 mindenkinek 30 yardon belül, 2 s, 5 perc, mana 40–80). Forrás: Wowhead Forever spell=5394, 6375, 6377, 10462, 10463. Healing power szorzót a tooltip nem ad, ezért nincs a számokban.
 
 ## Elfogadás
 

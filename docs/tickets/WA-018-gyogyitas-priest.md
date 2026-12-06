@@ -24,7 +24,7 @@ A Wowhead Forever értékei eltérhetnek a Classicétól, ezért minden rangot �
 ## Állapot (átnézve 2026-12-06)
 
 A kaszt gyógyítómodellje a Rotation fülön kész (2.43.0). A Harc oldali összesítő és a tanácsok a WA-017 Harc-oldali részére várnak.
-Nyitott: a Power Word: Shield (elnyelés, nem gyógyítás) nincs a modellben.
+Kész (2026-12-06): a Power Word: Shield számolt sor a Rotation fülön (abszorb: alap + 10% healing power, rangonként, crit nélkül, Improved Power Word: Shield szorzóval, 15 s per célpont). Források: WoWSims Forever `spells_auto_gen.go` (BasePoints, PPL, MaxLevel, SPCoef) és a Wowhead Forever tooltipek (mana, hűtés).
 
 ## Elfogadás
 

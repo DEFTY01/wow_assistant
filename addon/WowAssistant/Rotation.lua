@@ -4607,6 +4607,20 @@ R.HEALS["Wild Growth"] = { { 40, 408120, 0, 0, 48, 3, 0, 550, 40, 0.066, 7, 7, 1
   { 60, 1238215, 0, 0, 68, 3, 0, 1050, 97, 0.066, 7, 7, 1.6 } }
 R.HEALS["Riptide"] = { { 40, 408521, 0, 0, 48, 0, 0, 150, 89, 0.1, 5, 15, 0 }, { 50, 1239242, 0, 0, 58, 0, 0, 180, 115, 0.1, 5, 15, 0 },
   { 60, 1239243, 0, 0, 68, 0, 0, 230, 161, 0.1, 5, 15, 3.7 } }
+-- Power Word: Shield (WA-017): the absorb, same shape as the heals (direct base = the absorb, gain per level,
+-- last level, instant, healing power share 0.1, mana). Rows: WoWSims Forever d5144855 spells_auto_gen.go
+-- (BasePoints, PPL, MaxLevel, SPCoef); mana and the 4 s cooldown / 15 s Weakened Soul: Wowhead Forever tooltips
+-- spell=17, 592, 600, 3747, 6065, 6066, 10898, 10899, 10900, 10901 (read 2026-12-06).
+R.HEALS["Power Word: Shield"] = { { 6, 17, 44, 0.8, 11, 0, 0.1, 45, 0, 0, 0, 0 }, { 12, 592, 86, 1.2, 17, 0, 0.1, 80, 0, 0, 0, 0 },
+  { 18, 600, 154, 1.6, 23, 0, 0.1, 130, 0, 0, 0, 0 }, { 24, 3747, 226, 2, 29, 0, 0.1, 175, 0, 0, 0, 0 },
+  { 30, 6065, 291, 2.3, 35, 0, 0.1, 210, 0, 0, 0, 0 }, { 36, 6066, 368, 2.6, 41, 0, 0.1, 250, 0, 0, 0, 0 },
+  { 42, 10898, 470, 3, 47, 0, 0.1, 300, 0, 0, 0, 0 }, { 48, 10899, 591, 3.4, 53, 0, 0.1, 355, 0, 0, 0, 0 },
+  { 54, 10900, 749, 3.9, 59, 0, 0.1, 425, 0, 0, 0, 0 }, { 60, 10901, 928, 4.3, 65, 0, 0.1, 500, 0, 0, 0, 0 } }
+-- trained spells that are told in the tips, not counted (WA-017). Healing Stream Totem: level, id, healing every
+-- 2 s for each group member within 30 yards (5 min), mana: the Forever tooltips spell=5394, 6375, 6377, 10462,
+-- 10463. Lay on Hands: level, id, mana the target gets: spell=633, 2800, 10310 (levels: spells_auto_gen.go).
+R.HST = { { 20, 5394, 5, 40 }, { 30, 6375, 6, 50 }, { 40, 6377, 7, 60 }, { 50, 10462, 9, 70 }, { 60, 10463, 11, 80 } }
+R.LOH = { { 10, 633, 0 }, { 30, 2800, 250 }, { 50, 10310, 550 } }
 -- talent heals: counted only with the talent; the ones with a cooldown are used when ready
 local HEAL_TALENT = { PRIEST = { "Penance", "Prayer of Mending" }, PALADIN = { "Holy Shock" }, DRUID = { "Wild Growth" },
   SHAMAN = { "Riptide" } }
@@ -4663,7 +4677,10 @@ local function HealerRotation(ctx)
     local function More(v) mult, hotMult = mult * (1 + v / 100), hotMult * (1 + v / 100) end
     local function Cheaper(v) cost = cost * (1 - v / 100) end
     if class == "PRIEST" then
-      Pct("Spiritual Healing", More)
+      if name == "Power Word: Shield" then
+        c = 0  -- an absorb cannot crit, and Spiritual Healing is for healing done
+        Pct("Improved Power Word: Shield", More)
+      else Pct("Spiritual Healing", More) end
       if name == "Renew" then Pct("Improved Renew", More) Pct("Twin Disciplines", More) Pct("Mental Agility", Cheaper) end
       if name == "Lesser Heal" or name == "Heal" or name == "Greater Heal" then Pct("Improved Healing", Cheaper) end
       if name == "Heal" or name == "Greater Heal" then Pct("Divine Fury", function(v) cast = cast - v end) end
@@ -4720,13 +4737,18 @@ local function HealerRotation(ctx)
     local got = T(name) and Add(name)
     if got then got.cd = HEAL_CD[name] spells[#spells + 1] = got end
   end
+  if class == "PRIEST" then
+    -- the shield: once per 15 s on each target (Weakened Soul), so it is used when ready, not again and again
+    local got = Add("Power Word: Shield")
+    if got then got.cd, got.absorb = 15, true spells[#spells + 1] = got end
+  end
   if #spells == 0 then return nil, L"you have no healing spell at this level yet" end
 
   local rows, byHps, byHpm, hot, group = {}, nil, nil, nil, nil
   for _, x in ipairs(spells) do
     rows[#rows + 1] = { name = x.name, level = x.rank[1], amount = Round(x.heal), hps = x.hps, hpm = x.hpm, cost = Round(x.cost),
-      note = ((x.group and x.group.said) or (x.over and ("over " .. x.dur .. " s")) or "")
-        .. (x.cd and ((x.group or x.over) and ", " or "") .. x.cd .. " s cooldown" or ""), from = x.from }
+      note = x.absorb and "absorbs, once per 15 s on each target" or ((x.group and x.group.said) or (x.over and ("over " .. x.dur .. " s")) or "")
+        .. (x.cd and not x.absorb and ((x.group or x.over) and ", " or "") .. x.cd .. " s cooldown" or ""), from = x.from }
     if x.cd then
       -- not what you can cast again and again: neither the fastest nor the cheapest
     elseif x.group then
@@ -4747,7 +4769,7 @@ local function HealerRotation(ctx)
   end
   for _, x in ipairs(spells) do
     if x.cd then
-      P(x, x.group and "when ready and several are hurt" or x.over and "when ready, on the one taking hits" or "when ready, for a quick heal")
+      P(x, x.absorb and "when ready, on the one about to take damage" or x.group and "when ready and several are hurt" or x.over and "when ready, on the one taking hits" or "when ready, for a quick heal")
     end
   end
   P(hot, "on the one taking steady damage, before they are low")
@@ -4760,7 +4782,29 @@ local function HealerRotation(ctx)
   if byHps then tips[#tips + 1] = { title = "In a hurry: " .. byHps.name, text = ("%d healing right away per second of casting, %d in all each cast."):format(Round(byHps.quick), Round(byHps.heal)) } end
   if byHpm then tips[#tips + 1] = { title = "To save mana: " .. byHpm.name, text = ("%.1f healing for each point of mana."):format(byHpm.hpm) } end
   for _, e in ipairs(HEAL_EXTRA[class]) do
-    if T(e[1]) then tips[#tips + 1] = { title = e[1], text = "You have it: " .. e[2] .. " (not in the numbers)." } end
+    if T(e[1]) then
+      local text = "You have it: " .. e[2]
+      if e[1] == "Swiftmend" then
+        for _, x in ipairs(spells) do
+          if x.name == "Rejuvenation" then
+            text = text .. (" - as much as a whole Rejuvenation now: %d, 15 s cooldown"):format(Round(x.heal))
+          end
+        end
+      end
+      tips[#tips + 1] = { title = e[1], text = text .. " (not in the numbers)." }
+    end
+  end
+  local function Rank(list)
+    local best
+    for _, r in ipairs(list) do if level >= r[1] then best = r end end
+    return best
+  end
+  if class == "SHAMAN" then
+    local h = Rank(R.HST)
+    if h then tips[#tips + 1] = { title = "Healing Stream Totem", text = ("%s%d: heals each group member within 30 yards for %d every 2 s, 5 min, %d mana (not in the numbers)."):format(WH, h[2], h[3], h[4]) } end
+  elseif class == "PALADIN" then
+    local h = Rank(R.LOH)
+    if h then tips[#tips + 1] = { title = "Lay on Hands", text = ("%s%d: heals a friendly target to full health%s, drains all your remaining mana, 20 min cooldown (not in the numbers)."):format(WH, h[2], h[3] > 0 and (" and gives them %d mana"):format(h[3]) or "") } end
   end
   tips[#tips + 1] = { title = "Do not overheal", text = "The numbers count every point as needed. A smaller heal that fits the missing health costs less mana." }
 
@@ -4883,6 +4927,7 @@ R.SPELL = {
   ["Heal"] = { 2054, "spell_holy_heal" },
   ["Greater Heal"] = { 2060, "spell_holy_greaterheal" },
   ["Flash Heal"] = { 2061, "spell_holy_flashheal" },
+  ["Power Word: Shield"] = { 17, "spell_holy_powerwordshield" },
   ["Renew"] = { 139, "spell_holy_renew" },
   ["Prayer of Healing"] = { 596, "spell_holy_prayerofhealing02" },
   ["Holy Light"] = { 635, "spell_holy_holybolt" },

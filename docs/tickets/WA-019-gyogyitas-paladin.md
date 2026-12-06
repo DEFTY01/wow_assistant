@@ -24,7 +24,7 @@ A Wowhead Forever értékei eltérhetnek a Classicétól, ezért minden rangot �
 ## Állapot (átnézve 2026-12-06)
 
 A kaszt gyógyítómodellje a Rotation fülön kész (2.43.0). A Harc oldali összesítő és a tanácsok a WA-017 Harc-oldali részére várnak.
-Nyitott: a Lay on Hands nincs a modellben.
+Kész (2026-12-06): a Lay on Hands tippként szerepel (rang a szinted szerint, teljes gyógyítás, a teljes mana elvész, 20 perc, a cél manája rangonként), számolt értéke nincs, mert a teljes életerő a célponttól függ. Forrás: Wowhead Forever spell=633, 2800, 10310; szintek: `spells_auto_gen.go`.
 
 ## Elfogadás
 
