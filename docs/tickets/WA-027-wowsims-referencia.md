@@ -2,7 +2,7 @@
 
 | Fázis | Méret | Prioritás | Típus | Állapot |
 |---|---|---|---|---|
-| 6. Referencia, szabályok, webapp | M | alacsony | kutatás | nyitott |
+| 6. Referencia, szabályok, webapp | M | alacsony | kutatás | kész (2026-12-06) |
 
 **Előfeltétel:** nincs  
 **Erre épül:** nincs
@@ -28,3 +28,7 @@ A Harc oldal "Referencia-szimuláció" sora most "nem értékelhető": a motor n
 ## Megjegyzés
 
 Kutatási feladat; a megvalósítás külön ticket lesz, ha megéri.
+
+## Eredmény (2026-12-06)
+
+A motor helyben futtatható (`wowsimcli sim`, a kiadások között kész Windows-bináris), 60-as szinten és csak az Alpha specekre. Döntés: most nem kötjük be, indokkal a `DECISIONS.md` D18-ban. A Harc oldal sora pontosabb szöveget kapott. Megvalósítás csak külön tickettel, ha 60-as karakterekkel megéri.

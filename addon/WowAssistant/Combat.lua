@@ -814,7 +814,7 @@ function C.Provenance(f, ctx)
   Row("sim", L"Reference simulation (WoWSims Forever)", L"not assessable", nil, "–",
     (((f.level or 0) > 0 and f.level < 60) and (L"the Forever engine only builds level 60 characters: there is no same-level reference for this level")
       or (sm and sm.status == "GearPlanner") and (L"for this spec the engine only plans gear: there is no HPS or rotation reference")
-      or (L"not wired into the addon: it would need an external run and an import")) ..
+      or (L"not wired into the addon: the engine has its own command-line tool, but it needs a separate run, a full setup of your character and an import")) ..
     (simWhat and (" · " .. simWhat .. " (" .. C.SIM_SOURCE .. ")") or ""))
 
   -- where it all came from
