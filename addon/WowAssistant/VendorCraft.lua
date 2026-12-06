@@ -543,14 +543,14 @@ end
 -- live price requests ("Árak frissítése")
 ---------------------------------------------------------------------------
 local function AHOpen() return WA.AHLine and WA.AHLine.IsOpen() end
-function VC.RequestPrices(ids, quiet)
+function VC.RequestPrices(ids, quiet, priority)
   if not AHOpen() then
     if not quiet then Print(L"Open the auction house for live prices.") end
     return
   end
   -- background searches: one at a time, after anything the player clicked
   for _, id in ipairs(ids) do
-    WA.AHLine.Search(id, function(res) OnLive(id, res) end)
+    WA.AHLine.Search(id, function(res) OnLive(id, res) end, priority and { priority = true } or nil)
   end
 end
 

@@ -9,12 +9,14 @@ WA.Writs = WL
 local L, Print = WA.L, WA.Print
 local data = WowAssistantWrits or {}
 
-local ROWS, MIN_ROWS, ROW_H, HEAD, BOTTOM = 15, 5, 20, 40, 130
+local ROWS, MIN_ROWS, ROW_H, HEAD, BOTTOM = 15, 5, 20, 84, 100
 local LIVE_TOP = 10 -- the live price button asks for this many writs
 local TIER = WA.LR { L"Journeyman", L"Expert", L"Artisan" }
 
 local frame
 local rows, offset, tierShown = {}, 0, 0
+local selected, RowOf -- the selected row's writ id; RowOf(id) is defined with the buying below
+local sortCol, sortDesc = nil, false -- the clicked column (1..7) and its direction; nil: the default order
 
 -- live searches and the scan's listing books cover the writs and what they ask for too
 if WA.VC and WA.VC.reagents then
@@ -94,7 +96,13 @@ end
 
 -- The list: writs you can still do and can price first, cheapest point first; then the ones with a
 -- price missing; the ones handed in today last. tier: 1..3, or 0 for all.
-function WL.List(tier)
+-- What each column sorts by (nothing priced sorts last, in either direction)
+local SORT = {
+  function(r) return r.name:lower() end, function(r) return r.tier end, function(r) return r.rep end,
+  function(r) return r.writ end, function(r) return r.item end, function(r) return r.total end, function(r) return r.perRep end,
+}
+
+function WL.List(tier, col, desc)
   local out = {}
   local Q = C_QuestLog or {}
   for _, w in ipairs(data) do
@@ -117,6 +125,20 @@ function WL.List(tier)
       r.group = r.done and 3 or r.total and 1 or 2
       out[#out + 1] = r
     end
+  end
+  local key = col and SORT[col]
+  if key then
+    table.sort(out, function(a, b)
+      local x, y = key(a), key(b)
+      if x == nil or y == nil then
+        if (x == nil) ~= (y == nil) then return x ~= nil end
+      elseif x ~= y then
+        if desc then return x > y end
+        return x < y
+      end
+      return a.id < b.id
+    end)
+    return out
   end
   table.sort(out, function(a, b)
     if a.group ~= b.group then return a.group < b.group end
@@ -158,7 +180,7 @@ end
 
 function WL.Refresh()
   if not Open() then return end
-  rows = WL.List(tierShown)
+  rows = WL.List(tierShown, sortCol, sortDesc)
   offset = math.min(offset, math.max(0, #rows - frame.visible))
   frame.tier:SetText(L"Tier: " .. (tierShown == 0 and L"all" or TIER[tierShown]))
   for i = 1, frame.visible do
@@ -174,6 +196,11 @@ function WL.Refresh()
     end
   end
   frame.bar:Set(offset, #rows, frame.visible)
+  local sel = RowOf(selected)
+  frame.hand:SetText(sel and WA.Fix(WL.HandInText(sel)) or "")
+  for i, h in ipairs(frame.heads) do
+    h.text:SetText(h.label .. (sortCol == i and (sortDesc and " v" or " ^") or ""))
+  end
   for _, b in ipairs({ { frame.buyWrit, "writ" }, { frame.buyItem, "need" } }) do
     local text, can = WL.BuyState(b[2])
     b[1]:SetText(text)
@@ -211,6 +238,32 @@ local function Zones()
   return WowAssistantDB.writZones
 end
 
+-- Where to hand a writ's quest in, from what the game itself says: the map marker of the quest
+-- in your log (its zone), else where you handed this writ in before. nil when neither is known.
+function WL.HandIn(quest)
+  local Q = C_QuestLog
+  if Q and Q.GetNextWaypoint and C_Map and C_Map.GetMapInfo then
+    local ok, mapID = pcall(Q.GetNextWaypoint, quest)
+    if ok and type(mapID) == "number" then
+      local okInfo, info = pcall(C_Map.GetMapInfo, mapID)
+      if okInfo and type(info) == "table" and info.name then return info.name, "map" end
+    end
+  end
+  local zone = Zones()[quest]
+  if zone then return zone, "before" end
+  return nil
+end
+
+-- The line for a selected writ: where its quest is handed in.
+function WL.HandInText(r)
+  if not r then return "" end
+  local zone, how = WL.HandIn(r.quest)
+  if zone then
+    return (how == "map" and L"Hand it in at: %s (the quest's marker on your map)" or L"Hand it in at: %s (where you handed it in last time)"):format(zone)
+  end
+  return L"Hand it in: the map marks the place once you took the quest."
+end
+
 local function Tooltip(row)
   local r = row.data
   if not r then return end
@@ -225,6 +278,9 @@ end
 
 function WL.Click(r, button)
   WL.Select(r.id)
+  -- the clicked writ's writ and items: a live price right away, ahead of the background searches
+  if WA.VC and WA.VC.RequestPrices and WA.AHLine and WA.AHLine.IsOpen() then WA.VC.RequestPrices({ r.id, r.need }, true, true) end
+  WL.Refresh()
   local name = button == "RightButton" and ((GetItemInfo(r.need)) or r.name) or WritName(r)
   if not WA.SearchAH(name) then Print(L"Open the auction house to search it.") end
 end
@@ -240,7 +296,6 @@ local BUY_WAIT = 10     -- seconds for a purchase's answer
 local LATE = 60         -- seconds a purchase that lost its answer may still land
 local SETTLE = 1.5      -- seconds the confirm button waits after the game's total moved
 local RISE = 1.10       -- the quote may be this much above the live search before it is refused
-local selected          -- the row's writ id
 local buy = {}          -- phase: nil | "search" | "ready" | "failed" | "buying" | "quote" | "confirm"
 WL.buy = buy
 local lost = {}
@@ -258,7 +313,7 @@ end
 local function Busy() return buy.phase == "buying" or buy.phase == "quote" or buy.phase == "confirm" end
 local function ItemLabel(id) return (GetItemInfo(id)) or ("Item #" .. id) end
 
-local function RowOf(id)
+function RowOf(id)
   if not id then return nil end
   for _, w in ipairs(data) do
     if w[1] == id then
@@ -312,6 +367,10 @@ local function Done(ok, why, quiet)
   if p.release then p.release() end
   if ok then
     Bought(p.id, p.units, p.cost)
+    if p.which == "writ" then
+      local r = RowOf(p.rowId)
+      if r then Print(L"Craftsman's Writ bought. " .. WL.HandInText(r)) end
+    end
   elseif ok == nil then
     Lose(p)
     Print(L"No answer to the purchase yet; if it goes through within a minute it is counted.")
@@ -496,8 +555,16 @@ local function Build(f)
   f.tier:SetPoint("TOPLEFT", inset, y0)
   f.live = St.Button(f, L"Live prices of the best 10", 200, function() WL.RequestLive() end)
   f.live:SetPoint("LEFT", f.tier, "RIGHT", 8, 0)
+  -- the buy buttons sit under the first row, where the tier button is: always in sight
   f.buyWrit = St.Button(f, L"Buy the writ", 250, function() WL.Buy("writ") end)
+  f.buyWrit:SetPoint("TOPLEFT", inset, y0 - 28)
   f.buyItem = St.Button(f, L"Buy the items", 250, function() WL.Buy("need") end)
+  f.buyItem:SetPoint("LEFT", f.buyWrit, "RIGHT", 8, 0)
+  f.hand = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+  f.hand:SetPoint("TOPLEFT", inset, y0 - 56)
+  f.hand:SetPoint("RIGHT", f, "RIGHT", -(inset + 12), 0)
+  f.hand:SetJustifyH("LEFT")
+  f.hand:SetWordWrap(false)
   local headY = y0 - HEAD + 4
   f.heads = {}
   for i, c in ipairs(COLS) do
@@ -507,10 +574,20 @@ local function Build(f)
     t:SetAllPoints()
     t:SetJustifyH(c[3])
     t:SetText(St.Upper(c[1]))
+    h.text, h.label = t, St.Upper(c[1])
+    -- a click sorts by the column; again turns it round; a third time is the default order
+    h:SetScript("OnClick", function()
+      if sortCol ~= i then sortCol, sortDesc = i, false
+      elseif not sortDesc then sortDesc = true
+      else sortCol = nil end
+      offset = 0
+      WL.Refresh()
+    end)
     h:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
       GameTooltip:AddLine(WA.Fix(c[1]), 1, 0.82, 0)
       GameTooltip:AddLine(WA.Fix(c[4]), 1, 1, 1, true)
+      GameTooltip:AddLine(WA.Fix(L"Click: sort by this column (again: the other way, a third time: the default order)."), 0.6, 0.8, 1, true)
       GameTooltip:Show()
     end)
     h:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -589,9 +666,7 @@ local function Build(f)
     for i = f.visible + 1, #f.rows do f.rows[i]:Hide() end
     f.bar:SetPoint("TOPRIGHT", -inset, -rowsTop)
     f.bar:SetHeight(f.visible * ROW_H)
-    f.buyWrit:SetPoint("TOPLEFT", inset, -(rowsTop + f.visible * ROW_H + 8))
-    f.buyItem:SetPoint("LEFT", f.buyWrit, "RIGHT", 8, 0)
-    f.status:SetPoint("TOPLEFT", inset, -(rowsTop + f.visible * ROW_H + 36))
+    f.status:SetPoint("TOPLEFT", inset, -(rowsTop + f.visible * ROW_H + 10))
     if f.visible ~= before then WL.Refresh() end
   end
   f.minHeight = HEAD + 18 + MIN_ROWS * ROW_H + 10 + BOTTOM
@@ -723,6 +798,10 @@ ev:SetScript("OnEvent", function(_, event, a, b, c)
         lastRep = { amount = amount, at = GetTime() }
       end
     end
+  elseif event == "QUEST_ACCEPTED" then
+    -- the writ's quest is in your log: its marker names where to hand it in
+    local quest = type(b) == "number" and b or a
+    if TierOf[quest] then Print(WL.HandInText({ quest = quest })) end
   elseif event == "BAG_UPDATE_DELAYED" then
     Safe(OnBags)
   elseif event == "PLAYER_MONEY" then
@@ -782,6 +861,8 @@ for _, e in ipairs({ "QUEST_TURNED_IN", "BAG_UPDATE_DELAYED", "QUEST_ACCEPTED", 
   "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_HOUSE_CLOSED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
+
+if WA.AHLine and WA.AHLine.OnChange then WA.AHLine.OnChange(function() if Open() then WL.Refresh() end end) end
 
 WA.Command("writs", function(rest)
   local arg = (rest or ""):lower():match("^pouch%s*(%a*)")
