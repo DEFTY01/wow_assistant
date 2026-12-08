@@ -93,7 +93,7 @@ function G.Equipped()
       local st = getStats and getStats(link) or nil
       local dmg = (s[1] == "MAIN_HAND" or s[1] == "OFF_HAND" or s[1] == "RANGED") and WA.WeaponNumbers and WA.WeaponNumbers(link) or nil
       local sub, classID, equipLoc
-      if GetItemInfoInstant then
+      do
         local _, _, _, loc, _, cls, sc = GetItemInfoInstant(link)
         sub, classID, equipLoc = sc, cls, loc
       end
@@ -215,7 +215,7 @@ end
 -- Whether the client says you know a spell id. Only a yes counts: a no is not trusted (the
 -- Forever client does not answer it for every spell, see G.WeaponSkills).
 local function ClientKnows(id)
-  local isSpell = IsPlayerSpell or IsSpellKnown
+  local isSpell = WA.SpellCheck()
   if not isSpell or not id then return false end
   local ok, v = pcall(isSpell, id)
   return ok and v and true or false
@@ -431,8 +431,8 @@ function G.MyProfessions()
           if C_SpellBook and C_SpellBook.GetSpellBookItemInfo then
             local ok, info = pcall(C_SpellBook.GetSpellBookItemInfo, (offset or 0) + k, bank)
             sub = ok and info and info.subName
-          elseif GetSpellBookItemName then
-            local ok, _, s = pcall(GetSpellBookItemName, (offset or 0) + k, BOOKTYPE_PROFESSION or "professions")
+          elseif GetSpellBookItemName then  -- fallback
+            local ok, _, s = pcall(GetSpellBookItemName, (offset or 0) + k, BOOKTYPE_PROFESSION or "professions")  -- fallback
             sub = ok and s
           end
           if sub and sub ~= "" then e.ranks[sub] = true end
@@ -795,7 +795,7 @@ function G.WeaponSkills(equipped)
     if e and e.item and e.item.classID == 2 and e.sub and M.WEAPON_SPELLS[e.sub] then worn[e.sub] = true end
   end
   local out, any = {}, false
-  local isSpell = IsPlayerSpell or (IsSpellKnown and function(id) return IsSpellKnown(id) end)
+  local isSpell = WA.SpellCheck()
   if isSpell and next(worn) then
     local trusted = true
     for sub in pairs(worn) do
@@ -991,12 +991,10 @@ function G.BoostReport(ctx)
   end
   -- the temporary enchant on each hand: GetWeaponEnchantInfo gives has, time left (ms), charges, id
   local we = {}
-  if GetWeaponEnchantInfo then
-    local hasMh, mhMs, _, mhId, hasOh, ohMs, _, ohId = GetWeaponEnchantInfo()
-    if hasMh and mhId then we.MAIN_HAND = { id = mhId, ms = mhMs } end
-    if hasOh and ohId then we.OFF_HAND = { id = ohId, ms = ohMs } end
-  end
-  local isSpell = IsPlayerSpell or (IsSpellKnown and function(id) return IsSpellKnown(id) end)
+  local hasMh, mhMs, _, mhId, hasOh, ohMs, _, ohId = WA.WeaponEnchantInfo()
+  if hasMh and mhId then we.MAIN_HAND = { id = mhId, ms = mhMs } end
+  if hasOh and ohId then we.OFF_HAND = { id = ohId, ms = ohMs } end
+  local isSpell = WA.SpellCheck()
   return WA.Boost.Report({
     class = G.Class(), level = UnitLevel("player"), tab = (G.MainTalentTab()), form = form,
     override = WA.charDB and WA.charDB.role or nil, equipped = equipped, slotOrder = order, ctx = ctx, book = G.Book(),
@@ -1183,7 +1181,7 @@ local function PetSpell(i)
   local bank = (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Pet) or BOOKTYPE_PET or "pet"
   local name, sub
   if C_SpellBook and C_SpellBook.GetSpellBookItemName then name, sub = Try(C_SpellBook.GetSpellBookItemName, i, bank) end
-  if not name then name, sub = Try(GetSpellBookItemName, i, BOOKTYPE_PET or "pet") end
+  if not name then name, sub = Try(GetSpellBookItemName, i, BOOKTYPE_PET or "pet") end  -- fallback
   if not name then name, sub = Try(GetSpellName, i, BOOKTYPE_PET or "pet") end
   return name, sub and tonumber(tostring(sub):match("(%d+)")) or nil
 end
@@ -1194,9 +1192,9 @@ function G.Pet()
   local c = WA.char
   if not Try(UnitExists, "pet") or G.Class() ~= "HUNTER" then return c and c.pet or nil end
   local pet = { name = Try(UnitName, "pet"), family = Try(UnitCreatureFamily, "pet"), level = Try(UnitLevel, "pet"), known = {}, at = time() }
-  pet.tp, pet.tpSpent = Try(GetPetTrainingPoints)
-  pet.loyalty = Try(GetPetLoyalty)
-  pet.happiness = Try(GetPetHappiness)
+  pet.tp, pet.tpSpent = Try((C_PetInfo and C_PetInfo.GetPetTrainingPoints) or GetPetTrainingPoints)
+  pet.loyalty = Try((C_PetInfo and C_PetInfo.GetPetLoyalty) or GetPetLoyalty)
+  pet.happiness = Try((C_PetInfo and C_PetInfo.GetPetHappiness) or GetPetHappiness)
   local n = Try(HasPetSpells) or 0
   if C_SpellBook and C_SpellBook.HasPetSpells then n = Try(C_SpellBook.HasPetSpells) or n end
   for i = 1, math.min(tonumber(n) or 0, 40) do

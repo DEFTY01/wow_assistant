@@ -35,7 +35,7 @@ local function NumSlots(bag)
   if C_Container and C_Container.GetContainerNumSlots then
     return C_Container.GetContainerNumSlots(bag) or 0
   end
-  return GetContainerNumSlots(bag) or 0
+  return GetContainerNumSlots(bag) or 0  -- fallback
 end
 
 local function SlotItem(bag, slot)
@@ -44,7 +44,7 @@ local function SlotItem(bag, slot)
     if info then return info.itemID, info.stackCount end
     return nil
   end
-  local _, count, _, _, _, _, _, _, _, itemID = GetContainerItemInfo(bag, slot)
+  local _, count, _, _, _, _, _, _, _, itemID = GetContainerItemInfo(bag, slot)  -- fallback
   return itemID, count
 end
 
@@ -137,8 +137,8 @@ local function ScanSpells()
     for tab = 1, GetNumSpellTabs() do
       local _, _, offset, count = GetSpellTabInfo(tab)
       for i = offset + 1, offset + count do
-        local name, sub = GetSpellBookItemName(i, BOOKTYPE_SPELL or "spell")
-        local _, id = GetSpellBookItemInfo(i, BOOKTYPE_SPELL or "spell")
+        local name, sub = GetSpellBookItemName(i, BOOKTYPE_SPELL or "spell")  -- fallback
+        local _, id = GetSpellBookItemInfo(i, BOOKTYPE_SPELL or "spell")  -- fallback
         if name then spells[#spells + 1] = { name = name, rank = sub or "", id = id } end
       end
     end

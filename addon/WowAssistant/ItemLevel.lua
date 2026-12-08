@@ -22,7 +22,6 @@ function IL.Of(item)
     lvl = ok and tonumber(lvl) or nil
     if lvl and lvl > 0 then return math.floor(lvl) end
   end
-  if not GetItemInfo then return nil end
   local ok, _, _, _, lvl = pcall(GetItemInfo, item)
   lvl = ok and tonumber(lvl) or nil
   return lvl and lvl > 0 and math.floor(lvl) or nil
@@ -121,8 +120,9 @@ end
 local function SlotId(button, name)
   local id = button.GetID and button:GetID() or 0
   if (id or 0) > 0 then return id end
-  if GetInventorySlotInfo then
-    local ok, v = pcall(GetInventorySlotInfo, name .. "Slot")
+  local get = (C_PaperDollInfo and C_PaperDollInfo.GetInventorySlotInfo) or GetInventorySlotInfo
+  if get then
+    local ok, v = pcall(get, name .. "Slot")
     if ok then return v end
   end
 end

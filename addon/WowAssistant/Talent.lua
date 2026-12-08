@@ -38,7 +38,7 @@ end
 function T.SpecGroups()
   local S = C_SpecializationInfo
   local n = tonumber(Try(GetNumSpecGroups)) or (S and tonumber(Try(S.GetNumSpecGroups))) or tonumber(Try(GetNumTalentGroups)) or 1
-  local active = (S and tonumber(Try(S.GetActiveSpecGroup))) or tonumber(Try(GetActiveTalentGroup)) or 1
+  local active = (S and tonumber(Try(S.GetActiveSpecGroup))) or tonumber(Try(GetActiveTalentGroup)) or 1  -- fallback
   return math.max(1, n), active
 end
 
@@ -70,8 +70,8 @@ local function TraitSpell(C, config, n)
     if C_Spell and C_Spell.GetSpellTexture then
       local now, own = Try(C_Spell.GetSpellTexture, spell)
       icon = own or now
-    elseif GetSpellTexture then
-      icon = Try(GetSpellTexture, spell)
+    elseif GetSpellTexture then  -- fallback
+      icon = Try(GetSpellTexture, spell)  -- fallback
     end
   end
   return spell, name, icon
@@ -258,11 +258,11 @@ function T.ReadTreeNow(group, isActive)
     return tree
   end
   for tab = 1, n do
-    local name, icon, points = Try(GetTalentTabInfo, tab, false, false, group)
+    local name, icon, points = Try(GetTalentTabInfo, tab, false, false, group)  -- fallback
     local t = { name = name or ("Fa " .. tab), icon = icon, points = 0, talents = {} }
     local at = {}
     for i = 1, (Try(GetNumTalents, tab) or 0) do
-      local tname, ticon, tier, col, rank, max = Try(GetTalentInfo, tab, i, false, false, group)
+      local tname, ticon, tier, col, rank, max = Try(GetTalentInfo, tab, i, false, false, group)  -- fallback
       if tname then
         local x = { index = i, name = tname, icon = ticon, tier = tonumber(tier) or 0, col = tonumber(col) or 0,
           rank = tonumber(rank) or 0, max = tonumber(max) or 0 }

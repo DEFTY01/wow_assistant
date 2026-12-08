@@ -89,7 +89,7 @@ local function Secret(v) return issecretvalue and issecretvalue(v) or false end
 local function PetNotMe()
   local ok, pet = pcall(UnitExists, "pet")
   if not ok or Secret(pet) or not pet then return false end
-  local ok2, melee = pcall(IsCurrentSpell or function() return false end, 6603)
+  local ok2, melee = pcall((C_Spell and C_Spell.IsCurrentSpell) or IsCurrentSpell or function() return false end, 6603)
   if not ok2 or Secret(melee) then return false end
   return not melee
 end
@@ -123,8 +123,8 @@ local function SpellName(id)
     local ok, n = pcall(C_Spell.GetSpellName, id)
     if ok and Str(n) then return n end
   end
-  if GetSpellInfo then
-    local ok, n = pcall(GetSpellInfo, id)
+  if GetSpellInfo then  -- fallback
+    local ok, n = pcall(GetSpellInfo, id)  -- fallback
     if ok and Str(n) then return n end
   end
   return nil
@@ -315,8 +315,8 @@ local function Sample()
       local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
       if not ok or Secret(d) or not d then break end
       name = Str(d.name)
-    elseif UnitBuff then
-      local n = UnitBuff("player", i)
+    elseif UnitBuff then  -- fallback
+      local n = UnitBuff("player", i)  -- fallback
       if Secret(n) or not n then break end
       name = Str(n)
     else

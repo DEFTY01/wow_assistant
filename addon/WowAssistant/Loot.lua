@@ -1256,7 +1256,7 @@ function H.UNIT_SPELLCAST_SUCCEEDED(unit, _, spellId)
   spellId = Plain(spellId)
   if not spellId then return end
   local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellId)
-  if not name and GetSpellInfo then name = GetSpellInfo(spellId) end
+  if not name and GetSpellInfo then name = GetSpellInfo(spellId) end  -- fallback
   name = Plain(name)
   if type(name) == "string" then lastCast = { name = name, t = time() } end
 end

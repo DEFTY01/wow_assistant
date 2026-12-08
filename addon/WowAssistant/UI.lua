@@ -2201,7 +2201,7 @@ function UI.pages.combat()
       local function Ref(label, value, from) refs[#refs + 1] = { label, value, from } end
       if class == "ROGUE" then
         local link = GetInventoryItemLink and GetInventoryItemLink("player", 16)
-        local sub = link and GetItemInfoInstant and select(7, GetItemInfoInstant(link)) or nil
+        local sub = link and select(7, GetItemInfoInstant(link)) or nil
         local per, norm = C.REF.SinisterStrikeAp(100, sub)
         if per then
           Ref("Sinister Strike +100 AP", ("+%s"):format(F1(per)), (L"100 × %s / 14 (your main hand's normalized speed; " .. C.REF.ssSource .. ")"):format(F1(norm)))
@@ -2784,7 +2784,7 @@ end
 function UI.WornRows()
   local rows, n = {}, 0
   local mh = GetInventoryItemLink("player", 16)
-  local twoHand = mh and GetItemInfoInstant and select(4, GetItemInfoInstant(mh)) == "INVTYPE_2HWEAPON"
+  local twoHand = mh and select(4, GetItemInfoInstant(mh)) == "INVTYPE_2HWEAPON"
   for i, s in ipairs(G.SLOTS) do
     local link = GetInventoryItemLink("player", s[2])
     local slot = Cell(WA.Model.SLOT_HU[s[1]] or s[1], i)

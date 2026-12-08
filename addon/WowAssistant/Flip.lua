@@ -64,7 +64,7 @@ local function DB()
   return d
 end
 
-local function Info(x) return (C_Item and C_Item.GetItemInfo or GetItemInfo)(x) end
+local function Info(x) return WA.GetItemInfo(x) end
 
 -- What a merchant pays for one, from the client; nil while the item is not loaded, 0 when no
 -- merchant buys it. A link gives the exact variant.
@@ -79,7 +79,7 @@ local function ItemName(id)
 end
 
 local function IsGear(id)
-  local equipLoc = select(4, (C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant)(id))
+  local equipLoc = select(4, WA.GetItemInfoInstant(id))
   return type(equipLoc) == "string" and equipLoc ~= "" and equipLoc ~= "INVTYPE_AMMO"
 end
 

@@ -22,6 +22,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
+import { checkAddonApi } from "./check-addon-api.mjs";
 
 const root = join(import.meta.dirname, "..");
 const src = join(root, "addon", "WowAssistant");
@@ -198,6 +199,8 @@ async function main() {
   for (const f of REQUIRED) {
     if (!existsSync(join(src, f))) throw new Error(`${f} is missing: run npm run addon:recipes first`);
   }
+  const oldApi = checkAddonApi(src);
+  if (oldApi.length) throw new Error(`old global API names, absent for a player with no other addon:\n${oldApi.join("\n")}`);
   if (args.has("--upload") && git("status", "--porcelain", "--", "addon/WowAssistant")) {
     throw new Error("addon/WowAssistant has uncommitted changes: commit them before a release");
   }

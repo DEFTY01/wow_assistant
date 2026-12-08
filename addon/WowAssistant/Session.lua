@@ -416,13 +416,13 @@ end
 ---------------------------------------------------------------------------
 local function ContainerSlots(bag)
   if C_Container and C_Container.GetContainerNumSlots then return C_Container.GetContainerNumSlots(bag) end
-  if GetContainerNumSlots then return GetContainerNumSlots(bag) end
+  if GetContainerNumSlots then return GetContainerNumSlots(bag) end  -- fallback
   return 0
 end
 
 local function ContainerFree(bag)
   if C_Container and C_Container.GetContainerNumFreeSlots then return C_Container.GetContainerNumFreeSlots(bag) end
-  if GetContainerNumFreeSlots then return GetContainerNumFreeSlots(bag) end
+  if GetContainerNumFreeSlots then return GetContainerNumFreeSlots(bag) end  -- fallback
   return 0, 0
 end
 
@@ -432,22 +432,18 @@ local function SlotInfo(bag, slot)
     if i then return i.itemID, i.quality, i.stackCount, i.hasNoValue end
     return nil
   end
-  if GetContainerItemInfo then
-    local _, count, _, quality, _, _, _, _, noValue, id = GetContainerItemInfo(bag, slot)
+  if GetContainerItemInfo then  -- fallback
+    local _, count, _, quality, _, _, _, _, noValue, id = GetContainerItemInfo(bag, slot)  -- fallback
     return id, quality, count, noValue
   end
 end
 
 local function SellPrice(id)
-  local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-  if not fn then return nil end
-  return (select(11, fn(id)))
+  return (select(11, WA.GetItemInfo(id)))
 end
 
 local function ItemQuality(id)
-  local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-  if not fn then return nil end
-  return (select(3, fn(id)))
+  return (select(3, WA.GetItemInfo(id)))
 end
 
 local function ScanBags()

@@ -620,7 +620,7 @@ local function Short(c)
   return neg and ("|cffff5050-|r" .. t) or t
 end
 VC.Short = Short
-local function Coins(c) return GetCoinTextureString and GetCoinTextureString(math.floor(c + 0.5)) or Short(c) end
+local function Coins(c) return GetCoinTextureString and GetCoinTextureString(math.floor(c + 0.5)) or Short(c) end  -- fallback
 local function Signed(c)
   if not c then return "|cff888888–|r" end
   return c >= 0 and ("|cff40ff40+|r" .. Short(c)) or Short(c)

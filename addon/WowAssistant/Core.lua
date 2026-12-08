@@ -18,8 +18,10 @@
 local ADDON_NAME, WA = ...
 WowAssistant = WA -- for /dump and for tests outside the game
 
--- Forever has the item functions only under C_Item: the old global names exist only when some other
--- addon adds them, so a player with Waystone alone had none. Files that read items use these.
+-- The old global API names are Blizzard's fallbacks, switched off by default (the CVar
+-- loadDeprecationFallbacks): they exist only when something switches them on, so a player with
+-- Waystone alone has none. Everything reads these through here: the C_ function first, the old name
+-- only for a client without it. scripts/check-addon-api.mjs stops a release that goes around this.
 function WA.GetItemInfo(item)
   local f = (C_Item and C_Item.GetItemInfo) or _G.GetItemInfo
   if f then return f(item) end
@@ -27,6 +29,32 @@ end
 function WA.GetItemInfoInstant(item)
   local f = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
   if f then return f(item) end
+end
+-- -> function(spellId) saying whether you know the spell, or nil when the client has no way to say
+function WA.SpellCheck()
+  local f = C_SpellBook and C_SpellBook.IsSpellKnown
+  local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+  if f then return function(id) return f(id, bank) end end
+  local old = _G.IsPlayerSpell or _G.IsSpellKnown
+  if old then return function(id) return old(id) end end
+end
+-- The temporary enchants of both hands, in the old call's order:
+-- has, time left (ms), charges, enchant id for the main hand, then the same for the off hand.
+function WA.WeaponEnchantInfo()
+  local get = C_PaperDollInfo and C_PaperDollInfo.GetTemporaryEnchantmentInfo
+  if not get then
+    local old = _G.GetWeaponEnchantInfo
+    if old then return old() end
+    return nil
+  end
+  local out = {}
+  for i, slot in ipairs({ INVSLOT_MAINHAND or 16, INVSLOT_OFFHAND or 17 }) do
+    local e = get(slot)
+    local at = (i - 1) * 4
+    out[at + 1] = e ~= nil
+    if e then out[at + 2], out[at + 3], out[at + 4] = e.remainingTimeMs, e.chargesRemaining, e.enchantID end
+  end
+  return unpack(out, 1, 8)
 end
 local GetItemInfo = WA.GetItemInfo
 

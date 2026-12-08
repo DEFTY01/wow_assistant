@@ -252,14 +252,14 @@ local function Decide(job)
   local AH = C_AuctionHouse
   local info = AH.GetItemKeyInfo and AH.GetItemKeyInfo(job.key)
   if AH.GetItemKeyInfo and type(info) ~= "table" then return false end
-  local maxStack = Plain(select(8, (C_Item and C_Item.GetItemInfo or GetItemInfo)(job.itemID)))
+  local maxStack = Plain(select(8, WA.GetItemInfo(job.itemID)))
   local stacks = type(maxStack) == "number" and maxStack > 1
   if type(info) == "table" then
     job.commodity = info.isCommodity == true
     job.equipment = info.isEquipment == true and not job.commodity and not stacks
   else
     -- no key info in this client: stackables are commodities, gear is searched as gear
-    local equipLoc = select(4, (C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant)(job.itemID))
+    local equipLoc = select(4, WA.GetItemInfoInstant(job.itemID))
     job.commodity = stacks
     job.equipment = not stacks and type(equipLoc) == "string" and equipLoc ~= ""
   end
