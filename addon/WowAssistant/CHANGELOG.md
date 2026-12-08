@@ -1,3 +1,8 @@
+## 3.0.2
+
+- **Fixed:** with Waystone as the only addon, the Plan, Combat, Gear, Professions, Farming and Session pages showed an error.
+- **Fixed:** for the same players, known spells and temporary weapon enchants were not detected.
+
 ## 3.0.1
 
 - **Fixed:** the Group rolls window showed every going roll twice (once from the chat, once from the Loot History); now one row per item.
