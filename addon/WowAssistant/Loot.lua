@@ -10,6 +10,7 @@
 -- (issecretvalue): those are left out. A corpse is named by the npc id in its GUID.
 
 local _, WA = ...
+local GetItemInfo = WA.GetItemInfo
 local L = WA.L
 local LT = {}
 WA.Loot = LT

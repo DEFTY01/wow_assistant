@@ -4,6 +4,7 @@
 -- and the in-game windows (UI.lua) read the same tables live.
 
 local _, WA = ...
+local GetItemInfo, GetItemInfoInstant = WA.GetItemInfo, WA.GetItemInfoInstant
 local L = WA.L
 local frame = CreateFrame("Frame")
 local char -- this character's table: WowAssistantDB.chars[WA.key]

@@ -16,6 +16,7 @@
 -- It is the "Craft & sell" tab of the AH → vendor window (Vendor.lua): /wa vendor opens it there.
 
 local _, WA = ...
+local GetItemInfo = WA.GetItemInfo
 local L = WA.L
 local R = WowAssistantRecipes
 local VC = {}

@@ -12,6 +12,7 @@
 -- Which sections are open and which show more columns is remembered.
 
 local _, WA = ...
+local GetItemInfo, GetItemInfoInstant = WA.GetItemInfo, WA.GetItemInfoInstant
 local L = WA.L
 local UI = {}
 WA.UI = UI

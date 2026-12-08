@@ -4,6 +4,7 @@
 -- are left out. The writ data is Writs.lua (scripts/build-writs.mjs).
 
 local _, WA = ...
+local GetItemInfo = WA.GetItemInfo
 local WL = {}
 WA.Writs = WL
 local L, Print = WA.L, WA.Print

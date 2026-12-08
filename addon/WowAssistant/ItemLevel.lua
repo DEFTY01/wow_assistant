@@ -8,6 +8,7 @@
 -- character window show the level of what is in them. /wa ilvl on | off, Options → General.
 
 local _, WA = ...
+local GetItemInfo = WA.GetItemInfo
 local L = WA.L
 local IL = {}
 WA.ItemLevel = IL

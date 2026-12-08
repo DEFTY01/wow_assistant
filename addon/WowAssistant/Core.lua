@@ -18,6 +18,18 @@
 local ADDON_NAME, WA = ...
 WowAssistant = WA -- for /dump and for tests outside the game
 
+-- Forever has the item functions only under C_Item: the old global names exist only when some other
+-- addon adds them, so a player with Waystone alone had none. Files that read items use these.
+function WA.GetItemInfo(item)
+  local f = (C_Item and C_Item.GetItemInfo) or _G.GetItemInfo
+  if f then return f(item) end
+end
+function WA.GetItemInfoInstant(item)
+  local f = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
+  if f then return f(item) end
+end
+local GetItemInfo = WA.GetItemInfo
+
 WA.DB_VERSION = 7
 WA.onLoad = {}   -- run once the SavedVariables are ready (ADDON_LOADED), in file order
 WA.onLogin = {}  -- run at PLAYER_LOGIN, once the character key is known

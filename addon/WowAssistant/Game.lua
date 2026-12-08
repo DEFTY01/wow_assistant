@@ -3,6 +3,7 @@
 -- are read live, so the windows are up to date without /reload.
 
 local _, WA = ...
+local GetItemInfo, GetItemInfoInstant = WA.GetItemInfo, WA.GetItemInfoInstant
 local L = WA.L
 local G = {}
 WA.Game = G
