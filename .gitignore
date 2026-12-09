@@ -21,3 +21,4 @@ addon/WowAssistant/LevelGuides.lua
 addon/WowAssistant/Boosts.lua
 addon/WowAssistant/NpcNames.lua
 addon/WowAssistant/Writs.lua
+addon/WowAssistant/ExtraLoot.lua

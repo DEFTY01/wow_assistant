@@ -225,6 +225,66 @@ local function General(c)
     function(on) if (on and true or false) ~= (WA.db.logCombat and true or false) then Run("log") end end,
     L"Writes the game's combat log file (Logs\\WoWCombatLog.txt); starts by itself on every login while on.",
     "/wa log")
+  Section(c, L"Plan and Gear filters")
+  DropRow(c, L"Source", 190, function()
+      local out = {}
+      for _, v in ipairs(WA.Game.SOURCES) do out[#out + 1] = { v, WA.UI.SourceName(v) } end
+      return out
+    end,
+    function() return WA.Game.Filter().source end,
+    function(v) Run("filter source " .. v) end,
+    L"Which kind of source the Plan and Gear pages list: dungeon drops, quest rewards, vendors, reputation vendors, world drops, rare NPC drops, crafted items, auction house offers or what you own already.",
+    "/wa filter source all | dungeon | quest | vendor | rep | world | rare | craft | ah | owned")
+  DropRow(c, L"Dungeon", 190, function()
+      local list = { { 0, L"All dungeons" } }
+      for _, z in ipairs(WA.Game.FilterZones()) do list[#list + 1] = { z.id, z.name } end
+      return list
+    end,
+    function() return WA.Game.Filter().zone or 0 end,
+    function(v)
+      local name = "all"
+      for _, z in ipairs(WA.Game.FilterZones()) do if z.id == v then name = z.name end end
+      Run("filter zone " .. name)
+    end,
+    L"Lists only this dungeon's items on the Plan and Gear pages.",
+    "/wa filter zone <name> | all")
+  DropRow(c, L"Slot", 190, function()
+      local list = { { "all", L"All slots" } }
+      for _, s in ipairs(WA.Model.FILTER_SLOTS) do list[#list + 1] = { s, WA.UI.SlotName(s) } end
+      return list
+    end,
+    function() return WA.Game.Filter().slot or "all" end,
+    function(v) Run("filter slot " .. (v == "all" and "all" or WA.UI.SlotName(v))) end,
+    L"Lists only this slot's items on the Plan and Gear pages.",
+    "/wa filter slot <name> | all")
+  DropRow(c, L"Dungeons count from", 190, function()
+      return { { "entry", L"Entry level" }, { "middle", L"Middle of the range" }, { "top", L"Top of the range" } }
+    end,
+    function() return WA.Game.Filter().fit end,
+    function(v) Run("filter fit " .. v) end,
+    L"A dungeon's level range, for example 46–56: Entry level lists it from 46 (you may walk in), Middle of the range from 51, Top of the range from 56. The middle is the default: at the low end the mobs are a stretch.",
+    "/wa filter fit entry | middle | top")
+  ButtonRow(c, nil, {
+    { L"Reset filters", function() Run("filter reset") end, L"Every Plan and Gear filter back to all, and the dungeons from the middle of their range.", "/wa filter reset" },
+  })
+
+  Section(c, L"Battleground invite")
+  CheckRow(c, L"Countdown to accept the invite",
+    function() return WA.BGTimer and WA.BGTimer.On() end,
+    function(on) Run("bg " .. (on and "on" or "off")) end,
+    L"While a battleground invite is up, a small panel counts down the time you have left to accept it; for the last 10 seconds a big number takes over at its own place.",
+    "/wa bg on | off")
+  DropRow(c, L"Sound, last 10 seconds", 150, function()
+      return { { "on", L"Battleground tick" }, { "off", L"No sound" } }
+    end,
+    function() return WA.BGTimer.Sound() end,
+    function(v) Run("bg sound " .. v) end,
+    L"The game's own battleground countdown tick, once for each of the last 10 seconds of the invite. Picking it plays it once.",
+    "/wa bg sound on | off")
+  ButtonRow(c, nil, {
+    { L"Move the countdowns", function() Run("bg move") end, L"Shows both with sample numbers: drag them where you want them. Click again when done.", "/wa bg move" },
+    { L"Reset places", function() Run("bg reset") end, L"Both countdowns back to their first places.", "/wa bg reset" },
+  })
 end
 
 local function Chronicle(c)

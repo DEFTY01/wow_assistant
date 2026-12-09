@@ -22,6 +22,7 @@
 --     reason without res: "closed", "uncached", "timeout", "error"
 --   Line.IsOpen(), Line.CanAct() -> ok, why, Line.Reserve() -> release()
 --   Line.SetPaused(on): background (not priority) searches wait
+--   Line.Hold(seconds): background searches wait that long (a purchase is being decided)
 --   Line.DropBackground(): forgets the background searches that have not gone out (reason "closed")
 
 local _, WA = ...
@@ -86,7 +87,9 @@ end
 -- Whether a purchase can go out now (inside the player's click).
 function Line.CanAct()
   if not open then return false, "closed" end
-  if active or reserved then return false, "busy" end
+  -- a search that has not gone out yet (held back, or waiting for its item key) is not in the
+  -- way: it stays back while the purchase holds the line
+  if reserved or (active and active.state ~= "waiting" and active.state ~= "key") then return false, "busy" end
   if not Ready() then return false, "throttled" end
   return true
 end
@@ -104,6 +107,8 @@ function Line.Reserve()
     end
   end
 end
+
+function Line.Hold(seconds) userUntil = math.max(userUntil, GetTime() + seconds) end
 
 function Line.SetPaused(on)
   paused = on and true or false

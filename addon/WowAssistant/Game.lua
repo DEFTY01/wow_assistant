@@ -1101,8 +1101,76 @@ function G.Offers()
   return out, ah.at
 end
 
+-- The filters of the Plan and Gear pages (WowAssistantDB.gearFilter): when a dungeon counts (fit),
+-- the source (SOURCES), one dungeon (zone) and one slot group, or all.
+local FITS = { entry = true, middle = true, top = true }
+G.SOURCES = { "all", "dungeon", "quest", "vendor", "rep", "world", "rare", "craft", "ah", "owned" }
+local SOURCE_OK = {}
+for _, s in ipairs(G.SOURCES) do SOURCE_OK[s] = true end
+function G.Filter()
+  local f = WowAssistantDB and WowAssistantDB.gearFilter or {}
+  return { fit = FITS[f.fit] and f.fit or "middle", source = SOURCE_OK[f.source] and f.source or "all",
+    zone = type(f.zone) == "number" and f.zone > 0 and f.zone or nil,
+    slot = type(f.slot) == "string" and f.slot ~= "" and f.slot or nil }
+end
+function G.SetFilter(key, value)
+  WowAssistantDB.gearFilter = WowAssistantDB.gearFilter or {}
+  local f = WowAssistantDB.gearFilter
+  if key == "fit" then f.fit = FITS[value] and value or nil
+  elseif key == "source" then f.source = SOURCE_OK[value] and value ~= "all" and value or nil
+  elseif key == "zone" then f.zone = type(value) == "number" and value > 0 and value or nil
+  elseif key == "slot" then f.slot = type(value) == "string" and value ~= "all" and value or nil
+  end
+  if WA.UI and WA.UI.Refresh then WA.UI.Refresh() end
+end
+function G.ResetFilter()
+  if WowAssistantDB then WowAssistantDB.gearFilter = nil end
+  if WA.UI and WA.UI.Refresh then WA.UI.Refresh() end
+end
+
+-- The dungeons the filter can pick, by name: { { id, name }, ... }
+function G.FilterZones()
+  local out = {}
+  local D = WowAssistantData or {}
+  for id, d in pairs(D.dungeons or {}) do out[#out + 1] = { id = id, name = d[1] } end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
+end
+
+-- Your standing with each faction the reputation list shows (name -> 1 Hated .. 8 Exalted). A faction
+-- under a collapsed header is not in the list: it is simply absent, and its items stay listed.
+local STANDING_ID = { hated = 1, hostile = 2, unfriendly = 3, neutral = 4, friendly = 5, honored = 6, revered = 7, exalted = 8 }
+function G.Standings()
+  local out = {}
+  if not (GetNumFactions and GetFactionInfo) then return out end
+  for i = 1, GetNumFactions() or 0 do
+    local ok, name, _, id = pcall(GetFactionInfo, i)
+    if ok and type(name) == "string" and tonumber(id) then out[name] = tonumber(id) end
+  end
+  return out
+end
+
+-- Whether the standing a reputation item asks for ("Faction – Honored", several joined by ", ": the
+-- two sides' factions of a battleground, so any one counts) is reached: false only when every
+-- faction named is listed and each of them is lower; one that is not listed counts as met.
+function G.StandingMet(text, standings)
+  if type(text) ~= "string" or text == "" then return true end
+  local named, low = 0, 0
+  for part in text:gmatch("[^,]+") do
+    local faction, need = part:match("^%s*(.-)%s+–%s+(%a+)%s*$")
+    local have, want = faction and standings[faction], need and STANDING_ID[need:lower()]
+    if faction and want then
+      named = named + 1
+      if have and have < want then low = low + 1 end
+    end
+  end
+  return named == 0 or low < named
+end
+
 function G.PlanInput(ctx)
   local level = ctx.level
+  local standings = G.Standings()
+  local filter = G.Filter()
   local owned = G.Owned()
   local ownedGear = {}
   local ids = {}
@@ -1129,12 +1197,24 @@ function G.PlanInput(ctx)
   local quest = {}
   local D = WowAssistantData or {}
   for _, r in ipairs(D.loot or {}) do
-    -- a dungeon's quest only once the dungeon is meant for this level (Model.DungeonLevel)
-    if r[12] == "quest" and (r[6] or 0) <= level and (r[14] or 0) <= level and (r[13] == 0 or r[13] == side) and D.dungeons[r[2]]
-      and (M.DungeonLevel(D, r[2]) or 0) <= level then
+    -- a dungeon's quest only once the dungeon counts for this level (Model.DungeonReady)
+    if (filter.source == "all" or filter.source == "quest") and (not filter.zone or filter.zone == r[2]) and r[12] == "quest" and (r[6] or 0) <= level and (r[14] or 0) <= level
+      and (r[13] == 0 or r[13] == side) and D.dungeons[r[2]] and (M.DungeonReady(D, r[2], filter.fit) or 0) <= level then
       local row = {}
       for i = 1, M.LOOT_FIELDS do row[i] = r[i] end
       row.zone = D.dungeons[r[2]][1]
+      row.standing, row.rangeLo, row.rangeHi = M.DungeonStanding(D, r[2], level)
+      quest[#quest + 1] = row
+    end
+  end
+  -- quest rewards, vendors, reputation vendors, world drops and rare NPCs (ExtraLoot.lua): outdoor
+  -- sources, so no dungeon needs to count; the dungeon filter leaves them out
+  for _, r in ipairs(D.extra or {}) do
+    if (filter.source == "all" or filter.source == r[12]) and not filter.zone and (r[6] or 0) <= level and (r[13] == 0 or r[13] == side)
+      and (r[12] ~= "rep" or G.StandingMet(r[30], standings)) then
+      local row = {}
+      for i = 1, M.LOOT_FIELDS + 3 do row[i] = r[i] end
+      row.zone = r[28]
       quest[#quest + 1] = row
     end
   end
@@ -1157,7 +1237,7 @@ function G.PlanInput(ctx)
   if not WowAssistantData then warnings[#warnings + 1] = L"GameData.lua is missing (dungeon loot): npm run addon:recipes" end
   local routes = WA.Routes.Plan({ profs = profs, recipes = recipes, book = G.Book(), owned = owned, level = level, target = 300 })
   return {
-    ctx = ctx, gold = GetMoney(), offers = offers, ownedGear = ownedGear, crafts = crafts, owned = owned, book = G.Book(),
+    filter = filter, ctx = ctx, gold = GetMoney(), offers = offers, ownedGear = ownedGear, crafts = crafts, owned = owned, book = G.Book(),
     trainer = trainer, questLoot = quest, routes = routes, warnings = warnings, name = UnitName("player"),
     ammo = ctx.class == "HUNTER" and G.Ammo(ctx.ammoId) or nil,
     learn = G.ClassLearnRows(), profLearn = G.ProfLearn(),

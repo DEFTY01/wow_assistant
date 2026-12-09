@@ -623,6 +623,35 @@ local function DrawChecks(child, b, x, y, w)
   return y + math.ceil(#b.checks / per) * 24 + 6
 end
 
+-- Dropdowns, two to a row: b.dropdowns = { { label, items() -> { { value, text } }, get(), set(value) } }.
+-- The pooled boxes keep their dropdown; what it shows comes from the cfg set on each draw.
+local function DrawDropdowns(child, b, x, y, w)
+  local per = w >= 560 and 2 or 1
+  local cw = math.floor(w / per)
+  for i, d in ipairs(b.dropdowns) do
+    local box = Acquire("dropdown", function()
+      local f = CreateFrame("Frame", nil, child)
+      f:SetHeight(26)
+      f.label = f:CreateFontString(nil, "OVERLAY", "WowAssistantFontHighlightSmall")
+      f.label:SetPoint("LEFT", 0, 0)
+      f.label:SetWidth(120)
+      f.label:SetJustifyH("LEFT")
+      f.label:SetWordWrap(false)
+      f.dd = WA.Style.Dropdown(f, 170, function() return f.cfg.items() end, function() return f.cfg.get() end,
+        function(v) f.cfg.set(v) end)
+      f.dd:SetPoint("LEFT", 126, 0)
+      return f
+    end)
+    box.cfg = d
+    box:SetWidth(cw - 8)
+    local col, line = (i - 1) % per, math.floor((i - 1) / per)
+    box:SetPoint("TOPLEFT", child, "TOPLEFT", x + col * cw, -(y + line * 30))
+    box.label:SetText(d.label)
+    if box.dd.Refresh then box.dd:Refresh() end
+  end
+  return y + math.ceil(#b.dropdowns / per) * 30 + 4
+end
+
 local function DrawButtons(child, b, x, y)
   for _, c in ipairs(b.buttons) do
     local btn = Acquire("button", function() return WA.Style.Button(child, "", 120) end)
@@ -1133,6 +1162,8 @@ function DrawBlocks(child, blocks, x, y, w, detail)
       y = DrawChecks(child, b, x, y, w)
     elseif b.buttons then
       y = DrawButtons(child, b, x, y)
+    elseif b.dropdowns then
+      y = DrawDropdowns(child, b, x, y, w)
     elseif b.edit then
       y = DrawEdit(child, b.edit, x, y, w)
     elseif b.talents then
@@ -1324,17 +1355,83 @@ end
 
 local SOURCE_HU = WA.LR { ah = "AH", craft = L"crafting", trainer = "trainer", owned = L"owned", quest = "quest" }
 
+-- Where your level stands in a dungeon's range (Model.DungeonStanding): how hard it will be.
+local STANDING = WA.LR { below = L"below the range", lower = L"lower half", upper = L"upper half", above = L"above the range" }
+local STANDING_N = { below = 1, lower = 2, upper = 3, above = 4 }
+local STANDING_HEX = { below = HEX.warn, lower = HEX.gold, upper = HEX.good }
+function UI.StandingText(key, lo, hi)
+  if not key then return L"no level range listed" end
+  return ("%s (%d–%d)"):format(STANDING[key], lo, hi)
+end
+local function StandingCell(key, lo, hi)
+  if not key then return Cell(Muted("–"), 0) end
+  local text = UI.StandingText(key, lo, hi)
+  return Cell(STANDING_HEX[key] and Color(STANDING_HEX[key], text) or Muted(text), STANDING_N[key])
+end
+
+-- The filters of the Plan and Gear pages (Game.Filter), all dropdowns, and a reset. zones: the
+-- dungeons that have something for you now; slots: the slot groups; sources: the Plan has more
+-- than dungeon drops (the Gear page lists only those).
+local FILTER_SOURCE = WA.LR { all = L"All sources", dungeon = L"Dungeon drops", quest = L"Quest rewards",
+  craft = L"Crafted (professions)", ah = L"Auction house", owned = L"What I own (upgrades)",
+  vendor = L"Vendors", rep = L"Reputation vendors", world = L"World drops", rare = L"Rare NPC drops" }
+local FIT_NAME = WA.LR { entry = L"Entry level", middle = L"Middle of the range", top = L"Top of the range" }
+function UI.SourceName(s) return FILTER_SOURCE[s] end
+function UI.SlotName(slot) return WA.Model.SLOT_HU[slot] or slot end
+function UI.FilterBlocks(zones, slots, withSources)
+  local F = G.Filter()
+  local list = {}
+  if withSources then
+    list[#list + 1] = { label = L"Source", get = function() return G.Filter().source end, set = function(v) G.SetFilter("source", v) end,
+      items = function()
+        local out = {}
+        for _, s in ipairs(G.SOURCES) do out[#out + 1] = { s, FILTER_SOURCE[s] } end
+        return out
+      end }
+  end
+  list[#list + 1] = { label = L"Dungeon", get = function() return G.Filter().zone or 0 end, set = function(v) G.SetFilter("zone", v) end,
+    items = function()
+      local out = { { 0, L"All dungeons" } }
+      for _, z in ipairs(zones or {}) do out[#out + 1] = { z.id, z.name } end
+      if F.zone then
+        local known = false
+        for _, z in ipairs(zones or {}) do if z.id == F.zone then known = true end end
+        if not known then
+          for _, z in ipairs(G.FilterZones()) do if z.id == F.zone then out[#out + 1] = { z.id, z.name } end end
+        end
+      end
+      return out
+    end }
+  list[#list + 1] = { label = L"Slot", get = function() return G.Filter().slot or "all" end, set = function(v) G.SetFilter("slot", v) end,
+    items = function()
+      local out = { { "all", L"All slots" } }
+      for _, s in ipairs(slots or {}) do out[#out + 1] = { s, UI.SlotName(s) } end
+      return out
+    end }
+  list[#list + 1] = { label = L"Dungeons count from", get = function() return G.Filter().fit end, set = function(v) G.SetFilter("fit", v) end,
+    items = function()
+      return { { "entry", FIT_NAME.entry }, { "middle", FIT_NAME.middle }, { "top", FIT_NAME.top } }
+    end }
+  return {
+    { dropdowns = list },
+    { buttons = { { label = L"Reset filters", width = 140, onClick = function() G.ResetFilter() end } } },
+    { p = L"Difficulty: where your level stands in the dungeon's range (a lower half is a stretch, an upper half is comfortable). Dungeon drops carry a difficulty; quests, vendors, world drops and rare NPCs are listed by the item's own level. The group size and the bosses' strength are not known.", muted = true },
+  }
+end
+
 local function OptionRows(list, withCost)
   local rows = {}
   for _, o in ipairs(list) do
     local cells = {
       Cell(o.itemId and Item(o.title, o.quality) or o.title, o.title), Cell(Gain(o.gain), o.gain),
       withCost and Cell(Money(o.cost), o.cost) or "",
-      (o.where or "") .. (o.req and Color(HEX.warn, (" (" .. o.req .. L"+)")) or ""),
-      SOURCE_HU[o.source] or o.source, Cell(Pct(o.gainPct), o.gainPct),
+      (o.where or "") .. (o.req and Color(HEX.warn, (" (" .. o.req .. L"+)")) or "")
+        .. (o.standing and (" · " .. (STANDING_HEX[o.standing] and Color(STANDING_HEX[o.standing], STANDING[o.standing]) or Muted(STANDING[o.standing]))) or ""),
+      SOURCE_HU[o.source] or FILTER_SOURCE[o.source] or o.source, Cell(Pct(o.gainPct), o.gainPct),
     }
     rows[#rows + 1] = { cells = cells, itemId = o.itemId,
-      tip = (o.detail or "") .. (o.warning and ("\n" .. o.warning) or "") .. (o.estimated and (L"\n(estimated value)") or "") }
+      tip = (o.detail or "") .. (o.warning and ("\n" .. o.warning) or "") .. (o.estimated and (L"\n(estimated value)") or "")
+        .. (o.standing and ("\n" .. L"Dungeon level range: " .. UI.StandingText(o.standing, o.rangeLo, o.rangeHi)) or "") }
   end
   return rows
 end
@@ -1356,6 +1453,8 @@ function UI.pages.plan()
     { label = L"Left", value = Money(p.left), sub = L"of your gold: " .. Money(p.gold) },
   } }
   Add(out, Warnings(p.warnings))
+  out[#out + 1] = Section("plan.filter", L"Filters", UI.FilterBlocks(p.zones, p.slots, true), false)
+
   -- WA-006: the suggested rotation in one line; the numbers are on the Harc page
   local rot = WA.Rotation and WA.Rotation.Build(ctx)
   if rot then
@@ -1421,11 +1520,11 @@ function UI.pages.plan()
     for _, d in ipairs(p.farm) do
       local names = {}
       for i = 1, math.min(3, #d.upgrades) do names[i] = Item(d.upgrades[i].name, d.upgrades[i].quality) end
-      rows[#rows + 1] = { d.name, d.levels, Cell(Gain(d.gain), d.gain), Cell(d.perRun and Gain(d.perRun) or "–", d.perRun or 0),
-        table.concat(names, ", ") }
+      rows[#rows + 1] = { d.name, d.levels, StandingCell(d.standing, d.rangeLo, d.rangeHi), Cell(Gain(d.gain), d.gain),
+        Cell(d.perRun and Gain(d.perRun) or "–", d.perRun or 0), table.concat(names, ", ") }
     end
     out[#out + 1] = Section("plan.farm", L"Where to go farming", { { table = { id = "plan.farm", cols = { { "Dungeon", 0, flex = true },
-      { L"Level", 60 }, { L"Total DPS", 80, "RIGHT" }, { L"Per run", 84, "RIGHT" }, { L"Best items", 0, flex = true, extra = true } },
+      { L"Level", 60 }, { L"Difficulty", 150 }, { L"Total DPS", 80, "RIGHT" }, { L"Per run", 84, "RIGHT" }, { L"Best items", 0, flex = true, extra = true } },
       rows = rows } } }, false, #p.farm)
   end
   if #p.wishlist > 0 then
@@ -1433,7 +1532,7 @@ function UI.pages.plan()
       { { table = { id = "plan.wish", cols = OptionCols(true), rows = OptionRows(p.wishlist, true) } } }, false, #p.wishlist)
   end
   if #p.quests > 0 then
-    out[#out + 1] = Section("plan.quest", L"Quest rewards",
+    out[#out + 1] = Section("plan.quest", L"Quests, vendors and drops",
       { { table = { id = "plan.quest", cols = OptionCols(false), rows = OptionRows(p.quests, false) } } }, false, #p.quests)
   end
   if #p.professions > 0 then
@@ -2614,7 +2713,9 @@ function UI.pages.gear()
     return out
   end
   local ctx = G.Context()
-  local g = WA.Model.GearReport(ctx, 3)
+  local filter = G.Filter()
+  local g = WA.Model.GearReport(ctx, 3, nil, { fit = filter.fit, zone = filter.zone, slot = filter.slot, source = "dungeon", -- quest rewards come from the Plan's candidates below, not twice
+    side = UnitFactionGroup("player") == "Alliance" and 1 or 2 })
   local sh = g.sheet
   UI.head.gear = { L"Gear", L"The next upgrade for every slot: what it gives and where to get it" }
   local out = {}
@@ -2698,17 +2799,54 @@ function UI.pages.gear()
       local name = Item(u.name, u.quality) .. (u.untrained and (" |cffff9933" .. L"(learn the weapon type)" .. "|r") or "")
       rows[#rows + 1] = { cells = { Cell(WA.Model.SLOT_HU[s.slot] or s.slot, s.slot .. i), Cell(name, u.name),
         Cell(u.itemLevel or "–", u.itemLevel or 0),
-        Cell(Gain(u.gain), u.gain), u.dungeon .. (u.boss and (" · " .. u.boss) or ""), i == 1 and (s.current or "–") or "",
+        Cell(Gain(u.gain), u.gain), u.dungeon .. (u.boss and (" · " .. u.boss) or "") .. (u.quest and (" · " .. L"quest") or ""), StandingCell(u.standing, u.rangeLo, u.rangeHi),
+        i == 1 and (s.current or "–") or "",
         Cell(Pct(u.gainPct), u.gainPct), Cell(u.dropPct and Pct(u.dropPct) or "–", u.dropPct or 0) },
         itemId = u.itemId, tip = u.detail .. (u.warning and ("\n" .. u.warning) or ""), first = i == 1 }
+    end
+  end
+  -- the other sources (quest rewards, crafted, auction house, what you own) come from the Plan's candidates
+  local src = filter.source
+  local NOTE
+  if src ~= "dungeon" then
+    -- the Plan is built again only when the filter or the level changed, or after a few seconds
+    local key = table.concat({ ctx.level, filter.fit, filter.source, filter.zone or 0, filter.slot or "" }, "|")
+    local cache = UI.gearPlan
+    if not (cache and cache.key == key and GetTime() - cache.at < 5) then
+      cache = { key = key, at = GetTime(), plan = WA.Plan.Build(G.PlanInput(ctx)) }
+      UI.gearPlan = cache
+    end
+    local plan = cache.plan
+    local extra = {}
+    for _, o in ipairs(plan.candidates or {}) do
+      if src == "all" or o.source == src then
+        extra[#extra + 1] = { cells = { Cell(WA.Model.SLOT_HU[o.group] or o.group, o.group .. o.title), Cell(Item(o.title, o.quality), o.title),
+          Cell(o.ilvl or "–", o.ilvl or 0), Cell(Gain(o.gain), o.gain),
+          (FILTER_SOURCE[o.source] or o.source) .. " · " .. (o.where or "") .. ((o.cost or 0) > 0 and (" · " .. Money(o.cost)) or ""),
+          StandingCell(o.standing, o.rangeLo, o.rangeHi), "", Cell(Pct(o.gainPct), o.gainPct), Cell("–", 0) },
+          itemId = o.itemId, tip = o.detail or "", first = true }
+      end
+    end
+    if src ~= "all" then rows = {} end
+    for _, r in ipairs(extra) do rows[#rows + 1] = r end
+    if #extra == 0 and (src == "quest" or src == "vendor" or src == "rep" or src == "world" or src == "rare") then
+      NOTE = L"Nothing from this source is an upgrade for your level and class now (or the item data file ExtraLoot.lua is missing: node scripts/build-extra-loot.mjs)."
+    elseif src == "craft" and #extra == 0 then
+      NOTE = L"No crafted item is an upgrade for you now (it needs your professions' recipes and level)."
+    elseif src == "ah" and #extra == 0 then
+      NOTE = L"No auction house offer is an upgrade: scan the auction house first (AH » vendor)."
+    elseif src == "owned" and #extra == 0 then
+      NOTE = L"Nothing in your bags or bank is an upgrade."
     end
   end
   local firsts = {}
   for _, r in ipairs(rows) do if r.first then firsts[#firsts + 1] = r end end
   table.sort(firsts, function(a, b) return (a.cells[4][2] or 0) > (b.cells[4][2] or 0) end)
   local detail = State().detail["gear.best"]
+  out[#out + 1] = Section("gear.filter", L"Filters", UI.FilterBlocks(g.zones, g.slots, "gear"), false)
+  if NOTE then out[#out + 1] = { p = NOTE, muted = true } end
   out[#out + 1] = Section("gear.best", L"Best upgrades", { { table = { id = "gear.best", cols = { { L"Slot", 92 },
-    { L"Item", 0, flex = true }, { L"iLvl", 40, "RIGHT" }, { "DPS", 56, "RIGHT" }, { L"Source", 230 }, { L"Now", 150, extra = true },
+    { L"Item", 0, flex = true }, { L"iLvl", 40, "RIGHT" }, { "DPS", 56, "RIGHT" }, { L"Source", 230 }, { L"Difficulty", 150 }, { L"Now", 150, extra = true },
     { "%", 52, "RIGHT", extra = true }, { L"Drop", 52, "RIGHT", extra = true } }, rows = detail and rows or firsts, limit = 10 } } }, true, #firsts)
 
   local worn, wornN = UI.WornRows()
@@ -2740,11 +2878,11 @@ function UI.pages.gear()
   for _, d in ipairs(g.dungeons) do
     local names = {}
     for i = 1, math.min(4, #d.upgrades) do names[i] = Item(d.upgrades[i].name, d.upgrades[i].quality) end
-    drows[#drows + 1] = { d.name, d.levels, Cell(Gain(d.gain), d.gain), Cell(d.perRun and Gain(d.perRun) or "–", d.perRun or 0),
-      Cell(#d.upgrades, #d.upgrades), table.concat(names, ", ") }
+    drows[#drows + 1] = { d.name, d.levels, StandingCell(d.standing, d.rangeLo, d.rangeHi), Cell(Gain(d.gain), d.gain),
+      Cell(d.perRun and Gain(d.perRun) or "–", d.perRun or 0), Cell(#d.upgrades, #d.upgrades), table.concat(names, ", ") }
   end
   out[#out + 1] = Section("gear.dungeons", L"Dungeons", { { table = { id = "gear.dungeons", cols = { { "Dungeon", 0, flex = true },
-    { L"Level", 60 }, { L"Total DPS", 80, "RIGHT" }, { L"Per run", 84, "RIGHT" }, { L"Item", 50, "RIGHT", extra = true },
+    { L"Level", 60 }, { L"Difficulty", 150 }, { L"Total DPS", 80, "RIGHT" }, { L"Per run", 84, "RIGHT" }, { L"Item", 50, "RIGHT", extra = true },
     { L"Best", 0, flex = true, extra = true } }, rows = drows } } }, false, #drows)
 
   if #g.later > 0 then
@@ -2753,7 +2891,7 @@ function UI.pages.gear()
       local lvl = u.fromLevel or u.reqLevel
       -- why later: the item's own level, or the dungeon is too hard for now
       local why = u.tooHard and (u.dungeonLevelFromDrops and (L"%s: by its drops, a dungeon for level %d or so"):format(u.dungeon, u.dungeonLevel)
-        or (L"%s is meant for level %d and up (Wowhead Forever)"):format(u.dungeon, u.dungeonLevel)) or nil
+        or (L"%s is listed from level %d (its range: %s)"):format(u.dungeon, u.dungeonLevel, UI.StandingText(u.standing, u.rangeLo, u.rangeHi))) or nil
       lrows[#lrows + 1] = { cells = { Cell(lvl, lvl), Cell(Item(u.name, u.quality), u.name), Cell(u.itemLevel or "–", u.itemLevel or 0),
         WA.Model.SLOT_HU[u.slot] or u.slot, Cell(Gain(u.gain), u.gain), u.dungeon .. (u.boss and (" · " .. u.boss) or "") }, itemId = u.itemId,
         tip = u.detail .. (why and ("\n" .. why) or "") .. (u.warning and ("\n" .. u.warning) or "") }
@@ -3614,6 +3752,44 @@ end
 
 WA.Command("plan", function() UI.Show("plan") end, L"/wa – main window · /wa plan | combat | gear | prof | pet | loot – one of its pages")
 WA.Command("combat", function() UI.Show("combat") end)
+WA.Command("filter", function(rest)
+  local key, arg = (rest or ""):match("^%s*(%a+)%s*(.-)%s*$")
+  local low = (arg or ""):lower()
+  local function Fail(what) WA.Print((L"No %s is called like \"%s\"."):format(what, arg)) end
+  if key == "fit" and FIT_NAME[low] then G.SetFilter("fit", low)
+  elseif key == "source" and FILTER_SOURCE[low] then G.SetFilter("source", low)
+  elseif key == "zone" and arg ~= "" then
+    if low == "all" then G.SetFilter("zone", nil)
+    else
+      local hit
+      for _, z in ipairs(G.FilterZones()) do
+        if z.name:lower() == low then hit = z.id break end
+      end
+      for _, z in ipairs(G.FilterZones()) do
+        if not hit and z.name:lower():find(low, 1, true) then hit = z.id end
+      end
+      if not hit then return Fail(L"dungeon") end
+      G.SetFilter("zone", hit)
+    end
+  elseif key == "slot" and arg ~= "" then
+    if low == "all" then G.SetFilter("slot", nil)
+    else
+      local hit
+      for _, s in ipairs(WA.Model.FILTER_SLOTS) do
+        if s:lower() == low or UI.SlotName(s):lower() == low then hit = s break end
+      end
+      if not hit then return Fail(L"slot") end
+      G.SetFilter("slot", hit)
+    end
+  elseif key == "reset" then
+    G.ResetFilter()
+  end
+  local F = G.Filter()
+  local zone = L"all"
+  for _, z in ipairs(G.FilterZones()) do if z.id == F.zone then zone = z.name end end
+  WA.Print((L"Plan and Gear filters: dungeons from the %s; source: %s; dungeon: %s; slot: %s."):format(
+    FIT_NAME[F.fit]:lower(), FILTER_SOURCE[F.source]:lower(), zone, F.slot and UI.SlotName(F.slot) or L"all"))
+end, L"/wa filter [fit entry | middle | top] [source all | dungeon | quest | vendor | rep | world | rare | craft | ah | owned] [zone <name> | all] [slot <name> | all] [reset] – what the Plan and Gear pages list")
 WA.Command("harc", function() UI.Show("combat") end) -- old name
 WA.Command("gear", function() UI.Show("gear") end)
 WA.Command("prof", function() UI.Show("prof") end)

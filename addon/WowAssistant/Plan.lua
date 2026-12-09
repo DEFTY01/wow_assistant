@@ -579,6 +579,18 @@ function P.Build(input)
   local book = input.book
 
   local info = ClassInfo(ctx)
+  -- the filters (Game.Filter): one source, one slot group; trainer skills are not gear
+  local filter = input.filter or {}
+  local src = filter.source or "all"
+  local function Only(list)
+    local out = {}
+    for _, o in ipairs(list) do
+      if o.source == "trainer" or ((src == "all" or o.source == src) and (not filter.slot or M.Group(o.group) == filter.slot)) then
+        out[#out + 1] = o
+      end
+    end
+    return out
+  end
   local function Option(item, source, cost, where, extra)
     if ctx.equippedIds[item.itemId] then return nil end
     if not ctx.usable(item.itemClass, item.subclass) then return nil end
@@ -676,9 +688,11 @@ function P.Build(input)
       if d ~= "" then bits[#bits + 1] = d end
       bits[#bits + 1] = (M.SLOT_HU[s.slot] or s.slot) .. (eq and eq.name and L(", replacing %s"):format(eq.name) or "")
       local o = {
-        source = "quest", group = s.slot, title = r[3], quality = QUALITY[r[4] or -1], itemId = r[1],
+        source = r[12] or "quest", group = s.slot, title = r[3], quality = QUALITY[r[4] or -1], itemId = r[1],
         detail = table.concat(bits, " · "),
-        where = (r[10] or "quest") .. " · " .. (r.zone or "?") .. (r[14] and ((L", from level %d"):format(r[14])) or ""),
+        where = (r[10] or r[12] or "quest") .. ((r.zone or "") ~= "" and (" · " .. r.zone) or "") .. (r[30] and (" · " .. r[30]) or "")
+          .. (r[14] and ((L", from level %d"):format(r[14])) or ""),
+        standing = r.standing, rangeLo = r.rangeLo, rangeHi = r.rangeHi,
         cost = 0, gain = s.gain, gainPct = s.gain / baseline * 100, estimated = false, warning = ctx.weaponWarning(cls, sub),
         itemClass = cls, sub = sub, ilvl = r[5], atLevel = r[6],
       }
@@ -689,8 +703,14 @@ function P.Build(input)
   end
   local quests = {}
   for _, t in ipairs(questOrder) do quests[#quests + 1] = questBest[t] end
+  all, soon, free, quests = Only(all), Only(soon), Only(free), Only(quests)
   -- the armor type first: lighter armor only when clearly stronger (M.ArmorFilter)
   M.ArmorFilter(ctx, { all, soon, free, quests })
+  -- every candidate of the chosen filters (the Gear page lists them by source)
+  local candidates = {}
+  for _, list in ipairs({ all, free, quests }) do
+    for _, o in ipairs(list) do if o.source ~= "trainer" then candidates[#candidates + 1] = o end end
+  end
   M.Stable(quests, function(a, b) return a.gain > b.gain end)
   while #quests > 8 do table.remove(quests) end
 
@@ -760,9 +780,11 @@ function P.Build(input)
   while #wishlist > 6 do table.remove(wishlist) end
 
   -- dungeons, professions
-  local report = M.GearReport(ctx, 3, input.data)
+  local report = M.GearReport(ctx, 3, input.data, { fit = filter.fit, zone = filter.zone, slot = filter.slot })
   local farm = {}
-  for i = 1, math.min(3, #report.dungeons) do farm[i] = report.dungeons[i] end
+  if src == "all" or src == "dungeon" then
+    for i = 1, math.min(3, #report.dungeons) do farm[i] = report.dungeons[i] end
+  end
   local professions, profSeen = {}, {}
   -- the next rank of each of your professions, and how it is learned (Game.ProfLearn)
   local nextRank = {}
@@ -864,7 +886,7 @@ function P.Build(input)
     measuredDps = ctx.combat and ctx.combat.dps or nil, projected = projected,
     buy = buy, spent = spent, left = gold and (gold - spent) or nil, wishlist = wishlist, free = freeList,
     quests = quests, combat = combat, skills = skills, farm = farm, professions = professions, roadmap = roadmap,
-    learn = learn, profLearn = input.profLearn or {},
+    learn = learn, profLearn = input.profLearn or {}, zones = report.zones, slots = report.slots, filter = filter, candidates = candidates,
     consumables = consumables, warnings = input.warnings or {}, ammo = ammo, class = ctx.class,
     shotsPerHour = (ctx.shotsPerSec or 0) * 3600,
   }

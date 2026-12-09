@@ -545,6 +545,29 @@ function M.DungeonLevel(D, zoneId)
   return (d[4] or 0) > 0 and d[4] or nil, false
 end
 
+-- The level a dungeon counts from. A range is "entry" (its lower end: you may walk in), "middle"
+-- (the default: half way up the range, where the mobs stop being a stretch) or "top" (its upper
+-- end). A dungeon with no range of its own keeps the level its drops tell. Returns the level and
+-- whether it came from the drops.
+function M.DungeonReady(D, zoneId, fit)
+  local lvl, fromDrops = M.DungeonLevel(D, zoneId)
+  local d = D and D.dungeons and D.dungeons[zoneId]
+  if not (d and lvl) or fromDrops or (d[2] or 0) <= 0 or (d[3] or 0) < d[2] then return lvl, fromDrops end
+  if fit == "entry" then return lvl, false end
+  if fit == "top" then return d[3], false end
+  return math.floor((d[2] + d[3]) / 2), false
+end
+
+-- Where a level stands in a dungeon's range: "below", "lower" half, "upper" half or "above", with
+-- the range itself; nil when the dungeon lists no range.
+function M.DungeonStanding(D, zoneId, level)
+  local d = D and D.dungeons and D.dungeons[zoneId]
+  if not d or (d[2] or 0) <= 0 or (d[3] or 0) < d[2] then return nil end
+  local lo, hi = d[2], d[3]
+  local key = level < lo and "below" or level > hi and "above" or level * 2 < lo + hi and "lower" or "upper"
+  return key, lo, hi
+end
+
 ---------------------------------------------------------------------------
 -- buffs (src/buffs.ts)
 ---------------------------------------------------------------------------
@@ -1011,19 +1034,29 @@ end
 -- dungeon upgrades (gearReport)
 ---------------------------------------------------------------------------
 local SLOT_ORDER = { "MAIN_HAND", "OFF_HAND", "HEAD", "NECK", "SHOULDER", "BACK", "CHEST", "WRIST", "HANDS", "WAIST", "LEGS", "FEET", "FINGER", "TRINKET" }
+M.SLOT_ORDER = SLOT_ORDER
+-- every slot group a filter can name: the ranged slot too (hunters, and the wands of casters)
+M.FILTER_SLOTS = { "RANGED", unpack(SLOT_ORDER) }
 local function Group(s) return (s:gsub("_[12]$", "")) end
 M.Group = Group
 
-function M.GearReport(ctx, lookahead, D)
+-- opts: fit ("entry" | "middle" | "top": when a dungeon counts, M.DungeonReady), dungeon (false:
+-- no dungeon drops), source ("all" | "dungeon" | "quest": quest rewards of the dungeons need opts.side), zone (only this dungeon), slot (only this slot group, e.g. "HEAD").
+function M.GearReport(ctx, lookahead, D, opts)
   lookahead = lookahead or 3
   D = D or WowAssistantData or {}
+  opts = opts or {}
+  local fit = opts.fit or "middle"
   local level, baseline = ctx.level, ctx.baseline
   -- an item counts from the level it can be worn at and its dungeon is meant for: a level 36
   -- character gets nothing from Uldaman (42–52), those go under "later"
   local rows, from = {}, {}
   for _, r in ipairs(D.loot or {}) do
-    if r[12] == "dungeon" and D.dungeons[r[2]] and M.ClassAllowed(ctx.class, r[26]) then
-      local f = math.max(r[6] or 0, M.DungeonLevel(D, r[2]) or 0)
+    local src = opts.source or "all"
+    local wanted = (r[12] == "dungeon" and opts.dungeon ~= false and (src == "all" or src == "dungeon"))
+      or (r[12] == "quest" and (src == "all" or src == "quest") and (r[13] == 0 or r[13] == (opts.side or 0)) and (r[14] or 0) <= level)
+    if wanted and D.dungeons[r[2]] and M.ClassAllowed(ctx.class, r[26]) then
+      local f = math.max(r[6] or 0, M.DungeonReady(D, r[2], fit) or 0)
       if f <= level + lookahead then
         rows[#rows + 1] = r
         from[r] = f
@@ -1033,7 +1066,8 @@ function M.GearReport(ctx, lookahead, D)
   local upgrades = {}
   for _, r in ipairs(rows) do
     local id, cls, sub = r[1], r[8], r[9]
-    local dLevel, fromDrops = M.DungeonLevel(D, r[2])
+    local dLevel, fromDrops = M.DungeonReady(D, r[2], fit)
+    local standing, lo, hi = M.DungeonStanding(D, r[2], level)
     -- mail is checked a few levels ahead: a hunter's mail shows under "later" from 37
     local ok = not ctx.equippedIds[id] and ctx.usableAt(cls, sub, level + lookahead)
     local slots, twoHand
@@ -1048,16 +1082,34 @@ function M.GearReport(ctx, lookahead, D)
         replaces = eq and eq.name or nil, boss = r[10], dropPct = r[11], dungeon = D.dungeons[r[2]][1], zoneId = r[2],
         gain = best.gain, gainPct = best.gain / baseline * 100, fromLevel = from[r],
         dungeonLevel = dLevel, dungeonLevelFromDrops = fromDrops or nil, tooHard = (dLevel or 0) > level or nil,
+        standing = standing, rangeLo = lo, rangeHi = hi,
         usableNow = from[r] <= level and ctx.usableAt(cls, sub, level),
         detail = ctx.describe(add, sub), warning = ctx.weaponWarning(cls, sub),
         untrained = ctx.weaponUntrained and ctx.weaponUntrained(cls, sub) or nil,
-        itemClass = cls, sub = sub, ilvl = r[5], atLevel = from[r],
+        itemClass = cls, sub = sub, ilvl = r[5], atLevel = from[r], quest = r[12] == "quest" or nil,
       }
     end
   end
   -- the armor type first: lighter armor only when clearly stronger
   M.ArmorFilter(ctx, { upgrades })
   Stable(upgrades, function(a, b) return a.gain > b.gain end)
+
+  -- the dungeons that have something for you now (for a filter to pick from), then the one asked for
+  local zones, zoneSeen = {}, {}
+  for _, u in ipairs(upgrades) do
+    if u.usableNow and not zoneSeen[u.zoneId] then
+      zoneSeen[u.zoneId] = true
+      zones[#zones + 1] = { id = u.zoneId, name = u.dungeon }
+    end
+  end
+  table.sort(zones, function(a, b) return a.name < b.name end)
+  if opts.zone or opts.slot then
+    local kept = {}
+    for _, u in ipairs(upgrades) do
+      if (not opts.zone or u.zoneId == opts.zone) and (not opts.slot or Group(u.slot) == opts.slot) then kept[#kept + 1] = u end
+    end
+    upgrades = kept
+  end
 
   local usable = {}
   for _, u in ipairs(upgrades) do if u.usableNow then usable[#usable + 1] = u end end
@@ -1088,6 +1140,7 @@ function M.GearReport(ctx, lookahead, D)
     local dLevel = M.DungeonLevel(D, zoneId)
     dungeons[#dungeons + 1] = {
       zoneId = zoneId, name = d[1], levels = (d[2] and d[2] > 0) and (d[2] .. "–" .. d[3]) or (dLevel and ("~" .. dLevel)) or "?",
+      standing = (M.DungeonStanding(D, zoneId, level)), rangeLo = d[2], rangeHi = d[3],
       gain = gain, perRun = known > 0 and perRun or nil, gainPct = gain / baseline * 100, upgrades = ups,
     }
   end
@@ -1114,5 +1167,6 @@ function M.GearReport(ctx, lookahead, D)
   return {
     baseline = baseline, measuredDps = ctx.combat and ctx.combat.dps or nil, unbuffed = ctx.unbuffed,
     buffs = ctx.buffs, params = ctx.params, sheet = ctx.sheet, dungeons = dungeons, bySlot = bySlot, later = later,
+    zones = zones, slots = ctx.slotGroups or SLOT_ORDER,
   }
 end

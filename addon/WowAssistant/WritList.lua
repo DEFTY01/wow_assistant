@@ -308,21 +308,25 @@ function WL.Click(r, button)
   WL.Refresh()
   local name = button == "RightButton" and ((GetItemInfo(r.need)) or r.name) or WritName(r)
   if not WA.SearchAH(name) then Print(L"Open the auction house to search it.") end
+  WL.Preview(r.id)
 end
 
 ---------------------------------------------------------------------------
 -- buying: the writ and the items it asks for, one step a click (WA-039)
 ---------------------------------------------------------------------------
--- The same care as Buy & resell: the auctions are searched again first and the button shows what
--- they cost now; gear is one auction a click (PlaceBid at its buyout); stackable items are quoted
+-- The same care as Buy & resell: the auctions are searched again first (a click on the row asks
+-- for both prices) and the button shows what they cost now, so its first click buys; gear is one auction a click (PlaceBid at its buyout); stackable items are quoted
 -- by the game first, and the second click confirms only the total the button showed, and only
 -- while it is not more than RISE times what the search saw. Your own auctions are left out.
 local BUY_WAIT = 10     -- seconds for a purchase's answer
 local LATE = 60         -- seconds a purchase that lost its answer may still land
 local SETTLE = 1.5      -- seconds the confirm button waits after the game's total moved
+local PREVIEW_AGE = 60 -- seconds a row click's price may stand before it is asked again
+local HOLD = 20         -- seconds the background searches stand back around a purchase
 local RISE = 1.10       -- the quote may be this much above the live search before it is refused
 local buy = {}          -- phase: nil | "search" | "ready" | "failed" | "buying" | "quote" | "confirm"
 WL.buy = buy
+local preview = {}      -- which -> { rowId, target, plan }: the prices asked when the row was clicked
 local lost = {}
 
 local function Plain(v)
@@ -389,6 +393,7 @@ local function Done(ok, why, quiet)
   local p = buy.pending
   if not p then return end
   buy.pending = nil
+  preview[p.which] = nil -- its auctions may be gone now
   if p.release then p.release() end
   if ok then
     Bought(p.id, p.units, p.cost)
@@ -413,14 +418,8 @@ local function Expect(p, seconds, fn)
   C_Timer.After(seconds, function() if buy.pending == p then fn() end end)
 end
 
--- The live answer: what the units cost now, cheapest listings first, yours left out.
-local function OnLive(token, res, reason)
-  if buy.token ~= token or buy.phase ~= "search" then return end
-  if not res then
-    buy.phase, buy.reason = "failed", reason
-    return Refresh()
-  end
-  local t, plan = buy.target, nil
+-- What the target's units cost in a live answer, cheapest listings first, yours left out.
+local function PlanFor(t, res)
   if res.commodity then
     local left, cost = t.units, 0
     for _, r in ipairs(res.rows) do
@@ -430,18 +429,56 @@ local function OnLive(token, res, reason)
         cost, left = cost + r.unit * take, left - take
       end
     end
-    plan = { commodity = true, units = t.units - left, cost = cost, short = left }
-  else
-    for _, r in ipairs(res.rows) do
-      if r.buyout and not r.own and (r.qty or 1) > 0 then
-        plan = { units = 1, cost = r.buyout, auctionID = r.auctionID, short = 0 }
-        break
-      end
-    end
-    plan = plan or { units = 0, cost = 0, short = t.units }
+    return { commodity = true, units = t.units - left, cost = cost, short = left }
   end
-  buy.plan, buy.phase = plan, "ready"
+  for _, r in ipairs(res.rows) do
+    if r.buyout and not r.own and (r.qty or 1) > 0 then
+      return { units = 1, cost = r.buyout, auctionID = r.auctionID, short = 0 }
+    end
+  end
+  return { units = 0, cost = 0, short = t.units }
+end
+
+local function OnLive(token, res, reason)
+  if buy.token ~= token or buy.phase ~= "search" then return end
+  if not res then
+    buy.phase, buy.reason = "failed", reason
+    Print((L"The price check got no answer (%s)."):format(tostring(reason)))
+    return Refresh()
+  end
+  buy.plan, buy.phase = PlanFor(buy.target, res), "ready"
   Refresh()
+end
+
+-- A row was clicked: the writ's and the items' price are asked at once.
+local function Preview(rowId)
+  if not AHOpen() or Busy() then return end
+  Line().Hold(HOLD)
+  local r = RowOf(rowId)
+  for _, which in ipairs({ "writ", "need" }) do
+    local t = Target(r, which)
+    preview[which] = nil
+    if t then
+      local p = { rowId = r.id, target = t }
+      preview[which] = p
+      if buy.which == which then buy.phase, buy.plan, buy.token = nil, nil, nil end
+      Line().Search(t.id, function(res)
+        if preview[which] ~= p then return end
+        if res then p.plan, p.at = PlanFor(t, res), GetTime() else preview[which] = nil end
+        Refresh()
+      end, { priority = true })
+    end
+  end
+end
+
+-- The row click's price for a button, while it still fits what there is to buy and the button
+-- has no check of its own.
+local function Previewed(which, t)
+  local p = preview[which]
+  if not p or p.rowId ~= selected or p.target.id ~= t.id or p.target.units ~= t.units then return nil end
+  if p.at and GetTime() - p.at > PREVIEW_AGE then preview[which] = nil return nil end -- too old: asked again
+  if buy.which == which and buy.rowId == selected and buy.phase then return nil end
+  return p
 end
 
 -- Search the target again (the live price); which: "writ" | "need".
@@ -451,6 +488,7 @@ function Check(which, rowId)
   local r = RowOf(rowId or selected)
   local t = Target(r, which)
   if not t then Refresh() return end
+  preview[which] = nil
   local token = {}
   buy.token, buy.target, buy.plan, buy.reason, buy.pending = token, t, nil, nil, nil
   buy.which, buy.rowId, buy.phase = which, r.id, "search"
@@ -463,6 +501,7 @@ end
 function WL.Buy(which)
   local AH = C_AuctionHouse
   if not AHOpen() then Print(L"Open the auction house to buy.") return end
+  Line().Hold(HOLD)
   local p = buy.pending
   if buy.phase == "confirm" and p and buy.which == which then
     if p.total ~= p.shown or (p.moved and GetTime() - p.moved < SETTLE) then return Refresh() end
@@ -482,10 +521,17 @@ function WL.Buy(which)
     return Refresh()
   end
   if Busy() then return end
-  if buy.phase ~= "ready" or buy.which ~= which or not buy.plan or buy.rowId ~= selected then
-    return Check(which) -- the first click: what it costs now
+  local t = Target(RowOf(selected), which)
+  local seen = t and Previewed(which, t)
+  if seen then
+    if not seen.plan then return end -- still being asked
+    buy.which, buy.rowId, buy.target, buy.plan, buy.phase, buy.token = which, selected, seen.target, seen.plan, "ready", nil
   end
-  local plan, t = buy.plan, buy.target
+  if buy.phase ~= "ready" or buy.which ~= which or not buy.plan or buy.rowId ~= selected then
+    return Check(which) -- no price on the button yet: what it costs now
+  end
+  local plan
+  plan, t = buy.plan, buy.target
   if plan.units == 0 or plan.short > 0 then return end
   local money = GoldNow()
   if money and plan.cost > money then Print(L"Not enough gold") return end
@@ -534,9 +580,12 @@ end
 function WL.Select(id)
   if selected == id then return end
   selected = id
+  preview = {}
   if buy.pending and buy.pending.kind == "commodity" and not buy.pending.confirmed then Done(false, nil, true) end
   buy.phase, buy.plan, buy.target, buy.token = nil, nil, nil, nil
 end
+
+WL.Preview = Preview
 
 -- The button's text and whether it can be clicked, for which = "writ" | "need".
 function WL.BuyState(which)
@@ -547,8 +596,21 @@ function WL.BuyState(which)
   local t = Target(r, which)
   if not t then return title .. " – " .. (r.done and L"done today" or L"you have it"), false end
   if not AHOpen() then return title, false end
-  local can = Line().CanAct() and true or false
+  local can = true -- never greyed for a busy line: a click then says so, and the next one buys
   local p = buy.pending
+  local function Offer(plan, bought)
+    if plan.units == 0 then return title .. " – " .. L"not on the auction house", false end
+    if plan.short > 0 then return (L"Only %d of %d on the auction house"):format(plan.units, bought.units), false end
+    local money = GoldNow()
+    local text = (L"Buy %d for %s"):format(plan.units, Short(plan.cost))
+    if bought.expected and plan.cost > bought.expected * RISE then text = text .. " (" .. L"scan: " .. Short(bought.expected) .. ")" end
+    return text, can and not (money and plan.cost > money)
+  end
+  local seen = not Busy() and Previewed(which, t)
+  if seen then
+    if not seen.plan then return L"Checking the price...", false end
+    return Offer(seen.plan, seen.target)
+  end
   if buy.which == which and buy.rowId == selected then
     if buy.phase == "confirm" and p then
       p.shown = p.total
@@ -557,13 +619,7 @@ function WL.BuyState(which)
     elseif Busy() then return L"Buying...", false
     elseif buy.phase == "failed" then return title .. " – " .. L"try again", true
     elseif buy.phase == "ready" and buy.plan then
-      local plan = buy.plan
-      if plan.units == 0 then return title .. " – " .. L"not on the auction house", false end
-      if plan.short > 0 then return (L"Only %d of %d on the auction house"):format(plan.units, t.units), false end
-      local money = GoldNow()
-      local text = (L"Buy %d for %s"):format(plan.units, Short(plan.cost))
-      if t.expected and plan.cost > t.expected * RISE then text = text .. " (" .. L"scan: " .. Short(t.expected) .. ")" end
-      return text, can and not (money and plan.cost > money)
+      return Offer(buy.plan, t)
     end
   end
   return title .. " (" .. L"check the price" .. ")", not Busy()
@@ -663,7 +719,7 @@ local function Build(f)
   f.note:SetPoint("BOTTOMLEFT", inset, St.Wow() and 16 or 8)
   f.note:SetPoint("RIGHT", -(inset + 12), 0)
   f.note:SetJustifyH("LEFT")
-  f.note:SetText(L"A writ is a daily quest: open it, craft or buy what it asks for, and hand both to the customer. A click on a row selects it and searches it; the two buttons buy the writ and the items, a step a click (the price is checked live first). Prices come from the last scan and live searches; your skill and the travel are not counted.")
+  f.note:SetText(L"A writ is a daily quest: open it, craft or buy what it asks for, and hand both to the customer. A click on a row selects it, searches it and checks both prices live; then the two buttons buy the writ and the items (stackable items ask for a second, confirming click). Prices come from the last scan and live searches; your skill and the travel are not counted.")
   f.onShow = function()
     WL.Refresh()
   end
@@ -873,6 +929,7 @@ ev:SetScript("OnEvent", function(_, event, a, b, c)
       if p.kind == "item" or p.confirmed then Lose(p) end
     end
     buy.phase, buy.plan, buy.token = nil, nil, nil
+    preview = {}
   end
   -- live prices, bags or quests changed: drawn again once, a moment later
   if not pending and Open() then

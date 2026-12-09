@@ -1,3 +1,12 @@
+## 3.1.0
+
+- **New:** the Plan and Gear pages list upgrades from every source: dungeon drops, quest rewards, vendors, reputation vendors, world drops, rare NPC drops, crafted items, auction house offers and what you already own. Items carry their side, class and level; reputation items you have not earned the standing for are left out.
+- **New:** filters on both pages, all dropdowns, with a Reset filters button: source, dungeon, slot, and when a dungeon counts (entry, middle or top of its level range). The same switches are in the options and in /wa filter.
+- **New:** a Difficulty column: where your level stands in a dungeon's range (below, lower half, upper half, above).
+- **New:** a countdown for battleground invites, with the game's own countdown tick for each of the last 10 seconds (/wa bg, options).
+- **Improved:** in the Writs tab a click on a row checks the writ's and the items' price at once, so the first click on a buy button buys; the checked price expires after a minute.
+- **Improved:** while a purchase is being decided, background auction searches stand back.
+
 ## 3.0.2
 
 - **Fixed:** with Waystone as the only addon, the Plan, Combat, Gear, Professions, Farming and Session pages showed an error.
