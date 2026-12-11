@@ -1381,6 +1381,12 @@ function UI.SlotName(slot) return WA.Model.SLOT_HU[slot] or slot end
 function UI.FilterBlocks(zones, slots, withSources)
   local F = G.Filter()
   local list = {}
+  -- the role: a tank's items are valued with its own weights, a damage dealer's with the damage model
+  list[#list + 1] = { label = L"Role", get = function() return WA.charDB and WA.charDB.role or "auto" end,
+    set = function(v) G.SetRole(v) end,
+    items = function()
+      return { { "auto", L"Automatic (by talents)" }, { "dps", L"Damage (DPS)" }, { "tank", "Tank" }, { "healer", L"Healer" } }
+    end }
   if withSources then
     list[#list + 1] = { label = L"Source", get = function() return G.Filter().source end, set = function(v) G.SetFilter("source", v) end,
       items = function()
@@ -1435,20 +1441,24 @@ local function OptionRows(list, withCost)
   end
   return rows
 end
+-- the unit of the gain columns: DPS, or EP for a tank (set by the Plan and Gear pages)
+local function Unit() return UI.unit or "DPS" end
 local function OptionCols(withCost)
-  return { { L"What", 0, flex = true }, { "DPS", 56, "RIGHT" }, { L"Price", 92, "RIGHT", extra = not withCost },
+  return { { L"What", 0, flex = true }, { Unit(), 56, "RIGHT" }, { L"Price", 92, "RIGHT", extra = not withCost },
     { L"Where", 220 }, { L"Source", 70, extra = true }, { "%", 52, "RIGHT", extra = true } }
 end
 
 function UI.pages.plan()
   if not G.Supported() then return NotSupported("plan", L"Plan") end
   local ctx = G.Context()
+  UI.unit = ctx.tank and "EP" or "DPS"
   local p = WA.Plan.Build(G.PlanInput(ctx))
   UI.head.plan = { L"Plan", L"What to buy, learn and farm with what you have now" }
   local out = {}
   out[#out + 1] = { cards = {
-    { label = L"Estimated DPS now", value = F1(p.baseline), sub = L"without buffs " .. F1(p.unbuffed) .. (p.measuredDps and (L" · measured " .. F1(p.measuredDps)) or "") },
-    { label = L"After the plan", value = Color(HEX.good, F1(p.projected)), sub = (p.projected and p.baseline) and (Gain(p.projected - p.baseline) .. " DPS") or "" },
+    ctx.tank and { label = L"Gear value now (tank)", value = F1(p.baseline), sub = L"EP, " .. ctx.tank.profile.name }
+      or { label = L"Estimated DPS now", value = F1(p.baseline), sub = L"without buffs " .. F1(p.unbuffed) .. (p.measuredDps and (L" · measured " .. F1(p.measuredDps)) or "") },
+    { label = L"After the plan", value = Color(HEX.good, F1(p.projected)), sub = (p.projected and p.baseline) and (Gain(p.projected - p.baseline) .. " " .. Unit()) or "" },
     { label = L"To spend", value = Money(p.spent), sub = L"what the plan costs" },
     { label = L"Left", value = Money(p.left), sub = L"of your gold: " .. Money(p.gold) },
   } }
@@ -1456,7 +1466,7 @@ function UI.pages.plan()
   out[#out + 1] = Section("plan.filter", L"Filters", UI.FilterBlocks(p.zones, p.slots, true), false)
 
   -- WA-006: the suggested rotation in one line; the numbers are on the Harc page
-  local rot = WA.Rotation and WA.Rotation.Build(ctx)
+  local rot = (not ctx.tank) and WA.Rotation and WA.Rotation.Build(ctx)
   if rot then
     out[#out + 1] = Section("plan.rot", L"Suggested rotation · " .. rot.spec, { { p = rot.summary }, UI.RotChain(rot),
       { p = L"Order, numbers per ability and their sources: Combat page » Suggested rotation.", muted = true } }, true)
@@ -1524,7 +1534,7 @@ function UI.pages.plan()
         Cell(d.perRun and Gain(d.perRun) or "–", d.perRun or 0), table.concat(names, ", ") }
     end
     out[#out + 1] = Section("plan.farm", L"Where to go farming", { { table = { id = "plan.farm", cols = { { "Dungeon", 0, flex = true },
-      { L"Level", 60 }, { L"Difficulty", 150 }, { L"Total DPS", 80, "RIGHT" }, { L"Per run", 84, "RIGHT" }, { L"Best items", 0, flex = true, extra = true } },
+      { L"Level", 60 }, { L"Difficulty", 150 }, { L"Total " .. Unit(), 80, "RIGHT" }, { L"Per run", 84, "RIGHT" }, { L"Best items", 0, flex = true, extra = true } },
       rows = rows } } }, false, #p.farm)
   end
   if #p.wishlist > 0 then
@@ -2117,7 +2127,7 @@ function UI.pages.combat()
   local warrior = G.Class() == "WARRIOR"
   local priest = G.Class() == "PRIEST"
   local paladin = G.Class() == "PALADIN"
-  local ctx = G.Supported() and G.Context() or nil
+  local ctx = G.Supported() and G.Context("damage") or nil
   local baseline = ctx and ctx.baseline or nil
   local function Score(x)
     if hunter then return WA.Hunter.Score(x, ctx) end
@@ -2713,6 +2723,7 @@ function UI.pages.gear()
     return out
   end
   local ctx = G.Context()
+  UI.unit = ctx.tank and "EP" or "DPS"
   local filter = G.Filter()
   local g = WA.Model.GearReport(ctx, 3, nil, { fit = filter.fit, zone = filter.zone, slot = filter.slot, source = "dungeon", -- quest rewards come from the Plan's candidates below, not twice
     side = UnitFactionGroup("player") == "Alliance" and 1 or 2 })
@@ -2720,7 +2731,17 @@ function UI.pages.gear()
   UI.head.gear = { L"Gear", L"The next upgrade for every slot: what it gives and where to get it" }
   local out = {}
   local dpsCard = { label = L"Estimated DPS", value = F1(g.baseline), sub = L"without buffs " .. F1(g.unbuffed) .. (g.measuredDps and (L" · measured " .. F1(g.measuredDps)) or "") }
-  if ctx.class == "HUNTER" then
+  if ctx.tank then
+    -- a tank: the value in EP, and what keeps it alive, summed over what is worn
+    local tot = { sta = 0, armor = 0, def = 0, dodge = 0 }
+    for _, it in pairs(ctx.equipped) do for k in pairs(tot) do tot[k] = tot[k] + ((it.stats and it.stats[k]) or 0) end end
+    out[#out + 1] = { cards = {
+      { label = L"Gear value (tank)", value = F1(g.baseline), sub = L"EP, " .. ctx.tank.profile.name },
+      { label = L"Stamina", value = tostring(math.floor(tot.sta + 0.5)), sub = L"on your gear" },
+      { label = L"Armor", value = tostring(math.floor(tot.armor + 0.5)), sub = L"on your gear" },
+      { label = L"Defense and dodge", value = ("%d / %s%%"):format(math.floor(tot.def + 0.5), F1(tot.dodge)), sub = L"defense rating, dodge from items" },
+    } }
+  elseif ctx.class == "HUNTER" then
     out[#out + 1] = { cards = {
       dpsCard,
       { label = "Ranged AP", value = tostring(math.floor((sh.rap or 0) + 0.5)), sub = L"ranged " .. Weapon(sh.ranged) },
@@ -2846,7 +2867,7 @@ function UI.pages.gear()
   out[#out + 1] = Section("gear.filter", L"Filters", UI.FilterBlocks(g.zones, g.slots, "gear"), false)
   if NOTE then out[#out + 1] = { p = NOTE, muted = true } end
   out[#out + 1] = Section("gear.best", L"Best upgrades", { { table = { id = "gear.best", cols = { { L"Slot", 92 },
-    { L"Item", 0, flex = true }, { L"iLvl", 40, "RIGHT" }, { "DPS", 56, "RIGHT" }, { L"Source", 230 }, { L"Difficulty", 150 }, { L"Now", 150, extra = true },
+    { L"Item", 0, flex = true }, { L"iLvl", 40, "RIGHT" }, { Unit(), 56, "RIGHT" }, { L"Source", 230 }, { L"Difficulty", 150 }, { L"Now", 150, extra = true },
     { "%", 52, "RIGHT", extra = true }, { L"Drop", 52, "RIGHT", extra = true } }, rows = detail and rows or firsts, limit = 10 } } }, true, #firsts)
 
   local worn, wornN = UI.WornRows()
@@ -2882,7 +2903,7 @@ function UI.pages.gear()
       Cell(d.perRun and Gain(d.perRun) or "–", d.perRun or 0), Cell(#d.upgrades, #d.upgrades), table.concat(names, ", ") }
   end
   out[#out + 1] = Section("gear.dungeons", L"Dungeons", { { table = { id = "gear.dungeons", cols = { { "Dungeon", 0, flex = true },
-    { L"Level", 60 }, { L"Difficulty", 150 }, { L"Total DPS", 80, "RIGHT" }, { L"Per run", 84, "RIGHT" }, { L"Item", 50, "RIGHT", extra = true },
+    { L"Level", 60 }, { L"Difficulty", 150 }, { L"Total " .. Unit(), 80, "RIGHT" }, { L"Per run", 84, "RIGHT" }, { L"Item", 50, "RIGHT", extra = true },
     { L"Best", 0, flex = true, extra = true } }, rows = drows } } }, false, #drows)
 
   if #g.later > 0 then
@@ -2897,7 +2918,7 @@ function UI.pages.gear()
         tip = u.detail .. (why and ("\n" .. why) or "") .. (u.warning and ("\n" .. u.warning) or "") }
     end
     out[#out + 1] = Section("gear.later", L"A few levels later", { { table = { id = "gear.later", cols = { { L"Level", 50 },
-      { L"Item", 0, flex = true }, { L"iLvl", 40, "RIGHT" }, { L"Slot", 100 }, { "DPS", 56, "RIGHT" }, { L"Source", 240, extra = true } },
+      { L"Item", 0, flex = true }, { L"iLvl", 40, "RIGHT" }, { L"Slot", 100 }, { Unit(), 56, "RIGHT" }, { L"Source", 240, extra = true } },
       rows = lrows } } }, false, #lrows)
   end
   local notes = {}
@@ -3790,6 +3811,12 @@ WA.Command("filter", function(rest)
   WA.Print((L"Plan and Gear filters: dungeons from the %s; source: %s; dungeon: %s; slot: %s."):format(
     FIT_NAME[F.fit]:lower(), FILTER_SOURCE[F.source]:lower(), zone, F.slot and UI.SlotName(F.slot) or L"all"))
 end, L"/wa filter [fit entry | middle | top] [source all | dungeon | quest | vendor | rep | world | rare | craft | ah | owned] [zone <name> | all] [slot <name> | all] [reset] – what the Plan and Gear pages list")
+WA.Command("role", function(rest)
+  local arg = (rest or ""):lower():match("^%s*(%a*)")
+  if arg == "auto" or arg == "dps" or arg == "tank" or arg == "healer" then G.SetRole(arg) end
+  local role, why = WA.Enchant.Role(G.Class(), (G.MainTalentTab()), nil, WA.charDB and WA.charDB.role or nil)
+  WA.Print((L"Role: %s (%s). A tank's Plan and Gear pages value items with the tank's stat weights."):format(WA.Enchant.ROLE_HU[role], why))
+end, L"/wa role [auto | dps | tank | healer] – the role the Plan, Gear and enchants count for")
 WA.Command("harc", function() UI.Show("combat") end) -- old name
 WA.Command("gear", function() UI.Show("gear") end)
 WA.Command("prof", function() UI.Show("prof") end)

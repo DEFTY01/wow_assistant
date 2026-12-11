@@ -226,6 +226,13 @@ local function General(c)
     L"Writes the game's combat log file (Logs\\WoWCombatLog.txt); starts by itself on every login while on.",
     "/wa log")
   Section(c, L"Plan and Gear filters")
+  DropRow(c, L"Role", 190, function()
+      return { { "auto", L"Automatic (by talents)" }, { "dps", L"Damage (DPS)" }, { "tank", "Tank" }, { "healer", L"Healer" } }
+    end,
+    function() return WA.charDB and WA.charDB.role or "auto" end,
+    function(v) Run("role " .. v) end,
+    L"What the Plan, Gear and enchants count for. A tank (for example a Feral druid in Bear Form) values items with the tank's stat weights: stamina, armor, defense, dodge; a damage dealer with the damage model.",
+    "/wa role auto | dps | tank | healer")
   DropRow(c, L"Source", 190, function()
       local out = {}
       for _, v in ipairs(WA.Game.SOURCES) do out[#out + 1] = { v, WA.UI.SourceName(v) } end
@@ -267,6 +274,18 @@ local function General(c)
   ButtonRow(c, nil, {
     { L"Reset filters", function() Run("filter reset") end, L"Every Plan and Gear filter back to all, and the dungeons from the middle of their range.", "/wa filter reset" },
   })
+
+  Section(c, L"Guild map")
+  CheckRow(c, L"Show guild members on the world map",
+    function() return WA.GuildMap and WA.GuildMap.Showing() end,
+    function(on) Run("map show " .. (on and "on" or "off")) end,
+    L"Guild members who run Waystone and share their position appear as dots on the world map; hover a dot for the name.",
+    "/wa map show on | off")
+  CheckRow(c, L"Share my position with the guild",
+    function() return WA.GuildMap and WA.GuildMap.Sharing() end,
+    function(on) Run("map share " .. (on and "on" or "off")) end,
+    L"Sends where you stand (map and coordinates, no more) to the guild members who run Waystone, at least every 30 seconds, never inside an instance. Off until you turn it on.",
+    "/wa map share on | off")
 
   Section(c, L"Battleground invite")
   CheckRow(c, L"Countdown to accept the invite",

@@ -142,7 +142,7 @@ local function KeyRow(page, blocks)
     end
     return { cards = cards }
   elseif page == "combat" then
-    local ctx = G.Context and G.Context()
+    local ctx = G.Context and G.Context("damage")
     local rot = ctx and WA.Rotation and WA.Rotation.Build(ctx)
     if not rot then return nil end
     if rot.heal then

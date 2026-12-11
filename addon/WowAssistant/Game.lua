@@ -1024,10 +1024,21 @@ local function TalentNote(input, ctx)
   return shiftCache.note
 end
 
-function G.Context()
+-- mode "damage": always the damage model (the Combat page and the talent calculator are about damage);
+-- otherwise a tank's context counts in EP with the spec's weights (M.TankMode).
+function G.Context(mode)
   if not G.Supported() then return nil end
   local input = G.ModelInput()
   local ctx = M.Context(input)
+  if ctx and mode ~= "damage" and G.Role() == "tank" and WA.Enchant then
+    local profile, why = WA.Enchant.Profile(G.Class(), (G.MainTalentTab()), "tank", true)
+    if profile then
+      M.TankMode(ctx, profile, why)
+      local notes = ctx.params and ctx.params.notes
+      if notes then notes[#notes + 1] = (L"Tank: items are valued with the stat weights of the %s, in EP: a point of stamina is worth about one, the rest relative to it.%s"):format(
+        profile.name, why and (" " .. why .. ".") or "") end
+    end
+  end
   ctx.ammoId = input.ammoId
   -- the rotation (WA-006) reads the talents and the spec from the input
   ctx.input = input
@@ -1128,6 +1139,15 @@ function G.ResetFilter()
   if WA.UI and WA.UI.Refresh then WA.UI.Refresh() end
 end
 
+-- The role the pages count for: "dps", "tank" or "healer" chosen by hand, or nil: by the talents
+-- (Enchant.Role). A tank's Plan and Gear value items with its stat weights (M.TankMode).
+function G.SetRole(role)
+  if not WA.charDB then return end
+  WA.charDB.role = (role == "dps" or role == "tank" or role == "healer") and role or nil
+  if WA.UI then WA.UI.cache = {} end
+  if WA.UI and WA.UI.Refresh then WA.UI.Refresh() end
+end
+
 -- The dungeons the filter can pick, by name: { { id, name }, ... }
 function G.FilterZones()
   local out = {}
@@ -1213,7 +1233,7 @@ function G.PlanInput(ctx)
     if (filter.source == "all" or filter.source == r[12]) and not filter.zone and (r[6] or 0) <= level and (r[13] == 0 or r[13] == side)
       and (r[12] ~= "rep" or G.StandingMet(r[30], standings)) then
       local row = {}
-      for i = 1, M.LOOT_FIELDS + 3 do row[i] = r[i] end
+      for i = 1, M.LOOT_FIELDS + 7 do row[i] = r[i] end
       row.zone = r[28]
       quest[#quest + 1] = row
     end

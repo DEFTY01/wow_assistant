@@ -1,3 +1,9 @@
+## 3.2.0
+
+- **New:** a Role dropdown (Automatic, Damage, Tank, Healer) on the Plan and Gear pages, in the options and as /wa role. A Feral druid (or any tank) who picks Tank gets upgrades valued with the tank stat weights (stamina, armor, defense, dodge, strength, agility, attack power, crit, hit, weapon DPS), in EP, with stamina, armor and defense shown on the cards.
+- **New:** guild members who run Waystone can show up as dots on your world map (name and class colour on hover). Sharing your own position is off until you turn it on (options, /wa map share on); it sends the map and coordinates at least every 30 seconds, never inside an instance. /wa map show on | off hides the dots.
+- **Fixed:** the Gear page of a tank with nothing equipped no longer shows an endless gain.
+
 ## 3.1.0
 
 - **New:** the Plan and Gear pages list upgrades from every source: dungeon drops, quest rewards, vendors, reputation vendors, world drops, rare NPC drops, crafted items, auction house offers and what you already own. Items carry their side, class and level; reputation items you have not earned the standing for are left out.

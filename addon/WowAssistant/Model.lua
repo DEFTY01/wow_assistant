@@ -46,7 +46,7 @@ local function F1(n) return ("%.1f"):format(n) end
 local function Round(n) return math.floor(n + 0.5) end
 M.Round = Round
 
-M.ZERO = { agi = 0, str = 0, ap = 0, crit = 0, hit = 0, rap = 0, int = 0, sp = 0, exp = 0 }
+M.ZERO = { agi = 0, str = 0, ap = 0, crit = 0, hit = 0, rap = 0, int = 0, sp = 0, exp = 0, sta = 0, armor = 0, def = 0, dodge = 0 }
 
 -- Forever's ratings per 1% (Wowhead Forever's item pages): "Improves your chance to hit by 1.0%"
 -- is hit rating 10 (Krol'dok Warplate Pauldrons; 4 on Reliquary Mantle's 0.4%), "... a critical
@@ -90,9 +90,14 @@ end
 -- Wowhead loot stats -> ItemStats (lootStats in src/gear.ts; GameData.lua already has the numbers).
 -- rap: ranged attack power only (hunters); weapon: melee or ranged numbers.
 function M.LootStats(row)
+  -- the tank numbers: the outdoor rows (ExtraLoot.lua) carry them as fields 31-34, the dungeon items
+  -- are in TankStats.lua (stamina, armor, defense, dodge %)
+  local t = row[31] ~= nil and { row[31], row[32], row[33], row[34] }
+    or (WowAssistantData and WowAssistantData.tank and WowAssistantData.tank[row[1]]) or {}
   return {
     agi = row[15] or 0, str = row[16] or 0, ap = row[17] or 0, crit = row[18] or 0, hit = row[19] or 0, rap = row[23] or 0,
     int = row[24] or 0, sp = row[25] or 0, exp = row[27] or 0,
+    sta = t[1] or 0, armor = t[2] or 0, def = t[3] or 0, dodge = t[4] or 0,
     weapon = row[22] and { min = row[20], max = row[21], speed = row[22] } or nil,
   }
 end
@@ -117,6 +122,9 @@ function M.GameStats(st, dmg)
     rap = v("ITEM_MOD_RANGED_ATTACK_POWER_SHORT"),
     int = v("ITEM_MOD_INTELLECT_SHORT"),
     sp = v("ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"),
+    -- the tank role: stamina, armor, defense (rating = points), dodge (rating / 12 = %)
+    sta = v("ITEM_MOD_STAMINA_SHORT"), armor = v("RESISTANCE0_NAME"), def = v("ITEM_MOD_DEFENSE_SKILL_RATING_SHORT"),
+    dodge = Pct(v("ITEM_MOD_DODGE_RATING_SHORT") / 12),
     weapon = (type(dmg) == "table" and #dmg == 3 and dmg[3] > 0) and { min = dmg[1], max = dmg[2], speed = dmg[3] } or nil,
   }
 end
@@ -644,6 +652,61 @@ local function ClassContext(input)
 end
 
 -- input.spec (M.Spec) goes with the context, so every page can say which spec the model counts for.
+-- The tank role: what an item is worth with the spec's stat weights (EP, Enchant.lua's profiles: a
+-- point of each stat in the spec's own scale; crit, hit and dodge are % here and in rating there).
+-- The weapon counts by its DPS in the main hand only.
+local function WeaponDps(w) return (w and (w.speed or 0) > 0) and ((w.min or 0) + (w.max or 0)) / 2 / w.speed or 0 end
+function M.TankValue(w, s, mainHand)
+  s = s or M.ZERO
+  local R = WA.Enchant.RATING
+  local v = 0
+  for _, k in ipairs({ "str", "agi", "ap", "sta", "armor", "def" }) do v = v + (w[k] or 0) * (s[k] or 0) end
+  v = v + (w.crit or 0) * (s.crit or 0) * R.crit + (w.hit or 0) * (s.hit or 0) * R.hit + (w.dodge or 0) * (s.dodge or 0) * R.dodge
+  if mainHand then v = v + (w.mhDps or 0) * WeaponDps(s.weapon) end
+  return v
+end
+
+-- Turns a damage context into the tank's: the score, the baseline and the description now work in
+-- EP with the profile's weights; the damage numbers (fights, buffs, rotation) are not the tank's.
+function M.TankMode(ctx, profile, why)
+  local w = profile.w
+  local function eq(slot) return ctx.equipped[slot] and ctx.equipped[slot].stats or M.ZERO end
+  local total = 0
+  for slot, it in pairs(ctx.equipped) do total = total + M.TankValue(w, it.stats, slot == "MAIN_HAND") end
+  ctx.tank = { profile = profile, why = why, unit = "EP" }
+  -- (never 0: the pages show a gain as a % of it)
+  total = math.max(total, 1)
+  ctx.baseline, ctx.unbuffed, ctx.combat, ctx.advice = total, total, nil, {}
+  ctx.buffGain = function() return 0 end
+  -- Best slot for an item and the EP it adds there; nil when it is not an upgrade. A two-hand
+  -- weapon replaces both hands; a weapon in the off hand is worth nothing to this role.
+  function ctx.score(add, slots, twoHand)
+    local best
+    for _, slot in ipairs(slots) do
+      if slot ~= "OFF_HAND" or not add.weapon then
+        local gain = M.TankValue(w, add, slot == "MAIN_HAND") - M.TankValue(w, eq(slot), slot == "MAIN_HAND")
+        if twoHand and slot == "MAIN_HAND" then gain = gain - M.TankValue(w, eq("OFF_HAND"), false) end
+        if not best or gain > best.gain then best = { slot = slot, gain = gain } end
+      end
+    end
+    if best and best.gain > 0.05 then return best end
+    return nil
+  end
+  function ctx.describe(add, weaponSub)
+    local bits = {}
+    if add.weapon then
+      local x = add.weapon
+      bits[#bits + 1] = ("%s %s–%s / %s"):format(M.WEAPON_NAMES[weaponSub or -1] or "Weapon", x.min, x.max, F1(x.speed))
+    end
+    for _, e in ipairs({ { "sta", "+%s stamina" }, { "armor", "%s armor" }, { "def", "+%s defense" }, { "dodge", "+%s%% dodge" },
+      { "str", "+%s str" }, { "agi", "+%s agi" }, { "ap", "+%s AP" }, { "crit", "+%s%% crit" }, { "hit", "+%s%% hit" } }) do
+      if (add[e[1]] or 0) ~= 0 then bits[#bits + 1] = e[2]:format(add[e[1]]) end
+    end
+    return table.concat(bits, ", ")
+  end
+  return ctx
+end
+
 function M.Context(input)
   local ctx = ClassContext(input)
   if ctx then
