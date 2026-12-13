@@ -1,3 +1,8 @@
+## 3.2.1
+
+- **Fixed:** the battleground invite countdown could stay away: it now also looks every half second on its own, keeps looking while the invite has no time yet, and always reads the first three queue slots.
+- **New:** what the game said about your queue slots is kept (last 30 changes) in the saved variables, to find the cause if the countdown still does not come up.
+
 ## 3.2.0
 
 - **New:** a Role dropdown (Automatic, Damage, Tank, Healer) on the Plan and Gear pages, in the options and as /wa role. A Feral druid (or any tank) who picks Tank gets upgrades valued with the tank stat weights (stamina, armor, defense, dodge, strength, agility, attack power, crit, hit, weapon DPS), in EP, with stamina, armor and defense shown on the cards.

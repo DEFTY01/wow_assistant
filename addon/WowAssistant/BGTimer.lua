@@ -51,19 +51,50 @@ local function Plain(v)
   return v
 end
 
+-- What the game said about the queue slots, one line at each change, the last LOG_MAX kept in the
+-- saved variables: when the countdown does not come up, this shows why.
+local LOG_MAX = 30
+local logged = {}
+
+local function Note(i, status, raw)
+  local shown = issecretvalue and issecretvalue(raw) and "secret" or tostring(raw)
+  -- the seconds change all the time: only whether there is a time counts as a change
+  local key = tostring(status) .. ((type(raw) == "number" and shown ~= "secret" and raw > 0) and "+" or shown)
+  if logged[i] == key then return end
+  local first = logged[i] == nil
+  logged[i] = key
+  if first and (status == "none" or status == nil) then return end
+  local log = DB().log or {}
+  DB().log = log
+  log[#log + 1] = ("%s slot %d: %s, expiration %s"):format(date and date("%m-%d %H:%M:%S") or "?", i, tostring(status), shown)
+  while #log > LOG_MAX do table.remove(log, 1) end
+end
+
 -- The invitation that runs out first: seconds left and the battleground's name; nil without one.
+-- The second value of a nil answer is true when an invite is up but the game gives no time for it (yet).
 function BG.Invite()
   if not (GetBattlefieldStatus and GetBattlefieldPortExpiration) then return nil end
   local n = GetMaxBattlefieldID and Plain(GetMaxBattlefieldID()) or SLOTS
-  local left, name
+  -- (a client that answers 0 while nothing is queued yet must not hide the first slots)
+  if type(n) ~= "number" or n < SLOTS then n = SLOTS end
+  local left, name, waiting
   for i = 1, n do
     local status, map = GetBattlefieldStatus(i)
-    if Plain(status) == "confirm" then
-      local s = Plain(GetBattlefieldPortExpiration(i))
-      if type(s) == "number" and s > 0 and (not left or s < left) then left, name = s, Plain(map) end
+    status = Plain(status)
+    local raw
+    if status == "confirm" then raw = GetBattlefieldPortExpiration(i) end
+    Note(i, status, raw)
+    if status == "confirm" then
+      local s = Plain(raw)
+      if type(s) == "number" and s > 0 then
+        if not left or s < left then left, name = s, Plain(map) end
+      else
+        waiting = true
+      end
     end
   end
-  return left, name
+  if left then return left, name end
+  return nil, waiting
 end
 
 local function Place(f, key)
@@ -151,12 +182,14 @@ local wait = 0
 function BG.Update()
   local left, name
   if BG.On() then left, name = BG.Invite() end
+  local waiting = not left and name == true
   if left then
     moving = false -- a real invitation wins over placing the panels
     driver:Show()
     Draw(left, name)
   else
-    driver:Hide()
+    -- an invite without a time yet: keep reading, no further event may come
+    if waiting then driver:Show() else driver:Hide() end
     lastBeep = nil
     if moving then Draw(80, L"Battleground invite") else Hide() end
   end
@@ -194,6 +227,8 @@ ev:SetScript("OnEvent", function() BG.Update() end)
 for _, e in ipairs({ "UPDATE_BATTLEFIELD_STATUS", "PLAYER_ENTERING_WORLD" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
+-- and without any event: a look every half second, so a missed or early event cannot lose an invite
+if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.5, function() BG.Update() end) end
 
 WA.Command("bg", function(rest)
   local arg = (rest or ""):lower():match("^%s*(%a*)")
