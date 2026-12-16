@@ -302,6 +302,7 @@ WA.HU = {
   ["AH scan: querying %d items (about %d minutes). Keep the auction house open."] = "AH-szkenneles: %d targy lekerdezese indul (kb. %d perc). Hagyd nyitva az aukcioshazat.",
   ["AH: %d / %d auctions processed"] = "AH: %d / %d aukcio feldolgozva",
   ["AH: %d auctions arrived (%d s), processing..."] = "AH: %d aukcio megjott (%d mp), feldolgozas...",
+  ["AH: %d auctions wait for their item data, keep the auction house open..."] = "AH: %d aukcio a targy adataira var, tartsd nyitva az aukcioshazat...",
   ["AH: %d items, %s, max %s/ea"] = "AH: %d db, %s, max %s/db",
   ["AH: reading the data of %d gear items..."] = "AH: %d felszereles adatainak beolvasasa...",
   ["Abilities"] = "Képességek",

@@ -1,3 +1,7 @@
+## 3.2.2
+
+- **Fixed:** the full auction house scan stored wrong prices for items the game had not loaded yet: such an auction gave the whole stack's price as the price of one (Elixir of Firepower: 699 copper instead of 35). These auctions are now read once their item data is in, as Auctionator does; keep the auction house open while the scan says it waits for item data.
+
 ## 3.2.1
 
 - **Fixed:** the battleground invite countdown could stay away: it now also looks every half second on its own, keeps looking while the invite has no time yet, and always reads the first three queue slots.

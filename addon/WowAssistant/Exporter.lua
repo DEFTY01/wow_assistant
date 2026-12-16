@@ -585,7 +585,9 @@ local function FinishFull()
   char.ah = {
     at = at, mode = "full", note = note, items = f.items,
     prices = f.prices, qty = f.qty, pricesAt = at,
+    -- incomplete: rows blank or without their item data in the first pass; blank: still so at the end
     dbg = { auctions = f.n, read = f.i, priced = priced, gear = #f.items, unresolved = f.unresolved or 0, blank = f.blanks or 0,
+      incomplete = f.incomplete or 0,
       seconds = math.floor(Now() - f.t0 + 0.5),
       -- the reading alone (the first pass over the list) and the frames it took
       readSeconds = f.readSec and math.floor(f.readSec * 10 + 0.5) / 10 or nil, frames = f.frames },
@@ -724,13 +726,20 @@ local function ResolvePending(tries, k, still)
   StartDetails()
 end
 
--- One auction of the downloaded list; false when its row is still blank (the client fills
--- such rows in a moment later).
+-- One auction of the downloaded list; false when its row is still blank or incomplete (the client
+-- fills such rows in later). A row whose item the client has not loaded yet (hasAllInfo false)
+-- is not read: its count is not the auction's, and a whole stack's buyout divided by 1 went in as
+-- the unit price (Elixir of Firepower: 699 copper instead of 35). It is read again once the item
+-- has loaded, as Auctionator does.
 local function ReadAuction(i)
   local AH = C_AuctionHouse
   local _, _, count, _, _, reqLevel, _, _, _, buyout, _, _, _, owner, _, _, itemID, hasAll = AH.GetReplicateItemInfo(i)
   itemID, buyout, count, reqLevel, owner = Plain(itemID), Plain(buyout), Plain(count), Plain(reqLevel), Plain(owner)
   if type(itemID) ~= "number" then return false end
+  if Plain(hasAll) == false then
+    WA.LoadItem(itemID)
+    return false
+  end
   if type(buyout) ~= "number" or buyout <= 0 then return true end -- bid only
   -- The AH → vendor list (Flip.lua) gets every auction; it tells whether the auction is yours,
   -- and hands back its link when it read it. Your own auctions cannot be bought: they are left
@@ -765,12 +774,18 @@ local function ReadAuction(i)
   return true
 end
 
--- Rows that were blank in the first pass, read again while the list is still there (a slice of
--- every frame).
+-- Rows that were blank or incomplete in the first pass, read again while the list is still there
+-- (a slice of every frame), every BLANK_WAIT seconds: for as long as rows keep coming in (their
+-- items load at a few hundred a second), until BLANK_STALLS rounds brought none, BLANK_MAX at most.
+local BLANK_WAIT, BLANK_STALLS, BLANK_MAX = 2, 3, 90
 local function BlankPass(tries, k, still)
   if not full then return end
   k, still = k or 1, still or {}
   local list = full.blank
+  if tries == 0 and k == 1 then
+    full.incomplete = #list
+    if #list > 0 then Print(string.format(L"AH: %d auctions wait for their item data, keep the auction house open...", #list)) end
+  end
   if not full.closed then
     local t0, done = WA.SliceStart(), 0
     while k <= #list and not WA.SliceOver(t0, done) do
@@ -783,9 +798,10 @@ local function BlankPass(tries, k, still)
       return
     end
   end
+  full.stalls = (#still < #list) and 0 or (full.stalls or 0) + 1
   full.blank = still
-  if #still > 0 and tries < 3 and not full.closed then
-    Later(function() BlankPass(tries + 1) end, 2)
+  if #still > 0 and tries < BLANK_MAX and full.stalls < BLANK_STALLS and not full.closed then
+    Later(function() BlankPass(tries + 1) end, BLANK_WAIT)
     return
   end
   full.blanks = #still
