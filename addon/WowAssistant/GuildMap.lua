@@ -185,19 +185,46 @@ local function ClassColor(class)
   return 0.9, 0.8, 0.3
 end
 
+-- A dot is a round one: the game's round portrait mask drawn as a texture, black under it for the
+-- 1 pixel edge and the class colour on top.
+local ROUND = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local DOT_SIZE = 10 -- the dot's width on screen, in the map window's units, whatever the zoom
+
+-- The dots sit on the map's canvas, which grows when the map is zoomed in, and the dots with it.
+-- The size and the 1 pixel edge in the canvas' units, so that the dot keeps DOT_SIZE on screen.
+function GM.DotSize(canvas, frame)
+  local ce = canvas and canvas.GetEffectiveScale and canvas:GetEffectiveScale() or 1
+  local fe = frame and frame.GetEffectiveScale and frame:GetEffectiveScale() or ce
+  if not (ce and ce > 0 and fe and fe > 0) then return DOT_SIZE, 1 end
+  local height = 768
+  if GetPhysicalScreenSize then
+    local ok, _, h = pcall(GetPhysicalScreenSize)
+    if ok and type(h) == "number" and h > 0 then height = h end
+  end
+  return DOT_SIZE * fe / ce, 768 / (height * ce)
+end
+
+local function Fit(p, size, px)
+  p:SetSize(size, size)
+  p.dot:ClearAllPoints()
+  p.dot:SetPoint("TOPLEFT", px, -px)
+  p.dot:SetPoint("BOTTOMRIGHT", -px, px)
+end
+
 local function Pin(i, canvas)
   local p = pins[i]
   if p then return p end
   p = CreateFrame("Frame", nil, canvas)
-  p:SetSize(11, 11)
+  p:SetSize(DOT_SIZE, DOT_SIZE)
   p:SetFrameStrata("HIGH")
   p:EnableMouse(true)
   p.edge = p:CreateTexture(nil, "BACKGROUND")
   p.edge:SetAllPoints()
-  p.edge:SetColorTexture(0, 0, 0, 0.9)
+  p.edge:SetTexture(ROUND)
+  p.edge:SetVertexColor(0, 0, 0, 1)
   p.dot = p:CreateTexture(nil, "ARTWORK")
-  p.dot:SetPoint("TOPLEFT", 1.5, -1.5)
-  p.dot:SetPoint("BOTTOMRIGHT", -1.5, 1.5)
+  p.dot:SetTexture(ROUND)
+  Fit(p, DOT_SIZE, 1)
   p:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(WA.Fix(self.info.name), ClassColor(self.info.class))
@@ -223,13 +250,15 @@ function GM.Refresh()
     local shown = f.GetMapID and f:GetMapID() or nil
     local w, h = canvas:GetWidth(), canvas:GetHeight()
     if shown and w and w > 0 then
+      local size, px = GM.DotSize(canvas, f)
       for _, m in ipairs(GM.Members()) do
         local x, y = GM.OnMap(m.map, m.x, m.y, shown)
         if x then
           n = n + 1
           local p = Pin(n, canvas)
           p.info = m
-          p.dot:SetColorTexture(ClassColor(m.class))
+          p.dot:SetVertexColor(ClassColor(m.class))
+          Fit(p, size, px)
           p:ClearAllPoints()
           p:SetPoint("CENTER", canvas, "TOPLEFT", x * w, -y * h)
           p:Show()
@@ -244,12 +273,27 @@ end
 
 function GM.Pins() return shownPins end
 
+-- Zooming changes the canvas' scale between two refreshes: the shown dots take their new size at
+-- once. Checked every frame only while the map is open (the watcher is a child of the map window).
+local lastScale
+local function Rescale()
+  if shownPins == 0 then return end
+  local canvas = Canvas()
+  local scale = canvas and canvas:GetEffectiveScale()
+  if not scale or scale == lastScale then return end
+  lastScale = scale
+  local size, px = GM.DotSize(canvas, WorldMapFrame)
+  for i = 1, shownPins do Fit(pins[i], size, px) end
+end
+
 local hooked = false
 local function Hook()
   if hooked or not WorldMapFrame then return end
   hooked = true
   if WorldMapFrame.HookScript then pcall(WorldMapFrame.HookScript, WorldMapFrame, "OnShow", GM.Refresh) end
   if hooksecurefunc and WorldMapFrame.OnMapChanged then pcall(hooksecurefunc, WorldMapFrame, "OnMapChanged", GM.Refresh) end
+  local watch = CreateFrame("Frame", nil, WorldMapFrame)
+  watch:SetScript("OnUpdate", Rescale)
 end
 
 local started = false

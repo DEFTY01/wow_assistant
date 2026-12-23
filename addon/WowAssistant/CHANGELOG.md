@@ -1,3 +1,7 @@
+## 3.2.3
+
+- **Changed:** guild members on the world map are round dots in their class colour with a 1 pixel black edge, and they keep the same small size on screen when you zoom the map in, so they no longer cover what is under them.
+
 ## 3.2.2
 
 - **Fixed:** the full auction house scan stored wrong prices for items the game had not loaded yet: such an auction gave the whole stack's price as the price of one (Elixir of Firepower: 699 copper instead of 35). These auctions are now read once their item data is in, as Auctionator does; keep the auction house open while the scan says it waits for item data.
